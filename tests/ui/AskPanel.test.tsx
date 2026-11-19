@@ -114,6 +114,32 @@ describe("AskPanel", () => {
     ).toBe(false);
   });
 
+  it("lands each click on its own option in a wrapping confirm", () => {
+    // Claude Code's select wraps at both ends; its confirm starts on option 0
+    const landsOn = (keys: string, size: number) =>
+      keys
+        .split("\x1b[")
+        .slice(1)
+        .reduce((at, k) => (at + (k[0] === "A" ? -1 : 1) + size) % size, 0);
+    const confirm: AskPrompt = {
+      ...prompt(),
+      sessionId: "",
+      source: "confirm",
+    };
+    for (const i of [0, 1]) {
+      const onAnswer = vi.fn();
+      const tree = (
+        <AskPanel prompt={confirm} workspaceName="jarvis" onAnswer={onAnswer} />
+      ) as any;
+      walk(tree.type(tree.props))
+        .filter((n: any) =>
+          n?.props?.["data-testid"]?.startsWith?.("ask-option-"),
+        )
+        [i].props.onClick();
+      expect(landsOn(onAnswer.mock.calls[0][0][0], 2)).toBe(i);
+    }
+  });
+
   it("types an option's own keys, with no Enter after them", () => {
     const onAnswer = vi.fn();
     const p: AskPrompt = { ...prompt(), source: "confirm" };
