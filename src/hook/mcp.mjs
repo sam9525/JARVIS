@@ -53,7 +53,7 @@ const TOOLS = [
       "{ session, worktree? }. At 4 live sessions it is refused and lists " +
       "them: ask the user which one to close, and call jarvis_close only on " +
       "their word. If the answer carries a trustPrompt, nothing was sent: ask " +
-      "the user, call jarvis_trust with their answer and the session, then " +
+      "the user, call jarvis_trust with accept: true or false and the session, then " +
       "send again with that session.\n\n" +
       "Working a to-do task: when the user asks you to do an open @project task from\n" +
       "TODO.md, send this prompt, with the task line copied in verbatim, as\n" +
@@ -202,8 +202,8 @@ const TOOLS = [
       "Returns once the session is ready for input, with its session label; " +
       "then jarvis_send to it with that session. If it says the session is " +
       "asking to trust its folder, do not jarvis_send yet: ask the user " +
-      "whether they trust that folder, then call jarvis_trust with their " +
-      "answer and the session. Fails if the name is unknown, the workspace " +
+      "whether they trust that folder, then call jarvis_trust with accept: " +
+      "true or false and the session. Fails if the name is unknown, the workspace " +
       "already has 4 sessions, a session with that label is live, or you omit " +
       "the label while the main tab is live and not busy. With resume: true " +
       "it continues the label's closed conversation (a closed: true row in " +
@@ -405,7 +405,7 @@ async function callTool(name, args) {
           `opened session "${out.session}" in ${args?.workspace}, but it is ` +
             `asking whether to trust the folder ${out.trustPrompt}, so the ` +
             "prompt was not sent. Ask the user if they trust it, then call " +
-            `jarvis_trust with their answer and session "${out.session}", ` +
+            `jarvis_trust with accept: true or false and session "${out.session}", ` +
             `then jarvis_send the prompt with session "${out.session}".`,
         );
       if (out.finished === false)
@@ -439,8 +439,8 @@ async function callTool(name, args) {
         out.trustPrompt
           ? `launched ${args?.workspace}${where(out)}, but its session is ` +
               `asking whether to trust the folder ${out.trustPrompt}. Ask the ` +
-              "user if they trust it, then call jarvis_trust with their " +
-              "answer. Do not jarvis_send to it before that."
+              "user if they trust it, then call jarvis_trust with accept: " +
+              "true or false. Do not jarvis_send to it before that."
           : `launched ${args?.workspace}${where(out)}`,
       );
     }
@@ -461,6 +461,12 @@ async function callTool(name, args) {
       return textResult(text);
     }
     if (name === "jarvis_trust") {
+      // a missing answer would be typed as "No, exit", which closes the session
+      if (typeof args?.accept !== "boolean")
+        return textResult(
+          "jarvis_trust needs accept: true or false — no key was pressed",
+          true,
+        );
       // the answer waits for the session to settle past the prompt
       const out = await post(
         "/orchestrate/trust",

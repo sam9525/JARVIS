@@ -380,8 +380,10 @@ export function startListener(
           try {
             const p = parse();
             target = String(p.workspace ?? "");
-            // only a literal true trusts a folder; anything else declines
-            accept = p.accept === true;
+            // a missing answer would be typed as "No, exit", so only a boolean passes
+            if (typeof p.accept !== "boolean")
+              throw new Error("accept must be true or false");
+            accept = p.accept;
             session = optionalString(p.session);
           } catch (err) {
             const out = {

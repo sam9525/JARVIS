@@ -1768,6 +1768,18 @@ describe("orchestrate.trust", () => {
     if (!out.ok) expect(out.error).toContain("launch it first");
   });
 
+  it("sends no keys to a session whose terminal has exited", async () => {
+    const { orch, attempted } = setup({
+      sessions: [mainOf("d:/fin")],
+      trusted: false,
+      dead: ["d:/fin"],
+    });
+    const out = await orch.trust("FinPulse", false);
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.error).toContain("has no session");
+    expect(attempted).toEqual([]);
+  });
+
   it("reports a session that exited instead of continuing", async () => {
     const { orch } = setup({
       sessions: [mainOf("d:/fin")],

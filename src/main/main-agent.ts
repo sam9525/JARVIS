@@ -221,7 +221,7 @@ At the cap of 4, \`fresh: true\` is refused and lists the sessions. Ask the user
 which one to close, and call \`jarvis_close\` only on their word.
 
 A \`trustPrompt\` in a send result means nothing was sent. Ask the user, call
-\`jarvis_trust\` with their answer and the \`session\`, then send again with that
+\`jarvis_trust\` with \`accept: true/false\` and the \`session\`, then send again with that
 \`session\`.
 
 When the user asks to continue a session that \`jarvis_list\` has no closed

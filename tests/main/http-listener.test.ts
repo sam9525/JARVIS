@@ -862,16 +862,17 @@ describe("/orchestrate/trust", () => {
     s.close();
   });
 
-  it("reads anything but a literal true as a decline", async () => {
+  it("refuses an accept that is not a boolean and answers nothing", async () => {
     const s = await start(() => {
       /* no-op */
     });
-    await call(
+    const res = await call(
       s.port,
       { workspace: "New", accept: "yes" },
       { "x-jarvis": "1" },
     );
-    expect(s.orch.trusts).toEqual([["New", false, undefined]]);
+    expect((await res.json()).ok).toBe(false);
+    expect(s.orch.trusts).toEqual([]);
     s.close();
   });
 

@@ -751,6 +751,23 @@ describe("mcp.mjs", () => {
     listener.close();
   });
 
+  it("tools/call jarvis_trust without a boolean accept answers nothing", async () => {
+    const listener = await fakeListener({ ok: true });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 12,
+      method: "tools/call",
+      params: {
+        name: "jarvis_trust",
+        arguments: { workspace: "seed-profit", session: "main", answer: "yes" },
+      },
+    });
+    expect(listener.hits).toEqual([]);
+    expect(res.result.isError).toBe(true);
+    listener.close();
+  });
+
   it("lists the two v0.4.1 tools", async () => {
     const { server, port } = await startStubServer(() => ({}));
     const { request } = startMcp(port);
