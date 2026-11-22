@@ -71,10 +71,14 @@ export function mapStatusEvent(
         typeof raw.last_assistant_message === "string"
           ? raw.last_assistant_message
           : undefined;
-      // The turn waits on background work, so it is not a finish.
+      // The turn waits on background work, so it is not a finish. A monitor
+      // (an Artifact's comment subscription among them) can run for the rest
+      // of the session without starting a turn, so it is not waited on.
       if (
         Array.isArray(raw.background_tasks) &&
-        raw.background_tasks.length > 0 &&
+        raw.background_tasks.some(
+          (t) => (t as { type?: unknown })?.type !== "monitor",
+        ) &&
         !parseTextQuestion(message ?? "")
       )
         return { ...common, kind: "working", call: "", step: "" };

@@ -186,6 +186,27 @@ describe("mapStatusEvent", () => {
     expect(stop({ background_tasks: {} })?.ended).toBe("finished");
   });
 
+  it("a Stop whose only background work is a monitor is a finish", () => {
+    // an Artifact publish arms a comment subscription, reported as a monitor
+    // that runs for the rest of the session and never wakes it
+    const e = mapStatusEvent(
+      {
+        ...base,
+        hook_event_name: "Stop",
+        background_tasks: [
+          { id: "m1", type: "monitor", status: "running", description: "" },
+        ],
+        last_assistant_message: "The page is up.",
+      },
+      workspaces,
+    );
+    expect(e).toMatchObject({
+      kind: "idle",
+      ended: "finished",
+      message: "The page is up.",
+    });
+  });
+
   it("a permission notification is 'blocked'", () => {
     const e = mapStatusEvent(
       {
