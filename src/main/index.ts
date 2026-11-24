@@ -858,6 +858,7 @@ app.whenReady().then(async () => {
   // its task; closing it frees its claude.exe and MCP servers. The main agent
   // opens a fresh session for the next task.
   const idleCloseTimer = setInterval(() => {
+    orchestrator.checkQuiet(Date.now());
     closeQuietSessions({
       // a crashed tab waits for the user, as does a tab the user opened
       keys: () =>

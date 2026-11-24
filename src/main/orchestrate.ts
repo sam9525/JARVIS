@@ -103,6 +103,10 @@ const ARROWS = new Set(["\x1b[A", "\x1b[B"]);
 // silent this long after the write is read as that confirm being open.
 export const MODEL_CONFIRM_MS = 1500;
 
+// A delegate that has sat idle (or closed) this long after a send, with no
+// finish published, is reported to the main agent as gone quiet.
+export const QUIET_MS = 10 * 60 * 1000;
+
 // one jarvis_list row per live session, or one per workspace that has none
 export interface FleetEntry {
   name: string;
@@ -302,6 +306,33 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   // finishes watch has handed out since the main agent's turn last ended; a
   // turn that read none cannot be the one that was meant to drain the queue
   let handedOut = 0;
+  // sends still waiting on their finish, one per session; quietSince is when
+  // the session was first seen quiet, null while it is working or not yet seen
+  const awaitingFinish = new Map<
+    string,
+    { workspaceId: string; label: string; quietSince: number | null }
+  >();
+
+  // hands a finish to the parked watcher, else queues it and nudges the main
+  // agent. A parked waiter never reaches the nudge, so a finish wakes the
+  // agent exactly one way.
+  function deliverFinish(finish: Finish): void {
+    if (waiter) {
+      const w = waiter;
+      waiter = null;
+      handedOut++;
+      w(finish);
+      return;
+    }
+    changeQueue((q) => {
+      q.push(finish);
+      if (q.length > QUEUE_MAX) q.shift();
+    });
+    // Nobody is parked, so nothing would read the queue on its own — a
+    // Claude Code session at an idle prompt does not act. The nudge is what
+    // starts the turn that drains it.
+    deps.nudgeMain(finish.workspace, finish.topic ?? finish.session);
+  }
 
   // the workspace a tool names, minus the orchestrator itself: self-send is
   // the one loop the one-orchestrator topology can't rule out
@@ -591,6 +622,14 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     if (!deps.write(key, sendPayload(prompt))) return false;
     deps.markDelegated(key, by);
     deps.noteDelivered(key);
+    // a slash command ends with no finish of its own, so it is not awaited
+    if (commandWord(prompt) === null) {
+      const { workspaceId, label } = parseSessionKey(
+        key,
+        deps.getWorkspaces().map((w) => w.id),
+      );
+      awaitingFinish.set(key, { workspaceId, label, quietSince: null });
+    }
     // Claude Code's TUI treats one arriving chunk as a paste, so a trailing
     // "\r" lands as a newline in the composer instead of submitting. Send the
     // CR as its own write a beat later, after the end marker of a paste block —
@@ -952,6 +991,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       ended: TurnEnd = "finished",
       error?: string,
     ): void {
+      awaitingFinish.delete(sessionKey);
       const text = String(message ?? "").trim();
       if (!text) return;
       const all = deps.getWorkspaces();
@@ -972,22 +1012,35 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         ended,
         ...(error ? { error } : {}),
       };
-      if (waiter) {
-        const w = waiter;
-        waiter = null;
-        handedOut++;
-        w(finish);
-        return;
+      deliverFinish(finish);
+    },
+
+    // Called once a minute: reports a delegate that sent no finish and has sat
+    // quiet for QUIET_MS, since nothing else would ever tell the main agent.
+    checkQuiet(now: number): void {
+      for (const [key, rec] of [...awaitingFinish]) {
+        const kind = sessionKind(key, rec.workspaceId);
+        const closed = !deps.hasPty(key);
+        if (!closed && kind !== "idle" && kind !== "none") {
+          rec.quietSince = null;
+          continue;
+        }
+        if (rec.quietSince === null) {
+          rec.quietSince = now;
+          continue;
+        }
+        if (now - rec.quietSince < QUIET_MS) continue;
+        awaitingFinish.delete(key);
+        const ws = deps.getWorkspaces().find((w) => w.id === rec.workspaceId);
+        if (!ws) continue;
+        const minutes = Math.round((now - rec.quietSince) / 60000);
+        deliverFinish({
+          workspace: ws.name,
+          session: rec.label,
+          ended: "quiet",
+          message: `No finish ${minutes} minutes after the last send; the session ${closed ? "has closed" : "is idle"}.`,
+        });
       }
-      changeQueue((q) => {
-        q.push(finish);
-        if (q.length > QUEUE_MAX) q.shift();
-      });
-      // Nobody is parked, so nothing would read the queue on its own — a
-      // Claude Code session at an idle prompt does not act. The nudge is what
-      // starts the turn that drains it. A parked waiter returned above and
-      // never reaches here, so a finish wakes the agent exactly one way.
-      deps.nudgeMain(finish.workspace, finish.topic ?? finish.session);
     },
 
     watch(

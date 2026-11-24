@@ -8,6 +8,7 @@ import {
   MAX_SAY,
   MODEL_CONFIRM_MS,
   QUEUE_MAX,
+  QUIET_MS,
   sendPayload,
 } from "../../src/main/orchestrate";
 import { reconcileWorkspaces } from "../../src/main/workspace-reconcile";
@@ -2572,6 +2573,87 @@ describe("orchestrate with an Antigravity session", () => {
       ok: false,
       error:
         "FinPulse's session failed to start — Antigravity not found: install the Antigravity CLI (agy)",
+    });
+  });
+});
+
+describe("orchestrate.checkQuiet", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const T0 = 1_000_000;
+  const rows = (kind: SessionStatus["kind"]) => [
+    status({ sessions: [sessionRow({ key: "d:/aero", kind })] }),
+  ];
+
+  it("queues one quiet finish once an idle session stays silent for QUIET_MS", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix");
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    orch.checkQuiet(T0 + QUIET_MS * 2);
+    expect(nudges).toEqual([["AeroGraph", "main"]]);
+    await expect(orch.watch(1)).resolves.toEqual({
+      workspace: "AeroGraph",
+      session: "main",
+      ended: "quiet",
+      message: "No finish 10 minutes after the last send; the session is idle.",
+    });
+  });
+
+  it("queues nothing when the session finished in between", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix");
+    orch.checkQuiet(T0);
+    orch.publishFinish("d:/aero", "done");
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("does not track a slash command", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "/clear");
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toEqual([]);
+  });
+
+  it("restarts the clock when the session was asking", async () => {
+    const statuses = rows("idle");
+    const { orch, nudges } = setup({ statuses });
+    await orch.send("AeroGraph", "run the fix");
+    statuses[0].sessions[0].kind = "asking";
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toEqual([]);
+    statuses[0].sessions[0].kind = "idle";
+    orch.checkQuiet(T0 + QUIET_MS + 1);
+    orch.checkQuiet(T0 + QUIET_MS * 2);
+    expect(nudges).toEqual([]);
+    orch.checkQuiet(T0 + QUIET_MS + 1 + QUIET_MS);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("reports one finish for two sends to the same session", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "first");
+    await orch.send("AeroGraph", "second");
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    orch.checkQuiet(T0 + QUIET_MS * 2);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("says the session has closed when its PTY is gone", async () => {
+    const live = setup({ statuses: rows("idle") });
+    await live.orch.send("AeroGraph", "run the fix");
+    await live.orch.close("AeroGraph", "main");
+    live.orch.checkQuiet(T0);
+    live.orch.checkQuiet(T0 + QUIET_MS);
+    await expect(live.orch.watch(1)).resolves.toMatchObject({
+      ended: "quiet",
+      message:
+        "No finish 10 minutes after the last send; the session has closed.",
     });
   });
 });
