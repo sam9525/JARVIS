@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createAntigravityAdapter } from "../../src/main/agents/antigravity";
+import { createAntigravityEnrich } from "../../src/main/agents/antigravity-transcript";
 import * as textQuestion from "../../src/main/text-question-mapper";
 import * as agents from "../../src/main/agents";
 import type { AgentAdapter } from "../../src/main/agents";
@@ -1536,5 +1540,107 @@ describe("startListener with an adapter's optional members", () => {
     await vi.waitFor(() => expect(s.hooks).toHaveLength(1));
     s.close();
     expect(s.hooks[0]).toEqual([key, "Stop"]);
+  });
+});
+
+describe("startListener with a real Antigravity Stop", () => {
+  const demo = buildWorkspaces("D:\\vault", [
+    { name: "demo", path: "D:\\work\\demo" },
+  ]);
+  const realAgentById = agents.agentById;
+  const stopBody = JSON.parse(
+    readFileSync(
+      path.join(__dirname, "..", "fixtures", "antigravity", "stop-real.json"),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+
+  // The transcript lives under a temp home, so the real enrich reads it.
+  async function idleStatusesOf(
+    answer: string,
+    fields: Record<string, unknown> = {},
+  ) {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "agy-home-"));
+    const logs = path.join(
+      home,
+      ".gemini",
+      "antigravity-cli",
+      "brain",
+      String(stopBody.conversationId),
+      ".system_generated",
+      "logs",
+    );
+    await fs.mkdir(logs, { recursive: true });
+    const transcriptPath = path.join(logs, "transcript_full.jsonl");
+    await fs.writeFile(
+      transcriptPath,
+      [
+        { type: "USER_INPUT", content: "<USER_REQUEST>x</USER_REQUEST>" },
+        { type: "PLANNER_RESPONSE", content: answer },
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n") + "\n",
+    );
+    const adapter = createAntigravityAdapter({
+      locate: () => Promise.resolve(null),
+      enrich: createAntigravityEnrich(home),
+    });
+    const spy = vi
+      .spyOn(agents, "agentById")
+      .mockImplementation((id) =>
+        id === "antigravity" ? adapter : realAgentById(id),
+      );
+    const statuses: StatusEvent[] = [];
+    const server = startListener(
+      0,
+      () => undefined,
+      (s) => statuses.push(s),
+      () => demo,
+      stubOrchestrator(),
+    );
+    try {
+      await new Promise((r) => server.once("listening", r));
+      const { port } = server.address() as AddressInfo;
+      await post(port, { ...stopBody, transcriptPath, ...fields });
+      await vi.waitFor(() =>
+        expect(statuses.some((s) => s.kind === "idle")).toBe(true),
+      );
+      return statuses.filter((s) => s.kind === "idle");
+    } finally {
+      server.close();
+      spy.mockRestore();
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  }
+
+  it("ends the tab's turn as finished with the transcript's answer", async () => {
+    expect(await idleStatusesOf("pong")).toEqual([
+      expect.objectContaining({
+        sessionKey: "d:/work/demo#agy",
+        ended: "finished",
+        message: "pong",
+      }),
+    ]);
+  });
+
+  it("ends it as a question when the answer asks one", async () => {
+    expect(await idleStatusesOf("Hello! How can I help you today?")).toEqual([
+      expect.objectContaining({ ended: "question" }),
+    ]);
+  });
+
+  it("ends it as failed on an error, and with no finish when cancelled", async () => {
+    expect(await idleStatusesOf("pong", { error: "boom" })).toEqual([
+      expect.objectContaining({
+        sessionKey: "d:/work/demo#agy",
+        ended: "failed",
+      }),
+    ]);
+    const [cancelled] = await idleStatusesOf("pong", {
+      terminationReason: "USER_CANCELED",
+    });
+    expect(cancelled.sessionKey).toBe("d:/work/demo#agy");
+    expect(cancelled.ended).toBeUndefined();
+    expect(cancelled.message).toBeUndefined();
   });
 });

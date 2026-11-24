@@ -2,6 +2,9 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isSessionId } from "../../shared/session-id";
 
+/** The name of the folder in userData that holds JARVIS's agy hooks. */
+export const HOOKS_DIR_NAME = "antigravity-hooks";
+
 const PLAIN_EVENTS = ["SessionStart", "PreInvocation", "Stop"];
 const TOOL_EVENTS = ["PreToolUse", "PostToolUse"];
 

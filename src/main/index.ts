@@ -128,6 +128,7 @@ import { resumeMenuLikely } from "./resume-menu";
 import { agentById } from "./agents";
 import { createReadyGate } from "./agents/ready-gate";
 import { createAntigravityTerminal } from "./agents/antigravity-terminal";
+import { HOOKS_DIR_NAME } from "./agents/antigravity-hooks";
 import { AGENT_LABELS } from "../shared/agent-labels";
 import type {
   AgentId,
@@ -958,7 +959,7 @@ app.whenReady().then(async () => {
   const forwardPath = path.join(hookDir, "forward.mjs");
   const mcpPath = path.join(hookDir, "mcp.mjs");
   // agy reads its hooks from a folder JARVIS owns, never from the user's repo
-  const hooksRoot = path.join(userData, "antigravity-hooks");
+  const hooksRoot = path.join(userData, HOOKS_DIR_NAME);
   const sessions = createSessionRegistry();
   // a resumed session reports no id until its first hook, so the id it was
   // resumed with stands in — otherwise a close before any prompt forgets it

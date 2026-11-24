@@ -1,0 +1,21 @@
+{
+  "artifactDirectoryPath": "C:\\Users\\user\\.gemini\\antigravity-cli\\brain\\320a6734-4efb-4515-8c89-2a47fb88c7cd",
+  "continuationActive": false,
+  "conversationId": "320a6734-4efb-4515-8c89-2a47fb88c7cd",
+  "cwd": "C:\\Users\\user\\AppData\\Roaming\\jarvis\\antigravity-hooks",
+  "error": "",
+  "executionNum": 0,
+  "fullyIdle": true,
+  "hookEventName": "Stop",
+  "lastUserInput": "Reply with exactly the word: pong",
+  "modelName": "gemini-4-neon-high",
+  "terminationReason": "NO_TOOL_CALL",
+  "transcriptPath": "C:\\Users\\user\\.gemini\\antigravity-cli\\brain\\320a6734-4efb-4515-8c89-2a47fb88c7cd\\.system_generated\\logs\\transcript_full.jsonl",
+  "workspacePaths": [
+    "C:\\Users\\user\\AppData\\Roaming\\jarvis\\antigravity-hooks",
+    "D:\\work\\demo\\.worktrees\\agy"
+  ],
+  "jarvis_session": "d:/work/demo#agy",
+  "jarvis_sent_at": 1795501872620,
+  "jarvis_agent": "antigravity"
+}

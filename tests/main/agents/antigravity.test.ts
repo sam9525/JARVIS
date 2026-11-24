@@ -378,3 +378,39 @@ describe("antigravity adapter", () => {
     expect(adapter.trusted).toBeUndefined();
   });
 });
+
+describe("antigravity normalize with the hooks folder sorted first", () => {
+  // agy sorts its workspace folders and reports the first as cwd, so a
+  // project that sorts after JARVIS's hooks folder arrives under that folder
+  const real = fixture("stop-real");
+  const project = "D:\\work\\demo\\.worktrees\\agy";
+
+  it("reports the project folder as cwd for every Stop", () => {
+    for (const fields of [
+      { lastAssistantMessage: "pong" },
+      { error: "boom" },
+      { terminationReason: "USER_CANCELED" },
+    ]) {
+      const [out] = adapter.normalize({ ...real, ...fields });
+      expect(out.cwd).toBe(project);
+    }
+  });
+
+  it("reports the project folder as cwd for a tool call", () => {
+    const [out] = adapter.normalize({
+      ...fixture("pre-read"),
+      cwd: real.cwd,
+      workspacePaths: real.workspacePaths,
+    });
+    expect(out.cwd).toBe(project);
+  });
+
+  it("keeps a cwd that is not the hooks folder", () => {
+    const [out] = adapter.normalize({
+      ...real,
+      cwd: "C:\\work\\demo",
+      workspacePaths: ["C:\\work\\demo", "C:\\work\\hooks"],
+    });
+    expect(out.cwd).toBe("C:\\work\\demo");
+  });
+});
