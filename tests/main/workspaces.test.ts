@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   buildWorkspaces,
+  isLinkedWorktree,
   loadWorkspaces,
   nameFromRegistry,
   normalizeId,
@@ -165,5 +166,60 @@ describe("loadWorkspaces", () => {
     } finally {
       read.mockRestore();
     }
+  });
+});
+
+async function folderWithGit(
+  git: { file: string } | { dir: true } | null,
+): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-wt-"));
+  if (git && "file" in git) {
+    await fs.writeFile(path.join(dir, ".git"), git.file, "utf8");
+  } else if (git) {
+    await fs.mkdir(path.join(dir, ".git"));
+  }
+  return dir;
+}
+
+describe("isLinkedWorktree", () => {
+  it("is true for a .git file pointing into .git/worktrees", async () => {
+    const dir = await folderWithGit({
+      file: "gitdir: D:\\r\\.git\\worktrees\\a\n",
+    });
+    expect(await isLinkedWorktree(dir)).toBe(true);
+  });
+
+  it("is false for a .git directory, a missing .git and a submodule gitdir", async () => {
+    expect(await isLinkedWorktree(await folderWithGit({ dir: true }))).toBe(
+      false,
+    );
+    expect(await isLinkedWorktree(await folderWithGit(null))).toBe(false);
+    const sub = await folderWithGit({ file: "gitdir: ../.git/modules/sub\n" });
+    expect(await isLinkedWorktree(sub)).toBe(false);
+  });
+});
+
+describe("loadWorkspaces and worktrees", () => {
+  it("skips registry and extra worktrees, keeps normal folders", async () => {
+    const vaultDir = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-vault-"));
+    const normal = await folderWithGit({ dir: true });
+    const wtRegistry = await folderWithGit({
+      file: "gitdir: /r/.git/worktrees/a",
+    });
+    const wtExtra = await folderWithGit({
+      file: "gitdir: /r/.git/worktrees/b",
+    });
+    const list = await loadWorkspaces(
+      vaultDir,
+      [wtExtra],
+      [
+        { name: "normal", path: normal },
+        { name: "wt", path: wtRegistry },
+      ],
+    );
+    expect(list.map((w) => w.name)).toEqual([
+      path.basename(vaultDir),
+      "normal",
+    ]);
   });
 });
