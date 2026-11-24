@@ -284,11 +284,23 @@ export async function worktreeMerged(
   }
 }
 
+const REMOVE_ATTEMPTS = 3;
+const REMOVE_RETRY_MS = 500;
+
+const defaultWait = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+export interface RemoveDeps {
+  wait?(ms: number): Promise<void>;
+  run?(cwd: string, args: string[]): Promise<void>;
+}
+
 /** Removes the worktree only when nothing would be lost: no uncommitted
  *  changes or ignored work, and its commits are already in the start point (or it has none). */
 export async function removeWorktreeIfDone(
   root: string,
   wtPath: string,
+  deps: RemoveDeps = {},
 ): Promise<
   { removed: true; damaged?: string } | { removed: false; reason: string }
 > {
@@ -308,8 +320,23 @@ export async function removeWorktreeIfDone(
   // --force is safe here: worktreeCheck passed and the links are gone, so git
   // deletes only the worktree's own files (leftovers, rebuildable output and
   // line-ending noise that a plain remove would refuse)
-  await git(root, ["worktree", "remove", "--force", wtPath]);
+  // A tool or indexer can hold a file open for a moment, so a failed remove
+  // is tried again before giving up
+  const run = deps.run ?? (async (cwd, args) => void (await git(cwd, args)));
+  const wait = deps.wait ?? defaultWait;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await run(root, ["worktree", "remove", "--force", wtPath]);
+      break;
+    } catch (err) {
+      if (attempt >= REMOVE_ATTEMPTS)
+        return { removed: false, reason: (err as Error).message };
+      await wait(REMOVE_RETRY_MS);
+    }
+  }
   await git(root, ["worktree", "prune"]);
+  // git leaves the folder behind when something recreated it mid-remove
+  await fs.rmdir(wtPath).catch(() => undefined);
   const damaged = await lostEntries(snapshot);
   return damaged ? { removed: true, damaged } : { removed: true };
 }

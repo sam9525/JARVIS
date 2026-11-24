@@ -87,6 +87,7 @@ import {
   worktreeMerged,
   worktreePath,
 } from "./worktrees";
+import { sweepWorktrees } from "./worktree-sweep";
 import {
   MAIN_LABEL,
   MAX_SESSIONS,
@@ -1505,6 +1506,24 @@ app.whenReady().then(async () => {
     Date.now(),
     (id) => workspaces.find((w) => w.id === id)?.rootPath,
   );
+  // Worktrees no session will reopen are removed in the background; folders of
+  // restoring and live sessions are kept
+  for (const ws of workspaces) {
+    if (ws.isSelf || ws.kind !== "code") continue;
+    const inUse = new Set<string>([
+      ...Object.values(toResume).map((saved) => normalizeId(saved.cwd)),
+      ...sessions.forWorkspace(ws.id).map((info) => normalizeId(info.cwd)),
+    ]);
+    void isGitRepo(ws.rootPath)
+      .then((isRepo) => (isRepo ? sweepWorktrees(ws.rootPath, inUse) : null))
+      .then((swept) => {
+        for (const folder of swept?.removed ?? [])
+          console.log("[jarvis] swept worktree", folder);
+        for (const { path: folder, reason } of swept?.kept ?? [])
+          console.log("[jarvis] kept worktree", folder, "-", reason);
+      })
+      .catch((err) => console.error("[jarvis] worktree sweep failed:", err));
+  }
   const saveSessions = () => {
     const live: Record<string, SavedSession> = {};
     for (const key of ptyManager.keys()) {

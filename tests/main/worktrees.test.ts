@@ -131,6 +131,43 @@ describe("worktrees without a develop branch", () => {
   });
 });
 
+describe("removeWorktreeIfDone retry", () => {
+  it("retries a failing remove and then removes the worktree", async () => {
+    const wt = await createWorktree(root, "1");
+    const waits: number[] = [];
+    let calls = 0;
+    const result = await removeWorktreeIfDone(root, wt, {
+      wait: async (ms) => {
+        waits.push(ms);
+      },
+      run: async (cwd, args) => {
+        calls += 1;
+        if (calls < 3) throw new Error("file in use");
+        git(cwd, ...args);
+      },
+    });
+    expect(result).toEqual({ removed: true });
+    expect(calls).toBe(3);
+    expect(waits).toEqual([500, 500]);
+    await expect(fs.stat(wt)).rejects.toThrow();
+  });
+
+  it("gives up after three failures with the git error as reason", async () => {
+    const wt = await createWorktree(root, "1");
+    let calls = 0;
+    const result = await removeWorktreeIfDone(root, wt, {
+      wait: () => Promise.resolve(),
+      run: async () => {
+        calls += 1;
+        throw new Error("file in use");
+      },
+    });
+    expect(calls).toBe(3);
+    expect(result).toEqual({ removed: false, reason: "file in use" });
+    await expect(fs.stat(wt)).resolves.toBeDefined();
+  });
+});
+
 describe("removeWorktreeIfDone on a missing folder", () => {
   it("reports the folder as missing instead of throwing", async () => {
     const result = await removeWorktreeIfDone(root, worktreePath(root, "9"));
