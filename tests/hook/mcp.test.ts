@@ -419,11 +419,15 @@ describe("mcp.mjs", () => {
     for (const needle of [
       "Run GitNexus detect_changes before each commit.",
       "git rebase develop",
-      "git -C <main folder> merge --ff-only <branch>",
+      "git -C <main folder> merge --ff-only feature/<label>",
+      "git switch -c feature/<label>",
+      "git switch --detach",
+      "or the\n   fast-forward still fails after one more rebase",
       'header "Merge"',
       '"Stop here" and "Fix and retry"',
       "finishing-a-development-branch",
       "git checkout develop, then",
+      "A worktree session: if the main folder is not on develop, ask",
       "you do not\n   check it out yourself",
     ]) {
       expect(description.split(needle)).toHaveLength(3);

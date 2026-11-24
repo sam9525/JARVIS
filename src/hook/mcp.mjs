@@ -20,16 +20,19 @@ const agentField = (agent) =>
 
 const MERGE_STEP =
   "   Build on a branch feature/<label>: the main tab creates it from develop\n" +
-  "   in its own folder, a worktree session already has its branch. When the\n" +
-  "   build is done, commit, run git rebase develop, run the full tests, then\n" +
+  "   in its own folder; a worktree session sits on a detached commit, so it\n" +
+  "   runs git switch -c feature/<label> before building. When the build is\n" +
+  "   done, commit, run git rebase develop, run the full tests, then\n" +
   "   fast-forward develop. The main tab runs git checkout develop, then\n" +
-  "   git merge --ff-only <branch>. A worktree session runs\n" +
-  "   git -C <main folder> merge --ff-only <branch>, with <main folder> from\n" +
-  "   the worktree line; that folder must be on develop, and you do not\n" +
-  "   check it out yourself. Delete the branch. Do not use\n" +
-  "   finishing-a-development-branch. If the main folder is not on develop,\n" +
-  "   the rebase conflicts beyond what you can resolve with confidence, or\n" +
-  "   tests fail after the rebase, ask with AskUserQuestion,\n" +
+  "   git merge --ff-only <branch>, then deletes the branch. A worktree\n" +
+  "   session runs git -C <main folder> merge --ff-only feature/<label>, with\n" +
+  "   <main folder> from the worktree line, then git switch --detach and\n" +
+  "   git branch -d feature/<label>, since a branch checked out in a worktree\n" +
+  "   cannot be deleted. Do not use finishing-a-development-branch.\n" +
+  "   A worktree session: if the main folder is not on develop, ask; you do not\n" +
+  "   check it out yourself. Also ask when the rebase conflicts beyond what you\n" +
+  "   can resolve with confidence, tests fail after the rebase, or the\n" +
+  "   fast-forward still fails after one more rebase. Ask with AskUserQuestion,\n" +
   '   header "Merge", the problem in the question, options\n' +
   '   "Stop here" and "Fix and retry".\n';
 
