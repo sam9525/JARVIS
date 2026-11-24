@@ -77,6 +77,7 @@ const walk = (n: any): any[] =>
     todoOp: () => Promise.resolve({ ok: true }),
     onTodos: () => () => undefined,
     onShowTodos: () => () => undefined,
+    onPreviewPath: () => () => undefined,
     onUserSubmitted: () => () => undefined,
   },
 };
@@ -478,5 +479,39 @@ describe("App: Codex sessions", () => {
       { 16: new Map([["r#1", ask("r#1")]]) },
     );
     expect(antigravity.some((n: any) => n.props?.id === "ask")).toBe(false);
+  });
+});
+
+describe("path preview", () => {
+  beforeEach(() => {
+    stateOverrides = {};
+    stateCall = 0;
+  });
+  const source = readFileSync("src/renderer/App.tsx", "utf8");
+
+  it("shows the panel for a path target while home stays shown", async () => {
+    const { default: App } = await import("../src/renderer/App");
+    const { default: Preview } =
+      await import("../src/renderer/preview/Preview");
+    // preview is App's fourth useState; showHome starts true
+    stateOverrides = { 3: { path: "C:/x/a.md" } };
+    const nodes = walk((App as any)({}));
+    const panel = nodes.find((n: any) => n.props?.id === "preview");
+    expect(panel.props.title).toContain("A.MD");
+    const body = nodes.find((n: any) => n.type === Preview);
+    expect(body.props.path).toBe("C:/x/a.md");
+  });
+
+  it("subscribes to onPreviewPath once, with its dispose", () => {
+    expect(source).toContain("window.jarvis.onPreviewPath(");
+    expect(source).toMatch(/setPreview\(\{ path \}\)/);
+  });
+
+  it("keeps a path target through a prompt's close, and closes it on a workspace switch", () => {
+    expect(source).toMatch(
+      /setPreview\(\(prev\) =>\s*nodeId === null && isPathTarget\(prev\)/,
+    );
+    const open = source.indexOf("const openWorkspace");
+    expect(source.slice(open, open + 300)).toContain("setPreview(null)");
   });
 });

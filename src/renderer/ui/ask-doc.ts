@@ -1,6 +1,6 @@
 import type { AskAnswer } from "../../main/ask-mapper";
 import type { ToolEvent } from "../../shared/types";
-import type { PreviewTarget } from "../preview/preview-target";
+import { isPathTarget, type PreviewTarget } from "../preview/preview-target";
 import { docKindOf, type DocKind } from "../../shared/doc-kind";
 
 export { docKindOf, type DocKind };
@@ -52,7 +52,12 @@ export function approvedDocClose(
   askWorkspaceId: string,
   preview: PreviewTarget | null,
 ): boolean {
-  if (!preview || preview.workspaceId !== askWorkspaceId) return false;
+  if (
+    !preview ||
+    isPathTarget(preview) ||
+    preview.workspaceId !== askWorkspaceId
+  )
+    return false;
   return answers.some((a) => {
     const kind = docKindOf(a.header);
     if (!kind || !a.label.trim().toLowerCase().startsWith("approve"))

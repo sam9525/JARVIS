@@ -198,6 +198,7 @@ beforeEach(() => {
     todoOp: () => Promise.resolve({ ok: true }),
     onTodos: () => () => undefined,
     onShowTodos: () => () => undefined,
+    onPreviewPath: () => () => undefined,
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
   };

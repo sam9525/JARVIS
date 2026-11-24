@@ -15,61 +15,90 @@ const NOTE_VIEW_OPTIONS: { value: NoteView; label: string }[] = [
 let lastNoteView: NoteView = "source";
 
 type PreviewProps = {
-  nodeId: string;
   /** Bumped each time Claude edits this file; a change re-reads it in place. */
   revision: number;
-  workspace: Workspace;
-  resolveLink: (target: string) => string | null;
-  onNavigate: (nodeId: string) => void;
   onClose: () => void;
-};
+} & (
+  | {
+      nodeId: string;
+      workspace: Workspace;
+      resolveLink: (target: string) => string | null;
+      onNavigate: (nodeId: string) => void;
+    }
+  | { path: string }
+);
 
-export default function Preview({
-  nodeId,
-  revision,
-  workspace,
-  resolveLink,
-  onNavigate,
-  onClose,
-}: PreviewProps) {
+export default function Preview(props: PreviewProps) {
+  const { revision, onClose } = props;
+  // a path is read straight off disk; a node goes through its workspace
+  const path = "path" in props ? props.path : null;
+  const nodeId = "nodeId" in props ? props.nodeId : null;
+  const workspace = "workspace" in props ? props.workspace : null;
+  const resolveLink = "resolveLink" in props ? props.resolveLink : null;
+  const onNavigate = "onNavigate" in props ? props.onNavigate : null;
+  const shownId = path ?? nodeId;
   const [html, setHtml] = useState("");
   const panelRef = useRef<HTMLDivElement>(null);
   const shownRef = useRef<string | null>(null);
   // a note can also show its markdown source, coloured and numbered like code
   const [noteView, setNoteView] = useState<NoteView>(lastNoteView);
-  const isCode = previewsAsCode(workspace.kind === "code", nodeId);
+  const isCode = previewsAsCode(
+    path !== null || workspace?.kind === "code",
+    shownId ?? "",
+  );
   const asSource = isCode || noteView === "source";
 
   useEffect(() => {
     let stale = false;
-    window.jarvis.readNote(workspace.id, nodeId).then(async (md) => {
+    // a node preview always carries all four; the guard narrows them for TS
+    const node =
+      path === null && workspace && nodeId !== null && resolveLink
+        ? { workspace, nodeId, resolveLink }
+        : null;
+    if (path === null && node === null) return;
+    const read = node
+      ? window.jarvis.readNote(node.workspace.id, node.nodeId)
+      : window.jarvis.readFile(path ?? "");
+    read.then(async (md) => {
       // ponytail: no sanitizer — it's the user's own vault/repo in a sandboxed
       // renderer; add DOMPurify if untrusted sources ever become a thing
       let rendered: string;
       if (md === null) {
         rendered = "<em>file not found</em>";
       } else if (asSource) {
-        const changes = await window.jarvis.lineChanges(workspace.id, nodeId);
+        const changes = node
+          ? await window.jarvis.lineChanges(node.workspace.id, node.nodeId)
+          : { added: [], modified: [], removedAfter: [] };
         // vault ids drop ".md", and the highlighter picks its grammar by extension
-        const path = workspace.kind === "vault" ? nodeId + ".md" : nodeId;
-        rendered = await highlightCode(md, path, changes);
+        const grammarPath = node
+          ? node.workspace.kind === "vault"
+            ? node.nodeId + ".md"
+            : node.nodeId
+          : (path ?? "");
+        rendered = await highlightCode(md, grammarPath, changes);
       } else {
-        rendered = await renderNote(md, {
-          resolveLink,
-          loadNote: (id: string) => window.jarvis.readNote(workspace.id, id),
-        });
+        rendered = await renderNote(
+          md,
+          node
+            ? {
+                resolveLink: node.resolveLink,
+                loadNote: (id: string) =>
+                  window.jarvis.readNote(node.workspace.id, id),
+              }
+            : { resolveLink: () => null, loadNote: async () => null },
+        );
       }
       if (stale) return;
       setHtml(rendered);
       // a new file (wikilink nav) starts at the top; a re-read after an edit
       // keeps your place in the same file
-      if (shownRef.current !== nodeId) panelRef.current?.scrollTo(0, 0);
-      shownRef.current = nodeId;
+      if (shownRef.current !== shownId) panelRef.current?.scrollTo(0, 0);
+      shownRef.current = shownId;
     });
     return () => {
       stale = true;
     };
-  }, [nodeId, revision, workspace, resolveLink, asSource]);
+  }, [path, nodeId, shownId, revision, workspace, resolveLink, asSource]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -81,7 +110,7 @@ export default function Preview({
     const a = (e.target as HTMLElement).closest("a");
     if (!a) return;
     e.preventDefault(); // never navigate the Electron window itself
-    if (a.dataset.node) onNavigate(a.dataset.node);
+    if (a.dataset.node) onNavigate?.(a.dataset.node);
     else if (/^https?:/i.test(a.href)) window.open(a.href); // → system browser
   };
 

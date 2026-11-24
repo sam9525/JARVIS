@@ -93,6 +93,7 @@ beforeEach(() => {
     todoOp,
     onTodos: () => () => undefined,
     onUserSubmitted: () => () => undefined,
+    onPreviewPath: () => () => undefined,
     onShowTodos: (cb: () => void) => {
       showTodos = cb;
       return () => undefined;

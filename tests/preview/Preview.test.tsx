@@ -56,6 +56,7 @@ beforeEach(() => {
   added = [];
   (window as any).jarvis = {
     readNote: vi.fn(async (_ws: string, id: string) => files[id] ?? null),
+    readFile: vi.fn(async (p: string) => files[p] ?? null),
     lineChanges: vi.fn(async () => ({ added, modified: [], removedAfter: [] })),
   };
   // jsdom has no layout, so it ships no scrollTo
@@ -147,5 +148,60 @@ describe("Preview note source view", () => {
     clickView("Source");
     await flush();
     expect(container.querySelector(".code-preview pre")).not.toBeNull();
+  });
+});
+
+describe("Preview of a path", () => {
+  const showPath = (path: string, onClose = noop) =>
+    act(() => {
+      root.render(<Preview path={path} revision={0} onClose={onClose} />);
+    });
+  const clickView = (label: string) => {
+    const button = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === label,
+    );
+    act(() => button?.click());
+  };
+
+  it("reads through readFile and renders markdown without line changes", async () => {
+    files["C:/x/rules/git-merge.md"] = "# Merge";
+    showPath("C:/x/rules/git-merge.md");
+    await flush();
+    expect((window as any).jarvis.readFile).toHaveBeenCalledWith(
+      "C:/x/rules/git-merge.md",
+    );
+    expect((window as any).jarvis.readNote).not.toHaveBeenCalled();
+    expect((window as any).jarvis.lineChanges).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("# Merge");
+    clickView("Rendered");
+    await flush();
+    expect(container.querySelector("h1")?.textContent).toBe("Merge");
+    clickView("Source");
+    await flush();
+  });
+
+  it("shows a non-markdown path as code", async () => {
+    files["C:/x/a.ts"] = "const a = 1;";
+    showPath("C:/x/a.ts");
+    await flush();
+    const pre = container.querySelector(".code-preview pre") as HTMLElement;
+    expect(pre.dataset.path).toBe("C:/x/a.ts");
+    expect(container.textContent).not.toContain("Rendered");
+  });
+
+  it("says so when the file cannot be read", async () => {
+    showPath("C:/x/missing.md");
+    await flush();
+    expect(container.textContent).toContain("file not found");
+  });
+
+  it("closes on Escape", async () => {
+    const onClose = vi.fn();
+    showPath("C:/x/a.ts", onClose);
+    await flush();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(onClose).toHaveBeenCalled();
   });
 });

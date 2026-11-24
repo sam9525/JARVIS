@@ -104,6 +104,7 @@ import {
 import { createPreviewOpener } from "./preview/preview-opener";
 import {
   focusedPreviewNode,
+  isPathTarget,
   isPreviewEdit,
   previewNoteIds,
   previewWorkspace,
@@ -451,6 +452,10 @@ export default function App() {
     const offList = window.jarvis.onTodos(receiveTodos);
     // the agent says the list is open, so a cleared deck must not hide it
     const offShow = window.jarvis.onShowTodos(openTodos);
+    // the agent opens a file by absolute path, over whatever screen is showing
+    const offPreviewPath = window.jarvis.onPreviewPath((path) =>
+      setPreview({ path }),
+    );
     // the panel gets out of the way of the next prompt, unless the user is
     // mid-edit in the composer or reading a task
     const offSubmitted = window.jarvis.onUserSubmitted(() => {
@@ -461,6 +466,7 @@ export default function App() {
     return () => {
       offList();
       offShow();
+      offPreviewPath();
       offSubmitted();
     };
   }, []);
@@ -572,7 +578,15 @@ export default function App() {
   const openActivePreview = useCallback((nodeId: string | null) => {
     const workspaceId = activeIdRef.current;
     if (nodeId && showHomeRef.current) return;
-    setPreview(nodeId && workspaceId ? { workspaceId, nodeId } : null);
+    // a prompt closes the leftovers of a session, not a file the agent opened
+    // by path: that one stays until the user closes it
+    setPreview((prev) =>
+      nodeId === null && isPathTarget(prev)
+        ? prev
+        : nodeId && workspaceId
+          ? { workspaceId, nodeId }
+          : null,
+    );
   }, []);
   const onPreviewEvent = useMemo(
     () => createPreviewOpener(openActivePreview),
@@ -644,7 +658,8 @@ export default function App() {
   }, [activeGone]);
 
   const previewWs = previewWorkspace(preview, workspaces);
-  const previewOrphaned = preview !== null && previewWs === null;
+  const previewOrphaned =
+    preview !== null && !isPathTarget(preview) && previewWs === null;
   // a preview whose workspace was removed closes instead of hiding
   useEffect(() => {
     if (previewOrphaned) setPreview(null);
@@ -1292,7 +1307,8 @@ export default function App() {
     if (deckCleared) return {};
     const live: PanelMap = {};
     if (active) live.terminal = panelState("terminal");
-    if (preview && previewWs) live.preview = panelState("preview");
+    if (preview && (previewWs || isPathTarget(preview)))
+      live.preview = panelState("preview");
     // SETTINGS_Z here as well as at render, so a pinch hit-tests the stack the
     // way it looks rather than the way it is stored
     if (showSettings)
@@ -1466,7 +1482,7 @@ export default function App() {
   const resolveLink = useMemo(
     () =>
       buildWikilinkResolver(
-        preview
+        preview && !isPathTarget(preview)
           ? previewNoteIds(preview, active?.id, graph, cardGraphs)
           : graph.nodes.filter((n) => n.type === "note").map((n) => n.id),
       ),
@@ -1795,10 +1811,13 @@ export default function App() {
           }
         />
       </div>
-      {preview && previewWs && (
+      {preview && (isPathTarget(preview) || previewWs) && (
         <Panel
           id="preview"
-          title={`PREVIEW · ${preview.nodeId.toUpperCase()}`}
+          title={`PREVIEW · ${(isPathTarget(preview)
+            ? (preview.path.split(/[\\/]/).pop() ?? preview.path)
+            : preview.nodeId
+          ).toUpperCase()}`}
           state={panelState("preview")}
           focused={focusedPanel === "preview"}
           hidden={deckCleared}
@@ -1807,16 +1826,24 @@ export default function App() {
           onFocus={() => focusPanel("preview")}
           onClose={() => setPreview(null)}
         >
-          <Preview
-            nodeId={preview.nodeId}
-            revision={previewRev}
-            workspace={previewWs}
-            resolveLink={resolveLink}
-            onNavigate={(nodeId) =>
-              setPreview({ workspaceId: preview.workspaceId, nodeId })
-            }
-            onClose={() => setPreview(null)}
-          />
+          {isPathTarget(preview) ? (
+            <Preview
+              path={preview.path}
+              revision={previewRev}
+              onClose={() => setPreview(null)}
+            />
+          ) : (
+            <Preview
+              nodeId={preview.nodeId}
+              revision={previewRev}
+              workspace={previewWs!}
+              resolveLink={resolveLink}
+              onNavigate={(nodeId) =>
+                setPreview({ workspaceId: preview.workspaceId, nodeId })
+              }
+              onClose={() => setPreview(null)}
+            />
+          )}
         </Panel>
       )}
 
