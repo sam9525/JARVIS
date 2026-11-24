@@ -290,8 +290,10 @@ const TOOLS = [
       "return { workspace, session, topic?, message, ended, error? } with that " +
       "session's full last assistant message; session is its label. ended is " +
       "finished, question (it asked the user something in plain text: relay " +
-      "it, don't answer it yourself) or failed (an API error, named in " +
-      "error; the work is not done). When you speak a " +
+      "it, don't answer it yourself), failed (an API error, named in " +
+      "error; the work is not done) or quiet (no finish 10 minutes after a " +
+      "send, so the work may have been dropped: say so and never resend on " +
+      "your own). When you speak a " +
       "finish, name the workspace and the tab: the topic when there is one, " +
       'else the session ("main" for the main tab). Returns { timeout: true } if ' +
       "nothing finishes in time. Call it again after you handle an event to " +
@@ -346,7 +348,9 @@ const TOOLS = [
     name: "jarvis_todos",
     description:
       "Open the user's to-do list on screen and return its file as " +
-      "{ path, text, malformed }. Call this for any question about the list " +
+      "{ path, text, malformed, stale }; stale lists working tasks whose " +
+      "project has had no session for 3 days: name them and ask if they are " +
+      "done. Call this for any question about the list " +
       '("show me the todo list", "what should we do next", "what\'s on my ' +
       'list") and before adding or changing a task. Edit the file at the ' +
       "returned path with Read and Edit. One task per line: " +

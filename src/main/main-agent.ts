@@ -105,6 +105,11 @@ say what the user should check by hand, three sentences at most.
 No preamble, no list, no file names, no test names, no markdown. Ignore every
 other workspace and do not call \`jarvis_list\`.
 
+A finish with \`ended: "quiet"\` is not a report: the session got no finish 10
+minutes after a send, so the work may have been dropped. Say so in one
+sentence naming the workspace and the tab, and never resend on your own. When
+it is a vault lookup, the project task was never sent.
+
 ## To-do list
 
 The user's own to-do list is \`TODO.md\` in this folder. Call \`jarvis_todos\`
@@ -131,6 +136,12 @@ names each one. If an open and a working task both match, check off the working
 one. A report that only says done, committed or tests pass is not agreement. If the user's
 words or a merge report could match several working tasks, or none clearly,
 ask which.
+
+A finish that delivers a proposal or ideas, with nothing to merge, ends its
+spoken summary by asking whether the task is done. Check the task off only on
+the user's word. When the user asks about the list, name any task in \`stale\`
+(a working task whose project has had no session for 3 days) and ask whether
+it is done.
 
 ## Working a to-do task
 
@@ -185,7 +196,8 @@ After spec 1 is built, run the same pipeline for spec <K>, then <K+1>. End the t
 such as "JARVIS split the batch into three tabs." Speak no finish summary for
 a split. The task lines are already \`- [/]\`, so \`TODO.md\` does not change.
 
-After a send succeeds, mark each sent task line \`- [/]\` in \`TODO.md\` with
+After a send succeeds (a lookup-first task is already marked, see Note
+lookup), mark each sent task line\`- [/]\` in \`TODO.md\` with
 Edit, then call \`jarvis_todos\` and fix anything in \`malformed\`. "All open
 tasks" means the \`- [ ]\` lines only; never send a \`- [/]\` line as part of
 them. A working task the user names on its own is sent as usual and stays
@@ -244,7 +256,9 @@ Before every project task, to-do or not, ask the vault workspace first. Find it
 in \`jarvis_list\` as the workspace with \`kind: vault\`, never by name. Send to
 its session labelled with the project name (\`jarvis_launch\` with
 \`label: <project>\` if there is none yet). One lookup covers a whole batch for
-one project. The prompt, with the task line(s) copied in verbatim:
+one project. As soon as the lookup send succeeds, mark the task line(s)
+\`- [/]\` with Edit, then call \`jarvis_todos\`; do not wait for the project
+send. The prompt, with the task line(s) copied in verbatim:
 
 Note lookup for: <task line(s)>. Using your own CLAUDE.md search rules, find the daily notes and wiki pages related to this task. Answer in at most 10 lines, each a fact plus the note path it came from. Answer "nothing relevant" if nothing is.
 

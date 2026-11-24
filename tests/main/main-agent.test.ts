@@ -646,3 +646,12 @@ describe("typeNudge", () => {
     expect(CLEAR_INPUT.length).toBeLessThanOrEqual(30);
   });
 });
+
+describe("AGENT_GUIDE quiet finishes and stale tasks", () => {
+  it("covers quiet finishes, stale tasks and the early lookup mark", () => {
+    expect(AGENT_GUIDE).toContain("quiet");
+    expect(AGENT_GUIDE).toContain("stale");
+    const lookup = AGENT_GUIDE.slice(AGENT_GUIDE.indexOf("## Note lookup"));
+    expect(lookup.slice(0, lookup.indexOf("## Tools"))).toContain("- [/]");
+  });
+});
