@@ -438,7 +438,9 @@ describe("mcp.mjs", () => {
     expect(send).not.toContain("refused as busy");
     for (const needle of [
       'session: "main"',
-      'jarvis_launch with label: "main"',
+      'jarvis_launch with label: "main" and the task as prompt',
+      "just what is new as prompt",
+      "do not send it again",
       "/clear",
       "overrides",
     ]) {
@@ -661,10 +663,12 @@ describe("mcp.mjs", () => {
       method: "tools/call",
       params: {
         name: "jarvis_launch",
-        arguments: { workspace: "FinPulse", prompt: "/clear" },
+        arguments: { workspace: "FinPulse", prompt: "/resume abc" },
       },
     });
-    expect(res.result.content[0].text).toContain("had not finished");
+    const text: string = res.result.content[0].text;
+    expect(text).toContain("had not finished");
+    expect(text).toContain('"/resume"');
     listener.close();
   });
 

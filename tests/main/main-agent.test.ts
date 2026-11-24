@@ -325,6 +325,7 @@ describe("ensureMainAgent", () => {
       'session: "main"',
       'jarvis_launch` with `label: "main"` and the task as',
       "the prompt is held",
+      "launch a fresh session with",
       "/clear",
       "/resume <id>",
       "~/.claude/projects",

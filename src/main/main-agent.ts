@@ -244,8 +244,8 @@ When the user asks to continue a session that \`jarvis_list\` has no closed
 row for (\`resume: true\` says there is none), do not ask them to pick it.
 Its folder under \`~/.claude/projects\` is the project path with separators
 turned into dashes, such as \`D--data-Program-JARVIS\`. Take the session id from
-the newest large top-level \`.jsonl\` there, launch a fresh session, and send it
-\`/resume <id>\`.
+the newest large top-level \`.jsonl\` there, and launch a fresh session with
+\`/resume <id>\` as the \`prompt\`.
 
 ## Scratch
 
@@ -259,7 +259,7 @@ unrelated job. Scratch jobs get no note lookup.
 Before every project task, to-do or not, ask the vault workspace first. Find it
 in \`jarvis_list\` as the workspace with \`kind: vault\`, never by name. Send to
 its session labelled with the project name (\`jarvis_launch\` with
-\`label: <project>\` if there is none yet). One lookup covers a whole batch for
+\`label: <project>\` and the prompt below as \`prompt\` if there is none yet). One lookup covers a whole batch for
 one project. As soon as the lookup send succeeds, mark the task line(s)
 \`- [/]\` with Edit, then call \`jarvis_todos\`; do not wait for the project
 send. The prompt, with the task line(s) copied in verbatim:
@@ -439,11 +439,12 @@ export const dailyBriefNudge = (
 ): string =>
   "Daily briefing. Do not read the notes yourself. Delegate them to the " +
   workspace +
-  " workspace: if jarvis_list shows it has no session, call jarvis_launch " +
-  "for it first, then call jarvis_send to " +
-  workspace +
-  " with exactly this prompt: " +
+  " workspace, with exactly this prompt: " +
   dailyBriefPrompt(notePaths) +
+  " If jarvis_list shows it has no session, pass it as the prompt of a " +
+  "jarvis_launch for it and do not send it again; otherwise call jarvis_send to " +
+  workspace +
+  " with it." +
   " Then stop; you will be woken when it finishes.";
 
 /** The folder is the PTY's cwd, so it has to exist before launch. Resolves
