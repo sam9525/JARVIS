@@ -121,6 +121,7 @@ import {
 } from "./session-restore";
 import { watch, type FSWatcher } from "chokidar";
 import { autoAnswerOutput } from "./auto-answer";
+import { staleWorking } from "./stale-tasks";
 import { createTodoStore, fileTodoIO, parseTodos } from "./todos";
 import { lineChanges } from "./git-diff";
 import { readTextFile } from "./read-file";
@@ -933,7 +934,17 @@ app.whenReady().then(async () => {
       todos: async () => {
         send("show-todos", null);
         const text = await todoIO.read();
-        return { path: todosPath, text, malformed: parseTodos(text).malformed };
+        const parsed = parseTodos(text);
+        const stale = staleWorking(
+          parsed.todos,
+          workspaces,
+          (id) =>
+            sessions.forWorkspace(id).filter((s) => ptyManager.has(s.key))
+              .length,
+          closedSessions,
+          Date.now(),
+        );
+        return { path: todosPath, text, malformed: parsed.malformed, stale };
       },
     },
     listenerSinks.onAsk,
