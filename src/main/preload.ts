@@ -64,6 +64,8 @@ const api = {
   onShowTodos: (cb: () => void) => subscribe<[]>("show-todos", cb),
   readNote: (workspaceId: string, nodeId: string): Promise<string | null> =>
     ipcRenderer.invoke("read-note", workspaceId, nodeId),
+  readFile: (path: string): Promise<string | null> =>
+    ipcRenderer.invoke("read-file", path),
   lineChanges: (workspaceId: string, nodeId: string): Promise<LineChanges> =>
     ipcRenderer.invoke("line-changes", workspaceId, nodeId),
   getAutoAnswer: (): Promise<boolean> => ipcRenderer.invoke("get-auto-answer"),

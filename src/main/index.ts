@@ -122,6 +122,7 @@ import { watch, type FSWatcher } from "chokidar";
 import { autoAnswerOutput } from "./auto-answer";
 import { createTodoStore, fileTodoIO, parseTodos } from "./todos";
 import { lineChanges } from "./git-diff";
+import { readTextFile } from "./read-file";
 import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
 import { agentById } from "./agents";
@@ -518,6 +519,10 @@ app.whenReady().then(async () => {
       const file = noteFile(workspaceId, nodeId);
       return file ? fs.readFile(file.abs, "utf8").catch(() => null) : null;
     },
+  );
+
+  ipcMain.handle("read-file", (_e, file: string) =>
+    readTextFile(String(file)).then((r) => (r.ok ? r.text : null)),
   );
 
   ipcMain.handle(
