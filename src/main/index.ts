@@ -18,6 +18,7 @@ import {
   type MapperSinks,
 } from "./http-listener";
 import { watchVault } from "./watcher";
+import { reconcileWorkspaces } from "./workspace-reconcile";
 import { loadSettings, saveSettings } from "./settings";
 import {
   loadWorkspaces,
@@ -1306,6 +1307,35 @@ app.whenReady().then(async () => {
   // before any delegate can finish. It is the only session every boot starts;
   // project terminals launch by hand, or resume after a recent close (below).
   let todosWatcher: FSWatcher | undefined;
+  // A repo indexed while the app is open lands in the GitNexus registry; a
+  // missing, deleted or unparseable registry leaves the live list untouched.
+  const registryWatcher: FSWatcher = watch(
+    path.join(os.homedir(), ".gitnexus", "registry.json"),
+    { ignoreInitial: true, awaitWriteFinish: { stabilityThreshold: 300 } },
+  );
+  const reloadWorkspaces = async () => {
+    try {
+      const registry = JSON.parse(
+        await fs.readFile(
+          path.join(os.homedir(), ".gitnexus", "registry.json"),
+          "utf8",
+        ),
+      );
+      if (!Array.isArray(registry)) return;
+      const fresh = await loadWorkspaces(rootPath, extraPaths);
+      if (
+        reconcileWorkspaces(
+          workspaces,
+          fresh,
+          (id) => sessions.forWorkspace(id).length > 0,
+        )
+      )
+        send("workspaces-changed", undefined);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+  registryWatcher.on("add", reloadWorkspaces).on("change", reloadWorkspaces);
   try {
     const guideRewritten = await ensureMainAgent(mainAgent.rootPath);
     // The folder exists now. Watching the folder, not the file, sees TODO.md
@@ -1472,6 +1502,7 @@ app.whenReady().then(async () => {
     feed.stopAll();
     ptyManager.killAll();
     void todosWatcher?.close();
+    void registryWatcher.close();
   });
 
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
