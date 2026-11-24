@@ -7,6 +7,7 @@ import {
   QUEUE_MAX,
   sendPayload,
 } from "../../src/main/orchestrate";
+import { reconcileWorkspaces } from "../../src/main/workspace-reconcile";
 import type { ClosedSession } from "../../src/main/closed-sessions";
 import type { AskPrompt } from "../../src/main/ask-mapper";
 import {
@@ -338,6 +339,20 @@ describe("orchestrate.list", () => {
       delegatedBy: "",
       agent: "claude",
     });
+  });
+
+  it("lists a workspace added to the live array after the orchestrator was built", () => {
+    const live = [...workspaces];
+    const { orch } = setup({ sessions: [], workspaces: live });
+    const added: Workspace = {
+      id: "d:/new",
+      name: "NewRepo",
+      rootPath: "D:\\new",
+      kind: "code",
+      sourceId: "gitnexus",
+    };
+    reconcileWorkspaces(live, [...live, added], () => false);
+    expect(orch.list().some((row) => row.name === "NewRepo")).toBe(true);
   });
 
   it("gives one row per live session, with its own status and worktree", () => {
