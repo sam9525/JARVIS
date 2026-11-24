@@ -180,6 +180,18 @@ describe("Preview of a path", () => {
     await flush();
   });
 
+  it("shows the full path as a line, and a workspace target shows none", async () => {
+    files["C:/x/rules/git-merge.md"] = "# Merge";
+    showPath("C:/x/rules/git-merge.md");
+    await flush();
+    expect(
+      container.querySelector('[data-testid="preview-path"]')?.textContent,
+    ).toBe("C:/x/rules/git-merge.md");
+    show("a.ts", 0);
+    await flush();
+    expect(container.querySelector('[data-testid="preview-path"]')).toBeNull();
+  });
+
   it("shows a non-markdown path as code", async () => {
     files["C:/x/a.ts"] = "const a = 1;";
     showPath("C:/x/a.ts");

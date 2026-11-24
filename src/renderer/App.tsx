@@ -456,9 +456,11 @@ export default function App() {
     // the agent says the list is open, so a cleared deck must not hide it
     const offShow = window.jarvis.onShowTodos(openTodos);
     // the agent opens a file by absolute path, over whatever screen is showing
-    const offPreviewPath = window.jarvis.onPreviewPath((path) =>
-      setPreview({ path }),
-    );
+    const offPreviewPath = window.jarvis.onPreviewPath((path) => {
+      setDeckCleared(false);
+      setPreview({ path });
+      focusPanelRef.current("preview");
+    });
     // the panel gets out of the way of the next prompt, unless the user is
     // mid-edit in the composer or reading a task
     const offSubmitted = window.jarvis.onUserSubmitted(() => {
@@ -782,11 +784,16 @@ export default function App() {
         for (const q of p.questions) {
           const release =
             docKindOf(q.header) === "release" ? notePathOf(q.question) : null;
-          if (release)
+          if (release) {
             askDocsRef.current.set(p.sessionKey, {
               ...askDocsRef.current.get(p.sessionKey),
               release,
             });
+          } else if (docKindOf(q.header) === "release") {
+            // a gate that names no file must not offer the previous note
+            const docs = askDocsRef.current.get(p.sessionKey);
+            if (docs) delete docs.release;
+          }
         }
         const show = () => {
           if (

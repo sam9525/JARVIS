@@ -119,6 +119,14 @@ export default function Preview(props: PreviewProps) {
       ref={panelRef}
       className="h-full overflow-x-hidden overflow-y-auto px-4 py-3 font-sans text-sm leading-relaxed text-ink"
     >
+      {path !== null && (
+        <div
+          data-testid="preview-path"
+          className="mb-2 break-all text-xs text-ink-dim"
+        >
+          {path}
+        </div>
+      )}
       {!isCode && (
         <div className="mb-2 flex justify-end">
           <Segmented<NoteView>

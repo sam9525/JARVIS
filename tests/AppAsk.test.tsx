@@ -59,6 +59,7 @@ import App from "../src/renderer/App";
 (HTMLCanvasElement.prototype as any).getContext = () => null;
 
 let askListener: ((prompt: any) => void) | null = null;
+let previewPathListener: ((path: string) => void) | null = null;
 let autoAnswerListener: ((on: boolean) => void) | null = null;
 let toolListener: ((e: any) => void) | null = null;
 let resolveWorkspaces: ((list: Workspace[]) => void) | null = null;
@@ -122,7 +123,12 @@ beforeEach(async () => {
     todoOp: () => Promise.resolve({ ok: true }),
     onTodos: () => () => undefined,
     onShowTodos: () => () => undefined,
-    onPreviewPath: () => () => undefined,
+    onPreviewPath: (cb: (path: string) => void) => {
+      previewPathListener = cb;
+      return () => {
+        previewPathListener = null;
+      };
+    },
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
   };
@@ -372,5 +378,28 @@ describe("App: the release note gate", () => {
       answers: [{ header: "Release note", label: "Edit" }],
     });
     expect(previewed()).toBe(NOTE);
+  });
+
+  it("shows no note button when a later gate names no path", async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    expect(container.querySelector('[data-testid="ask-doc"]')).not.toBeNull();
+    await send(gate("Approve the release note?"));
+    expect(container.querySelector('[data-testid="ask-doc"]')).toBeNull();
+  });
+});
+
+describe("App: jarvis_preview over a cleared deck", () => {
+  it("un-hides the deck when a path arrives", async () => {
+    const toggle = () =>
+      container.querySelector(
+        'button[title="Show panels"], button[title="Clear the deck"]',
+      ) as HTMLElement;
+    await act(async () => toggle().click());
+    expect(toggle().title).toBe("Show panels");
+    await act(async () => previewPathListener!("C:/x/a.md"));
+    expect(toggle().title).toBe("Clear the deck");
+    expect(
+      container.querySelector('[data-testid="preview-path"]')?.textContent,
+    ).toBe("C:/x/a.md");
   });
 });
