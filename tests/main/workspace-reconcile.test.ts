@@ -23,11 +23,9 @@ describe("reconcileWorkspaces", () => {
     expect(live.map((w) => w.id)).toEqual([vault.id, a.id, b.id]);
   });
 
-  it("keeps the array identity", () => {
+  it("appends a new workspace to the live array", () => {
     const live = [vault, ws("d:/a")];
-    const ref = live;
     reconcileWorkspaces(live, [vault, ws("d:/a"), ws("d:/b")], never);
-    expect(live).toBe(ref);
     expect(live).toHaveLength(3);
   });
 

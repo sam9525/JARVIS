@@ -1322,12 +1322,14 @@ app.whenReady().then(async () => {
         ),
       );
       if (!Array.isArray(registry)) return;
-      const fresh = await loadWorkspaces(rootPath, extraPaths);
+      const fresh = await loadWorkspaces(rootPath, extraPaths, registry);
       if (
         reconcileWorkspaces(
           workspaces,
           fresh,
-          (id) => sessions.forWorkspace(id).length > 0,
+          (id) =>
+            sessions.forWorkspace(id).length > 0 ||
+            sessions.reserved(id).length > 0,
         )
       )
         send("workspaces-changed", undefined);
@@ -1335,7 +1337,10 @@ app.whenReady().then(async () => {
       console.error(err);
     }
   };
-  registryWatcher.on("add", reloadWorkspaces).on("change", reloadWorkspaces);
+  registryWatcher
+    .on("add", reloadWorkspaces)
+    .on("change", reloadWorkspaces)
+    .on("error", (err) => console.error("[jarvis] registry watcher:", err));
   try {
     const guideRewritten = await ensureMainAgent(mainAgent.rootPath);
     // The folder exists now. Watching the folder, not the file, sees TODO.md

@@ -341,9 +341,14 @@ describe("orchestrate.list", () => {
     });
   });
 
-  it("lists a workspace added to the live array after the orchestrator was built", () => {
+  it("lists and launches a workspace added to the live array after the orchestrator was built", async () => {
     const live = [...workspaces];
-    const { orch } = setup({ sessions: [], workspaces: live });
+    // launchFails stops the mock after it records the workspace it was handed
+    const { orch, launched } = setup({
+      sessions: [],
+      workspaces: live,
+      launchFails: true,
+    });
     const added: Workspace = {
       id: "d:/new",
       name: "NewRepo",
@@ -353,6 +358,8 @@ describe("orchestrate.list", () => {
     };
     reconcileWorkspaces(live, [...live, added], () => false);
     expect(orch.list().some((row) => row.name === "NewRepo")).toBe(true);
+    await orch.launch("NewRepo");
+    expect(launched).toEqual([["d:/new", "main"]]);
   });
 
   it("gives one row per live session, with its own status and worktree", () => {

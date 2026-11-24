@@ -1,9 +1,10 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildWorkspaces,
+  loadWorkspaces,
   nameFromRegistry,
   normalizeId,
   readProjects,
@@ -139,5 +140,30 @@ describe("nameFromRegistry", () => {
     expect(nameFromRegistry(registry, "D:\\proj\\nope")).toBeNull();
     expect(nameFromRegistry(null, "D:\\proj\\alpha")).toBeNull();
     expect(nameFromRegistry("not json", "D:\\proj\\alpha")).toBeNull();
+  });
+});
+
+describe("loadWorkspaces", () => {
+  it("builds from the entries it is given without reading the registry file", async () => {
+    const vaultDir = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-vault-"));
+    const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-repo-"));
+    const read = vi.spyOn(fs, "readFile");
+    try {
+      const list = await loadWorkspaces(
+        vaultDir,
+        [],
+        [{ name: "given", path: repoDir }],
+      );
+      expect(list.map((w) => w.name)).toEqual([
+        path.basename(vaultDir),
+        "given",
+      ]);
+      expect(read).not.toHaveBeenCalledWith(
+        expect.stringContaining("registry.json"),
+        expect.anything(),
+      );
+    } finally {
+      read.mockRestore();
+    }
   });
 });

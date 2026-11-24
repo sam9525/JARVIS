@@ -128,14 +128,17 @@ export function resolveWorkspace(
 export async function loadWorkspaces(
   vaultPath: string,
   extraPaths: string[] = [],
+  parsedEntries?: RegistryEntry[],
 ): Promise<Workspace[]> {
-  const registryPath = path.join(os.homedir(), ".gitnexus", "registry.json");
-  let entries: RegistryEntry[] = [];
-  try {
-    const parsed = JSON.parse(await fs.readFile(registryPath, "utf8"));
-    if (Array.isArray(parsed)) entries = parsed;
-  } catch {
-    // no gitnexus / unreadable registry → vault-only (v1 mode)
+  let entries: RegistryEntry[] = parsedEntries ?? [];
+  if (!parsedEntries) {
+    const registryPath = path.join(os.homedir(), ".gitnexus", "registry.json");
+    try {
+      const parsed = JSON.parse(await fs.readFile(registryPath, "utf8"));
+      if (Array.isArray(parsed)) entries = parsed;
+    } catch {
+      // no gitnexus / unreadable registry → vault-only (v1 mode)
+    }
   }
   const list = buildWorkspaces(vaultPath, entries, extraPaths);
   const alive: Workspace[] = [];
