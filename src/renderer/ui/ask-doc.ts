@@ -31,11 +31,12 @@ export function docWriteOf(
 }
 
 // ponytail: stops at whitespace, so a note path containing a space is not found.
-const NOTE_PATH = /(?:[A-Za-z]:[\\/]|\/)[^\s"'`<>|]*?\.(?:md|txt)\b/;
+const NOTE_PATH =
+  /(?<![\w./\\])(?:[A-Za-z]:[\\/]|\/)[^\s"'`<>|]*?\.(?:md|txt)\b/g;
 
-/** The first absolute .md/.txt path a question names: the release note's file. */
+/** The last absolute .md/.txt path a question names: the release note's file, which the gate names after the files it mentions. */
 export function notePathOf(text: string): string | null {
-  return NOTE_PATH.exec(text)?.[0] ?? null;
+  return [...text.matchAll(NOTE_PATH)].at(-1)?.[0] ?? null;
 }
 
 /**

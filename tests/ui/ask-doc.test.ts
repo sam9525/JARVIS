@@ -131,11 +131,10 @@ describe("notePathOf", () => {
     ["see (C:/tmp/rn.md), ok", "C:/tmp/rn.md"],
     ["file /tmp/rn.txt", "/tmp/rn.txt"],
     ["no path here", null],
-    [
-      "repo D:/data/x/CHANGELOG.md and note C:/tmp/rn.md",
-      "D:/data/x/CHANGELOG.md",
-    ],
+    ["repo D:/data/x/CHANGELOG.md and note C:/tmp/rn.md", "C:/tmp/rn.md"],
     ["C:/Temp/release note.md", null],
+    ["see docs/changelog.md", null],
+    ["/tmp/rn.txt", "/tmp/rn.txt"],
   ])("finds the path in %j", (text, expected) => {
     expect(notePathOf(text)).toBe(expected);
   });
