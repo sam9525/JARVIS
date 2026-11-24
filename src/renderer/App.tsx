@@ -634,6 +634,15 @@ export default function App() {
     setPreview(null);
   }, [showHome]);
 
+  // the open workspace left the live list: go home, as the rail's home button
+  const activeGone =
+    active !== null && !workspaces.some((w) => w.id === active.id);
+  useEffect(() => {
+    if (!activeGone) return;
+    setPreview(null);
+    setShowHome(true);
+  }, [activeGone]);
+
   const previewWs = previewWorkspace(preview, workspaces);
   const previewOrphaned = preview !== null && previewWs === null;
   // a preview whose workspace was removed closes instead of hiding
@@ -663,6 +672,12 @@ export default function App() {
       .then((s) => setSettings(withFoldedTerminal(s)))
       .catch(console.error)
       .finally(() => setSettingsReady(true)); // defaults still render on failure
+    // main re-reads the live list (indexed repos come and go); pull it again
+    offs.push(
+      window.jarvis.onWorkspacesChanged(() => {
+        window.jarvis.getWorkspaces().then(setWorkspaces).catch(console.error);
+      }),
+    );
     offs.push(
       window.jarvis.onToolEvent((e) => {
         // a new turn started, so whatever the question was, it is over. This

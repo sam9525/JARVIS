@@ -83,6 +83,7 @@ beforeEach(() => {
     setSettings,
     addProject: () => Promise.resolve([]),
     onGraph: () => () => undefined,
+    onWorkspacesChanged: () => () => undefined,
     onToolEvent: () => () => undefined,
     onStatus: () => () => undefined,
     onSay: () => () => undefined,
