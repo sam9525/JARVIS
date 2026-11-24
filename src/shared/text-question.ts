@@ -136,6 +136,61 @@ function capOptions(items: TextOption[]): TextOption[] {
   return items.length > MAX_OPTIONS ? [] : items;
 }
 
+// Same ceiling as the short tail endsOnQuestion accepts after the last "?".
+const MAX_TAIL = 80;
+const LINE_MARKER =
+  /^\s*(?:#{1,6}\s+|(?:\*\*)?(?:[-*+]|\d+[.)]|[A-Za-z][.)])(?:\*\*)?\s+)/;
+const SENTENCE_BREAK = /(?<=[.!?][*_`)]*)\s+/;
+const ABBREVIATION_END = /\b(?:e\.g|i\.e|vs)\.$/;
+const ASKS = /\?[*_`)\]"']*$/;
+
+// Splits one line at ". ", "! " and "? ". A "?" inside an inline code span and an
+// abbreviation such as "e.g." never end a sentence.
+function sentencesOf(line: string): string[] {
+  const spans: string[] = [];
+  const masked = line.replace(
+    /`[^`\n]*`/g,
+    (span) => `{{${spans.push(span) - 1}}}`,
+  );
+  const sentences: string[] = [];
+  for (const piece of masked.split(SENTENCE_BREAK)) {
+    const prev = sentences[sentences.length - 1];
+    if (prev !== undefined && ABBREVIATION_END.test(prev)) {
+      sentences[sentences.length - 1] = `${prev} ${piece}`;
+    } else {
+      sentences.push(piece);
+    }
+  }
+  return sentences.map((s) =>
+    s.replace(/\{\{(\d+)\}\}/g, (_, i) => spans[Number(i)]),
+  );
+}
+
+// The part of a question block that asks: the sentences ending in "?", plus the
+// short tail after the last one. Each source line stays its own line, and list and
+// heading markers are dropped. A block with no "?" sentence (a "tell me" request)
+// keeps its last line.
+function askingText(asking: string): string {
+  const lines = asking
+    .split("\n")
+    .map((line) => line.replace(LINE_MARKER, "").trim())
+    .filter((line) => line !== "")
+    .map(sentencesOf);
+  const kept = lines
+    .map((sentences, i) => {
+      const lastAsk = sentences.findLastIndex((s) => ASKS.test(s));
+      const asks = sentences.filter((s) => ASKS.test(s));
+      const tail = sentences.slice(lastAsk + 1);
+      const isLastLine = i === lines.length - 1;
+      if (isLastLine && lastAsk >= 0 && tail.join(" ").length <= MAX_TAIL) {
+        asks.push(...tail);
+      }
+      return asks.join(" ");
+    })
+    .filter((line) => line !== "");
+  return kept.length > 0 ? kept.join("\n") : (lines.at(-1) ?? []).join(" ");
+}
+
 // A turn that stops on a plain-text question either ends its last paragraph with
 // "?", or ends on a list introduced by a "?" line. Options come from the list
 // after the question, else from a list directly before the question paragraph.
@@ -162,7 +217,10 @@ export function parseTextQuestion(text: string): TextQuestion | null {
       !BOLD_ONLY.test(questionLine) &&
       endsWith(question, /[:*_\s]+$/)
     ) {
-      return { question, options: capOptions(list.items) };
+      return {
+        question: askingText(question),
+        options: capOptions(list.items),
+      };
     }
   }
 
@@ -177,7 +235,7 @@ export function parseTextQuestion(text: string): TextQuestion | null {
   const before = paragraphs[paragraphs.length - 2];
   const listBefore = before ? trailingList(before) : null;
   return {
-    question: lastText,
+    question: askingText(lastText),
     options: listBefore ? capOptions(listBefore.items) : letterOptions(last),
   };
 }

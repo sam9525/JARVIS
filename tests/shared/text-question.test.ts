@@ -202,3 +202,25 @@ describe("parseTextQuestion: real questions", () => {
     expect(q?.options.map((o) => o.reply)).toEqual(["A", "B"]);
   });
 });
+
+type RealCase = {
+  name: string;
+  source: string;
+  message: string;
+  expect: null | { question: string; options: string[] };
+};
+const realCases: RealCase[] = JSON.parse(
+  readFileSync(
+    join(__dirname, "../fixtures/text-question/real-cases.json"),
+    "utf8",
+  ),
+);
+
+describe("parseTextQuestion on real replies", () => {
+  it.each(realCases)("$name", ({ message, expect: want }) => {
+    const got = parseTextQuestion(message);
+    if (want === null) return expect(got).toBeNull();
+    expect(got?.question).toBe(want.question);
+    expect(got?.options.map((o) => o.label)).toEqual(want.options);
+  });
+});

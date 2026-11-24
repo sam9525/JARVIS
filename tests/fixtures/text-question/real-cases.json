@@ -1,0 +1,209 @@
+[
+  {
+    "name": "asks what went wrong with the maximized zone",
+    "source": "app-launcher 2026-11-06",
+    "message": "What did the window do wrong the last time you used the maximized zone, compared with a click on its real maximize button?",
+    "expect": {
+      "question": "What did the window do wrong the last time you used the maximized zone, compared with a click on its real maximize button?",
+      "options": []
+    }
+  },
+  {
+    "name": "asks to walk through the last time a bug bit",
+    "source": "app-launcher 2026-11-10",
+    "message": "Walk me through the last time this bit you: which app was it, how many windows did it have open, and what did you see after you pressed the hotkey?",
+    "expect": {
+      "question": "Walk me through the last time this bit you: which app was it, how many windows did it have open, and what did you see after you pressed the hotkey?",
+      "options": []
+    }
+  },
+  {
+    "name": "asks whether to fix the launcher or only conftest",
+    "source": "app-launcher 2026-10-29",
+    "message": "Do you want that fix, or just the `conftest.py`?",
+    "expect": {
+      "question": "Do you want that fix, or just the `conftest.py`?",
+      "options": []
+    }
+  },
+  {
+    "name": "asks what a Codex tab is used for",
+    "source": "JARVIS 2026-11-12",
+    "message": "When you picture a Codex tab running in JARVIS on a normal day, what do you do with it, and what do you expect to see that tells you it works?",
+    "expect": {
+      "question": "When you picture a Codex tab running in JARVIS on a normal day, what do you do with it, and what do you expect to see that tells you it works?",
+      "options": []
+    }
+  },
+  {
+    "name": "asks to send the rest of a cut-off message",
+    "source": "JARVIS 2026-11-10",
+    "message": "Can you send the rest of it?",
+    "expect": {
+      "question": "Can you send the rest of it?",
+      "options": []
+    }
+  },
+  {
+    "name": "statement and question in one paragraph",
+    "source": "JARVIS 2026-11-05",
+    "message": "The README now lists `jq` as an optional requirement at `README.md:82`, and it says JARVIS does not install it and where Windows sessions look for it. The change is not committed; do you want me to commit it?",
+    "expect": {
+      "question": "The change is not committed; do you want me to commit it?",
+      "options": []
+    }
+  },
+  {
+    "name": "asks which MCP tools sessions used",
+    "source": "JARVIS 2026-11-11",
+    "message": "Think about the last few tasks your project sessions did: which MCP tools (gitnexus, playwright, chrome-devtools, tavily, context7 and others) did you see them actually use?",
+    "expect": {
+      "question": "Think about the last few tasks your project sessions did: which MCP tools (gitnexus, playwright, chrome-devtools, tavily, context7 and others) did you see them actually use?",
+      "options": []
+    }
+  },
+  {
+    "name": "asks what the terminal looked like",
+    "source": "JARVIS 2026-10-26",
+    "message": "When you last used a JARVIS terminal, what did it look like or do that made you want a different screen?",
+    "expect": {
+      "question": "When you last used a JARVIS terminal, what did it look like or do that made you want a different screen?",
+      "options": []
+    }
+  },
+  {
+    "name": "numbered readings then asks which was meant",
+    "source": "JARVIS/worktrees/bridge 2026-10-27",
+    "message": "1. **Check today's fix against these rules.** It's clean. `ecd756b` only changes how transcript `.jsonl` lines are parsed. It doesn't read terminal output or write to the PTY.\n2. **Explain the \"Thinking...\" state on the session screen** using these notes, for example whether it should come from the prompt-submitted hook (item 5) rather than from the terminal.\n3. **Something else.** Paste the full list (items 1–2 and the question that went with it) and I'll pick it up from there.\n\nWhich did you mean?",
+    "expect": {
+      "question": "Which did you mean?",
+      "options": [
+        "Check today's fix against these rules. It's clean. `ecd756b` only changes how transcript `.jsonl` lines are parsed. It doesn't read terminal output or write to the PTY.",
+        "Explain the \"Thinking...\" state on the session screen using these notes, for example whether it should come from the prompt-submitted hook (item 5) rather than from the terminal.",
+        "Something else. Paste the full list (items 1–2 and the question that went with it) and I'll pick it up from there."
+      ]
+    }
+  },
+  {
+    "name": "bullet fixes then asks which log scope, CRLF line endings",
+    "source": "Python-patreon-downloader 2026-11-03",
+    "message": "- **Link results only:** the downloader reports each link's result back to the worker, and the worker shows it in the panel. Nothing else in the panel changes.\r\n- **Everything:** send all log warnings to the panel. Link messages appear, and so do existing warnings you've never seen in the GUI before: 403 skips, retry attempts and yt-dlp failures.\r\n\r\nShould the log panel show only the new link results, or every warning the downloader produces?",
+    "expect": {
+      "question": "Should the log panel show only the new link results, or every warning the downloader produces?",
+      "options": [
+        "Link results only: the downloader reports each link's result back to the worker, and the worker shows it in the panel. Nothing else in the panel changes.",
+        "Everything: send all log warnings to the panel. Link messages appear, and so do existing warnings you've never seen in the GUI before: 403 skips, retry attempts and yt-dlp failures."
+      ]
+    }
+  },
+  {
+    "name": "two numbered sub-questions with bold labels",
+    "source": "JARVIS/worktrees/first 2026-10-27",
+    "message": "1. **Clean start or not?** An idle main tab still holds the previous task's conversation and anything you did there. If a new task goes straight in, it lands on top of all that. One option: send `/clear` first for a new task, and leave it out for a follow-up. The catch is that the main agent then has to tell a new task from a follow-up, since both now go to the same tab. Should a new task start clean, or go in on top?\n2. **Your own typing.** The main tab is where you type. A task sent while you have a half-written prompt there gets added to your draft, and both are submitted. The app has no signal for \"someone is typing\" today. Is that risk OK, or should it be handled?",
+    "expect": {
+      "question": "**Clean start or not?** Should a new task start clean, or go in on top?\nIs that risk OK, or should it be handled?",
+      "options": []
+    }
+  },
+  {
+    "name": "numbered re-ask of two long sub-questions",
+    "source": "JARVIS 2026-11-20",
+    "message": "**5. Last re-ask for Layer 1**\n**Next** - Answer these two questions. One more wrong answer closes the layer as `wrong`, and then you choose: move on or stop.\n1. The main agent asks Delegate A for a review and Delegate B for a test run. Both finish while the main agent is in the middle of a turn, with no parked `jarvis_watch`. What happens to the two finishes, and how does the main agent get each one?\n2. Why does `ensureMcp` remove the `jarvis` server from other workspaces instead of only skipping them? Name the old setup it cleans up after.",
+    "expect": {
+      "question": "What happens to the two finishes, and how does the main agent get each one?\nWhy does `ensureMcp` remove the `jarvis` server from other workspaces instead of only skipping them? Name the old setup it cleans up after.",
+      "options": []
+    }
+  },
+  {
+    "name": "question under a numbered heading with a skip note",
+    "source": "JARVIS 2026-11-10",
+    "message": "**2. One question before I write spec 1**\n**Catch** - If you want me to skip the questions and write the spec now, say so.\n**Next** - Tell me about the last time JARVIS used too much memory: what was open, and what did you see?",
+    "expect": {
+      "question": "**Next** - Tell me about the last time JARVIS used too much memory: what was open, and what did you see?",
+      "options": []
+    }
+  },
+  {
+    "name": "statement before the question in the last paragraph",
+    "source": "JARVIS 2026-11-05",
+    "message": "**2. Three checks remain for you**\n**Next** - Confirm that the status line shows normally, that no console window flashed at boot, and that the graph and `git` features still work.\n\nSeparately: your stored User PATH still has no WinGet Links folder, so `jq` stays missing in apps other than JARVIS. Do you want this fixed next?",
+    "expect": {
+      "question": "Do you want this fixed next?",
+      "options": []
+    }
+  },
+  {
+    "name": "recap sentence before a plain question",
+    "source": "JARVIS 2026-10-25",
+    "message": "Think of the last time a numbered tab bothered you. Who opened it, you with `+` or the main agent, and what did you want it to be called?",
+    "expect": {
+      "question": "Who opened it, you with `+` or the main agent, and what did you want it to be called?",
+      "options": []
+    }
+  },
+  {
+    "name": "statements and a question that ends on a panel",
+    "source": "JARVIS 2026-11-13",
+    "message": "The answer came back as \"Approve\". This session doesn't show me who picked it — auto-answer or a click. If no panel appeared and the card showed \"asking\" only for a moment, the check passed. Did you see a panel?",
+    "expect": {
+      "question": "Did you see a panel?",
+      "options": []
+    }
+  },
+  {
+    "name": "note paragraph above a choice between three ways",
+    "source": "JARVIS/worktrees/bridge 2026-10-27",
+    "message": "1. **Commit the `pty-manager.ts` edit first** (it drops an inherited `JARVIS_STATUSLINE`), then check out and merge. This is the cleanest option if the edit is ready.\n2. **Set it aside with a named stash**, switch and merge, then put it back with `git stash apply`. If it conflicts with `develop`'s version, I'd stop and show you.\n3. **Merge without switching the main folder**: `git fetch . feature/session-screen:develop` moves `develop` forward as a fast-forward only and leaves your files alone. The catch is that the main folder stays on `feature/session-screen`, so `git branch -d` can't delete that branch until the folder switches.\n\nI also didn't run `git pull --ff-only` on `develop`, because your steps didn't include it. Which way do you want to go?",
+    "expect": {
+      "question": "Which way do you want to go?",
+      "options": [
+        "Commit the `pty-manager.ts` edit first (it drops an inherited `JARVIS_STATUSLINE`), then check out and merge. This is the cleanest option if the edit is ready.",
+        "Set it aside with a named stash, switch and merge, then put it back with `git stash apply`. If it conflicts with `develop`'s version, I'd stop and show you.",
+        "Merge without switching the main folder: `git fetch . feature/session-screen:develop` moves `develop` forward as a fast-forward only and leaves your files alone. The catch is that the main folder stays on `feature/session-screen`, so `git branch -d` can't delete that branch until the folder switches."
+      ]
+    }
+  },
+  {
+    "name": "long sentence before which of these did you mean",
+    "source": "Python-patreon-downloader 2026-11-05",
+    "message": "I got just \"d\", which doesn't match anything, since the options I gave weren't lettered. Which of these did you mean?\n\n1. Update the notes in `memory/raw/2026-11-04.md`\n2. Check item 9 against the code\n3. Finish and merge `feature/collections`",
+    "expect": {
+      "question": "Which of these did you mean?",
+      "options": [
+        "Update the notes in `memory/raw/2026-11-04.md`",
+        "Check item 9 against the code",
+        "Finish and merge `feature/collections`"
+      ]
+    }
+  },
+  {
+    "name": "closed: nothing to do now",
+    "source": "JARVIS 2026-11-17",
+    "message": "**2. Usage**\n**Catch** - The usage limit stopped subagents three times in this build. Each stop costs a restart, not lost work, because finished tasks stay committed.\n**Next** - Nothing to do now. I report when task 6 is reviewed, or when I need the mock-up approval for task 10.",
+    "expect": null
+  },
+  {
+    "name": "closed: task built, mock-up still waits",
+    "source": "JARVIS 2026-11-17",
+    "message": "Task 8 is built: Antigravity sessions now launch, read their notification code and report their final message. All 2829 tests pass, and the task is in review. The mock-up in my last message still waits for your \"approve\".",
+    "expect": null
+  },
+  {
+    "name": "closed: merge report ending on a next step",
+    "source": "JARVIS 2026-11",
+    "message": "**1. Summaries now name the tab, and the work is merged into develop**\n**Result** - The task \"summaries name the tab\" is merged into `develop` as a fast-forward to `84acb58`. Nothing was pushed.\n**Fix** - The branch `feature/finish-summary-tab` is deleted.\n**Result** - `node .gitnexus/run.cjs analyze` ran on the first try and said \"Already up to date\". The index was built for this same commit right after it was made.\n**Result** - Your `CLAUDE.md` edit came across the checkout. It is still uncommitted.\n**Next** - When a tab finishes next, listen for \"JARVIS main\" or \"JARVIS tab 1\" at the start of the summary.",
+    "expect": null
+  },
+  {
+    "name": "closed: quoted question inside a next step",
+    "source": "JARVIS 2026-11-12",
+    "message": "**4. Check by hand**\n**Next** - Press `Ctrl+Shift+T` in a project, on home, and while typing in the terminal. The list should toggle, and no character should reach the terminal.\n**Next** - In Settings, try to give the to-do key the terminal's key. You should see the amber \"the other shortcut uses this key\" message.\n**Next** - End a delegate turn with \"Which one?\" and a numbered list. The card should say \"Asking question\", and the panel should show those options.\n**Next** - Click an option. The terminal should get \"2. …\" and then Enter, one time only.\n**Next** - Type in a session's terminal while it works, then let it ask. A click should show the amber draft hint and type nothing.",
+    "expect": null
+  },
+  {
+    "name": "closed: next step that waits on a later use",
+    "source": "JARVIS 2026-11-17",
+    "message": "**2. One question you can answer any time**\n**Explain** - In `agy`, when a permission prompt shows \"1. Yes, run command / 2. No, cancel\", which keys answer it for you: Enter, the digits 1 and 2, or other keys? Does a Windows pop-up appear when the prompt opens?\n**Explain** - I assume Enter and the digits. If other keys also answer it, the card stays on \"waiting on you\" a little longer after your answer.\n**Next** - Nothing is blocked. Answer the question in point 2 when you next use `agy`.",
+    "expect": null
+  }
+]
