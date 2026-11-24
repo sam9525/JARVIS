@@ -312,6 +312,9 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     string,
     { workspaceId: string; label: string; quietSince: number | null }
   >();
+  const forgetSend = (key: string): void => {
+    awaitingFinish.delete(key);
+  };
 
   // hands a finish to the parked watcher, else queues it and nudges the main
   // agent. A parked waiter never reaches the nudge, so a finish wakes the
@@ -916,7 +919,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       }
       const out = await deps.close(s.key);
       // a close someone asked for is not a session that went quiet
-      if (out.ok) awaitingFinish.delete(s.key);
+      if (out.ok) forgetSend(s.key);
       return {
         ok: true,
         ...(out.kept ? { kept: out.kept } : {}),
@@ -930,9 +933,13 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     async closeIfIdle(key: string, turnEnded = false): Promise<boolean> {
       if (idleCloseRefusal(key, turnEnded) !== null) return false;
       const out = await deps.close(key);
-      if (out.ok) awaitingFinish.delete(key);
+      if (out.ok) forgetSend(key);
       return true;
     },
+
+    /** Drops the send a session still owes a finish for. A deliberate close
+     * calls it: a tab someone closed has not gone quiet. */
+    forgetSend,
 
     /** Answers a new session's folder-trust prompt with the user's choice.
      * Keys go in only while Claude Code's config still says untrusted, so they

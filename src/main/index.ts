@@ -1220,6 +1220,9 @@ app.whenReady().then(async () => {
       }
     }
     rememberClosed(key);
+    // a deliberate close, so the session has not gone quiet; a crash never
+    // comes here and is still reported
+    orchestrator.forgetSend(key);
     const info = sessions.remove(key);
     resumedWith.delete(key);
     readyGate.forget(key);

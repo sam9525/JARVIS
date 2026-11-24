@@ -2675,4 +2675,13 @@ describe("orchestrate.checkQuiet", () => {
     orch.checkQuiet(T0 + QUIET_MS);
     expect(nudges).toEqual([]);
   });
+
+  it("reports nothing for a send forgotten by a close from the UI", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix");
+    orch.forgetSend("d:/aero");
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toEqual([]);
+  });
 });
