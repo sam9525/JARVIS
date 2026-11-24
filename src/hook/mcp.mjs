@@ -19,13 +19,17 @@ const agentField = (agent) =>
   agent === "codex" || agent === "antigravity" ? { agent } : {};
 
 const MERGE_STEP =
-  "   Build on a branch feature/<label>. When the build is done, commit,\n" +
-  "   run git rebase develop, run the full tests, then fast-forward develop\n" +
-  "   from the main folder: git -C <main folder> merge --ff-only <branch>\n" +
-  "   (in the main folder, check out develop first). Delete the branch.\n" +
-  "   Do not use finishing-a-development-branch. If the main folder is not\n" +
-  "   on develop, the rebase conflicts beyond what you can resolve with\n" +
-  "   confidence, or tests fail after the rebase, ask with AskUserQuestion,\n" +
+  "   Build on a branch feature/<label>: the main tab creates it from develop\n" +
+  "   in its own folder, a worktree session already has its branch. When the\n" +
+  "   build is done, commit, run git rebase develop, run the full tests, then\n" +
+  "   fast-forward develop. The main tab runs git checkout develop, then\n" +
+  "   git merge --ff-only <branch>. A worktree session runs\n" +
+  "   git -C <main folder> merge --ff-only <branch>, with <main folder> from\n" +
+  "   the worktree line; that folder must be on develop, and you do not\n" +
+  "   check it out yourself. Delete the branch. Do not use\n" +
+  "   finishing-a-development-branch. If the main folder is not on develop,\n" +
+  "   the rebase conflicts beyond what you can resolve with confidence, or\n" +
+  "   tests fail after the rebase, ask with AskUserQuestion,\n" +
   '   header "Merge", the problem in the question, options\n' +
   '   "Stop here" and "Fix and retry".\n';
 
@@ -391,8 +395,7 @@ const TOOLS = [
       "malformed. When the user asked about the list, say the next open task in one spoken sentence. " +
       "Check a task off (change '- [ ]' or '- [/]' to '- [x]') in the same turn the user agrees it is " +
       "done — they said so or approved the result. A workspace finish report " +
-      "saying its work was merged into develop also counts, because nothing " +
-      "is merged until the user tells a workspace to merge it: when it " +
+      "saying its work was merged into develop also counts: when it " +
       "clearly matches one open or working task (same project, same subject), check " +
       "that task off the same way and name it in your spoken summary. " +
       "A merge report that covers several tasks sent together checks off each task it clearly covers, and names each one. " +

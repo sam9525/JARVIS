@@ -422,7 +422,9 @@ describe("mcp.mjs", () => {
       "git -C <main folder> merge --ff-only <branch>",
       'header "Merge"',
       '"Stop here" and "Fix and retry"',
-      "Do not use finishing-a-development-branch",
+      "finishing-a-development-branch",
+      "git checkout develop, then",
+      "you do not\n   check it out yourself",
     ]) {
       expect(description.split(needle)).toHaveLength(3);
     }
@@ -1033,6 +1035,7 @@ describe("mcp.mjs", () => {
     expect(tool.description).toContain("YYYY-MM-DD");
     expect(tool.description).toContain("malformed");
     expect(tool.description).toContain("merged into develop also counts");
+    expect(tool.description).not.toContain("until the user tells");
     expect(tool.description).toContain("each task it clearly covers");
     expect(tool.description).toContain("- [/]");
     const res = await request({
