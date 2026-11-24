@@ -27,6 +27,10 @@ import { topicWord } from "./transcript-title";
 // Electron. http-listener exposes it on /orchestrate/*; index.ts wires the
 // real workspaces/status/pty in. Every PTY call takes a session key.
 export interface OrchestrateDeps {
+  // finishes the last run left unread
+  initialQueue?: Finish[];
+  // called with the whole queue after every change to it
+  saveQueue?: (list: Finish[]) => void;
   getWorkspaces: () => Workspace[];
   snapshot: () => WorkspaceStatus[];
   // every session JARVIS launched for the workspace and has not closed,
@@ -194,14 +198,17 @@ export const WATCH_MAX_S = 300;
  * watching. Past the cap the oldest goes. */
 export const QUEUE_MAX = 50;
 
-type Finish = {
+/** "quiet" is a session that went silent without a turn ending. */
+export type FinishEnd = TurnEnd | "quiet";
+
+export interface Finish {
   workspace: string;
   session: string;
   topic?: string;
   message: string;
-  ended: TurnEnd;
+  ended: FinishEnd;
   error?: string;
-};
+}
 
 export type WatchResult = Finish | { timeout: true };
 
@@ -285,7 +292,12 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   // delegate finishes. One shared queue is correct because the topology
   // guarantees one watcher: mcp-install writes .mcp.json into the isSelf
   // workspace only. No cursor to thread, no per-caller state.
-  const queue: Finish[] = [];
+  const queue: Finish[] = [...(deps.initialQueue ?? [])];
+  // every change to the queue goes through here, so the saved copy never lags
+  const changeQueue = (change: (q: Finish[]) => void): void => {
+    change(queue);
+    deps.saveQueue?.([...queue]);
+  };
   let waiter: ((f: Finish) => void) | null = null;
 
   // the workspace a tool names, minus the orchestrator itself: self-send is
@@ -963,8 +975,10 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         w(finish);
         return;
       }
-      queue.push(finish);
-      if (queue.length > QUEUE_MAX) queue.shift();
+      changeQueue((q) => {
+        q.push(finish);
+        if (q.length > QUEUE_MAX) q.shift();
+      });
       // Nobody is parked, so nothing would read the queue on its own — a
       // Claude Code session at an idle prompt does not act. The nudge is what
       // starts the turn that drains it. A parked waiter returned above and
@@ -976,8 +990,11 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       timeoutSeconds = WATCH_DEFAULT_S,
       signal?: AbortSignal,
     ): Promise<WatchResult> {
-      const queued = queue.shift();
-      if (queued) return Promise.resolve(queued);
+      const queued = queue[0];
+      if (queued) {
+        changeQueue((q) => q.shift());
+        return Promise.resolve(queued);
+      }
       const secs = Math.min(
         Math.max(Number(timeoutSeconds) || WATCH_DEFAULT_S, 1),
         WATCH_MAX_S,

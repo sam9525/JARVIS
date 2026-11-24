@@ -11,6 +11,7 @@ import {
   sendPayload,
 } from "../../src/main/orchestrate";
 import { reconcileWorkspaces } from "../../src/main/workspace-reconcile";
+import type { Finish } from "../../src/main/orchestrate";
 import type { ClosedSession } from "../../src/main/closed-sessions";
 import type { AskPrompt } from "../../src/main/ask-mapper";
 import {
@@ -150,6 +151,7 @@ function setup(
     resumeMenu?: boolean; // resumeMenuLikely's answer
     readyStates?: Record<string, ReadyState>; // Codex sessions' gate states
     agentTrusted?: boolean | null; // an agent's own trust list; null = it has none
+    initialQueue?: Finish[]; // finishes saved by the last run
   } = {},
 ) {
   const writes: Array<[string, string]> = [];
@@ -168,6 +170,7 @@ function setup(
   const agentTrustChecked: Array<[AgentId | undefined, string]> = [];
   const delivered: string[] = [];
   const asked: AskPrompt[] = [];
+  const saves: Finish[][] = [];
   const registered: Sess[] = [...(over.sessions ?? [mainOf("d:/aero")])];
   const live = new Set(
     registered.map((s) => s.key).filter((k) => !over.dead?.includes(k)),
@@ -204,6 +207,8 @@ function setup(
       return true;
     },
     nudgeMain: (workspace, tab) => nudges.push([workspace, tab]),
+    initialQueue: over.initialQueue,
+    saveQueue: (list) => saves.push(list),
     // the real launch: next free number, a worktree in a code workspace,
     // refused as "cap" at four live sessions
     closedOf: (id) =>
@@ -299,6 +304,7 @@ function setup(
     agentTrustChecked,
     delivered,
     asked,
+    saves,
   };
 }
 
@@ -976,6 +982,32 @@ describe("orchestrate.send with fresh", () => {
     expect((await orch.send("JARVIS", "x", { fresh: true })).ok).toBe(false);
     expect((await orch.send("AeroGraph", " ", { fresh: true })).ok).toBe(false);
     expect(launched).toEqual([]);
+  });
+});
+
+describe("orchestrate finish queue persistence", () => {
+  const saved: Finish = {
+    workspace: "AeroGraph",
+    session: "main",
+    message: "built the panel",
+    ended: "finished",
+  };
+
+  it("hands a finish saved by the last run to the first watch", async () => {
+    const { orch } = setup({ initialQueue: [saved] });
+    await expect(orch.watch(1)).resolves.toEqual(saved);
+  });
+
+  it("saves the queue when a finish waits in it", () => {
+    const { orch, saves } = setup();
+    orch.publishFinish("d:/aero", "built the panel");
+    expect(saves).toEqual([[saved]]);
+  });
+
+  it("saves the queue empty once watch takes the finish", async () => {
+    const { orch, saves } = setup({ initialQueue: [saved] });
+    await orch.watch(1);
+    expect(saves).toEqual([[]]);
   });
 });
 

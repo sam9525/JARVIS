@@ -41,6 +41,7 @@ import { ensureHooks } from "./hook-install";
 import { ensureMcp } from "./mcp-install";
 import { loginShellPath, windowsPath } from "./shell-path";
 import { createOrchestrator } from "./orchestrate";
+import { readFinishes, writeFinishes } from "./finish-store";
 import { createCommandWait } from "./command-wait";
 import { createPendingInput } from "./pending-input";
 import { createSettle } from "./settle";
@@ -595,6 +596,8 @@ app.whenReady().then(async () => {
   };
   const commandWait = createCommandWait();
   const orchestrator = createOrchestrator({
+    initialQueue: readFinishes(userData),
+    saveQueue: (list) => writeFinishes(userData, list),
     getWorkspaces: () => workspaces,
     snapshot: () => status.snapshot(),
     sessionsOf: (id) => sessions.forWorkspace(id),
