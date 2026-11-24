@@ -297,8 +297,10 @@ const TOOLS = [
       "finish, name the workspace and the tab: the topic when there is one, " +
       'else the session ("main" for the main tab). Returns { timeout: true } if ' +
       "nothing finishes in time. Call it again after you handle an event to " +
-      "keep watching the fleet. When the finish is a vault note lookup, do " +
-      "not summarise it aloud: pass its answer on as Notes context.",
+      "keep watching the fleet. When the finish is a vault note lookup that " +
+      "ended finished, do not summarise it aloud: pass its answer on as " +
+      "Notes context. A quiet lookup sends no task; follow Note lookup in " +
+      "your CLAUDE.md.",
     inputSchema: {
       type: "object",
       properties: {

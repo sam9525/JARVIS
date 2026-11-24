@@ -648,10 +648,26 @@ describe("typeNudge", () => {
 });
 
 describe("AGENT_GUIDE quiet finishes and stale tasks", () => {
-  it("covers quiet finishes, stale tasks and the early lookup mark", () => {
-    expect(AGENT_GUIDE).toContain("quiet");
-    expect(AGENT_GUIDE).toContain("stale");
-    const lookup = AGENT_GUIDE.slice(AGENT_GUIDE.indexOf("## Note lookup"));
-    expect(lookup.slice(0, lookup.indexOf("## Tools"))).toContain("- [/]");
+  const section = (title: string) => {
+    const from = AGENT_GUIDE.indexOf(`## ${title}`);
+    const next = AGENT_GUIDE.indexOf("\n## ", from + 1);
+    return AGENT_GUIDE.slice(from, next);
+  };
+
+  it("tells the agent a quiet finish may have dropped work and to never resend", () => {
+    const finish = section("Finish summary");
+    expect(finish).toContain('`ended: "quiet"`');
+    expect(finish).toContain("never resend on your own");
+  });
+
+  it("names stale tasks in the to-do sections", () => {
+    expect(section("Keeping the to-do list current")).toContain("`stale`");
+  });
+
+  it("marks the lookup task early and reopens it when the lookup goes quiet", () => {
+    const lookup = section("Note lookup");
+    expect(lookup).toContain("As soon as the lookup send succeeds");
+    expect(lookup).toContain("is a quiet lookup");
+    expect(lookup).toContain("back to `- [ ]`");
   });
 });

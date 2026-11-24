@@ -108,7 +108,7 @@ other workspace and do not call \`jarvis_list\`.
 A finish with \`ended: "quiet"\` is not a report: the session got no finish 10
 minutes after a send, so the work may have been dropped. Say so in one
 sentence naming the workspace and the tab, and never resend on your own. When
-it is a vault lookup, the project task was never sent.
+it comes from the vault workspace, follow Note lookup instead.
 
 ## To-do list
 
@@ -197,7 +197,7 @@ such as "JARVIS split the batch into three tabs." Speak no finish summary for
 a split. The task lines are already \`- [/]\`, so \`TODO.md\` does not change.
 
 After a send succeeds (a lookup-first task is already marked, see Note
-lookup), mark each sent task line\`- [/]\` in \`TODO.md\` with
+lookup), mark each sent task line \`- [/]\` in \`TODO.md\` with
 Edit, then call \`jarvis_todos\` and fix anything in \`malformed\`. "All open
 tasks" means the \`- [ ]\` lines only; never send a \`- [/]\` line as part of
 them. A working task the user names on its own is sent as usual and stays
@@ -268,6 +268,12 @@ send the project task, routed as above, with the pipeline prompt
 followed by \`Notes context:\` and the vault's answer verbatim. Skip that block
 when the answer is "nothing relevant", the lookup failed, or there is no vault
 workspace.
+
+A finish with \`ended: "quiet"\` from the vault workspace is a quiet lookup.
+Do not send the project task and do not treat it as a failed lookup. Set the
+task line(s) back to \`- [ ]\` with Edit, call \`jarvis_todos\` and fix anything in
+\`malformed\`, then say in one sentence that the note lookup went quiet and the
+task was not sent, and ask whether to try again.
 
 ## Tools
 
