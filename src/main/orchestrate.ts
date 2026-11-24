@@ -12,6 +12,7 @@ import type {
   WorkspaceKind,
   WorkspaceStatus,
 } from "../shared/types";
+import type { DocKind } from "../shared/doc-kind";
 import { AGENT_LABELS } from "../shared/agent-labels";
 import { agentById } from "./agents";
 import type { ReadyState } from "./agents/ready-gate";
@@ -223,6 +224,8 @@ export interface Finish {
   message: string;
   ended: FinishEnd;
   error?: string;
+  /** Doc gates that auto mode approved during this turn. */
+  autoApproved?: DocKind[];
 }
 
 export type WatchResult = Finish | { timeout: true };
@@ -323,6 +326,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     string,
     { workspaceId: string; label: string; quietSince: number | null }
   >();
+  // gates auto mode approved, per session, until that session's finish carries them
+  const autoApproved = new Map<string, DocKind[]>();
   const forgetSend = (key: string): void => {
     awaitingFinish.delete(key);
   };
@@ -1107,6 +1112,11 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       return { ok: true };
     },
 
+    noteAutoApproved(sessionKey: string, gates: DocKind[]): void {
+      const noted = autoApproved.get(sessionKey) ?? [];
+      autoApproved.set(sessionKey, [...new Set([...noted, ...gates])]);
+    },
+
     publishFinish(
       sessionKey: string,
       message: string,
@@ -1126,6 +1136,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       if (!ws || ws.isSelf) return;
       const siblings = tabSiblings(ws.id);
       const own = siblings.find((r) => r.key === sessionKey);
+      const gates = autoApproved.get(sessionKey);
       const finish: Finish = {
         workspace: ws.name,
         session: label,
@@ -1133,7 +1144,9 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         message: text,
         ended,
         ...(error ? { error } : {}),
+        ...(gates?.length ? { autoApproved: gates } : {}),
       };
+      autoApproved.delete(sessionKey);
       deliverFinish(finish);
     },
 

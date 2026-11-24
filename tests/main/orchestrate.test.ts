@@ -2937,3 +2937,25 @@ describe("orchestrate.checkQuiet", () => {
     expect(nudges).toEqual([]);
   });
 });
+
+describe("orchestrate auto-approved gates", () => {
+  it("attaches the noted gates to the next finish only", async () => {
+    const { orch } = setup();
+    orch.noteAutoApproved("d:/aero", ["spec"]);
+    orch.noteAutoApproved("d:/aero", ["plan", "spec"]);
+    orch.publishFinish("d:/aero", "done");
+    orch.publishFinish("d:/aero", "again");
+    const first = (await orch.watch(1)) as Finish;
+    const second = (await orch.watch(1)) as Finish;
+    expect(first.autoApproved).toEqual(["spec", "plan"]);
+    expect(second.autoApproved).toBeUndefined();
+  });
+
+  it("keeps the gates when the finish is empty", async () => {
+    const { orch } = setup();
+    orch.noteAutoApproved("d:/aero", ["release"]);
+    orch.publishFinish("d:/aero", "  ");
+    orch.publishFinish("d:/aero", "done");
+    expect(((await orch.watch(1)) as Finish).autoApproved).toEqual(["release"]);
+  });
+});
