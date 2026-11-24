@@ -4,6 +4,7 @@ import type { StatusKind, TurnEnd } from "../../shared/types";
 import { displayKind } from "../../shared/turn-end";
 import { renderNote } from "../preview/markdown";
 import AskPanel, { type ReplyResult } from "../ui/AskPanel";
+import type { DocKind } from "../ui/ask-doc";
 import PermissionCard from "./PermissionCard";
 import TaskRow from "./TaskRow";
 import ToolRow from "./ToolRow";
@@ -99,7 +100,7 @@ type SessionScreenProps = {
   status: { kind: StatusKind; call: string; ended?: TurnEnd };
   ask?: AskPrompt;
   onAskAnswer: (writes: string[]) => void | Promise<boolean | ReplyResult>;
-  onOpenDoc?: (nodeId: string) => void;
+  onOpenDoc?: (id: string, kind: DocKind) => void;
   onWrite: (data: string) => void;
   onShowRaw: () => void;
   footer: React.ReactNode;

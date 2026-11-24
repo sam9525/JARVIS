@@ -1,7 +1,7 @@
 ﻿import React, { useRef, useState } from "react";
 import type { AskPrompt } from "../../main/ask-mapper";
 import { LBL_CY, LBL_DIM } from "./hud";
-import { docKindOf } from "./ask-doc";
+import { docKindOf, type DocKind } from "./ask-doc";
 
 /** What became of a plain-text reply: written, refused for a draft in the
  *  composer, or nowhere to write it. */
@@ -14,7 +14,7 @@ type AskPanelProps = {
    *  so the keystrokes, any typed text and each Enter must not be merged */
   onAnswer: (writes: string[]) => void | Promise<boolean | ReplyResult>;
   /** opens a file node in the preview; never answers the question */
-  onOpenDoc?: (nodeId: string) => void;
+  onOpenDoc?: (id: string, kind: DocKind) => void;
 };
 
 /**
@@ -141,7 +141,10 @@ export default function AskPanel({
       <div className={LBL_DIM}>{q.header || workspaceName}</div>
       <p
         data-testid="ask-question"
-        className="m-0 text-[14px] leading-snug text-ink"
+        className={
+          "m-0 text-[14px] leading-snug text-ink" +
+          (docKind === "release" ? " whitespace-pre-wrap" : "")
+        }
       >
         {q.question}
       </p>
@@ -172,12 +175,12 @@ export default function AskPanel({
         <button
           type="button"
           data-testid="ask-doc"
-          onClick={() => onOpenDoc(docNodeId)}
+          onClick={() => onOpenDoc(docNodeId, docKind)}
           className="flex cursor-pointer items-center justify-between gap-3 border border-dashed border-accent/45 bg-transparent px-3 py-2 text-left transition-colors hover:border-solid hover:border-accent focus-visible:border-solid focus-visible:border-accent"
         >
           <span className="min-w-0">
             <span className="block text-[13px] text-accent-soft">
-              {`Preview the ${docKind}`}
+              {`Preview the ${docKind === "release" ? "release note" : docKind}`}
             </span>
             <span className="mt-0.5 block break-all text-[11px] text-ink-dim">
               {docNodeId}

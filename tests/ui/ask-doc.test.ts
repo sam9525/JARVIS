@@ -4,6 +4,7 @@ import {
   docKindOf,
   docPreviewId,
   docWriteOf,
+  notePathOf,
 } from "../../src/renderer/ui/ask-doc";
 import type { ToolEvent } from "../../src/shared/types";
 
@@ -36,6 +37,14 @@ describe("docKindOf", () => {
     expect(docKindOf("Spec review")).toBeNull();
     expect(docKindOf("Specs gate")).toBeNull();
     expect(docKindOf("gate")).toBeNull();
+  });
+
+  it("reads the release note header and its gate form", () => {
+    expect(docKindOf("Release note")).toBe("release");
+    expect(docKindOf("release note gate")).toBe("release");
+    expect(docKindOf(" RELEASE NOTE ")).toBe("release");
+    expect(docKindOf("Release")).toBeNull();
+    expect(docKindOf("Plan gate")).toBe("plan");
   });
 
   it("rejects other headers", () => {
@@ -112,6 +121,26 @@ describe("docPreviewId", () => {
   });
 });
 
+describe("notePathOf", () => {
+  it.each([
+    [
+      String.raw`Note at C:\Users\s\AppData\Local\Temp\rn-0.7.0.md. Approve?`,
+      String.raw`C:\Users\s\AppData\Local\Temp\rn-0.7.0.md`,
+    ],
+    ["see C:/tmp/rn.md", "C:/tmp/rn.md"],
+    ["see (C:/tmp/rn.md), ok", "C:/tmp/rn.md"],
+    ["file /tmp/rn.txt", "/tmp/rn.txt"],
+    ["no path here", null],
+    [
+      "repo D:/data/x/CHANGELOG.md and note C:/tmp/rn.md",
+      "D:/data/x/CHANGELOG.md",
+    ],
+    ["C:/Temp/release note.md", null],
+  ])("finds the path in %j", (text, expected) => {
+    expect(notePathOf(text)).toBe(expected);
+  });
+});
+
 describe("approvedDocClose", () => {
   const docs = {
     spec: "docs/superpowers/specs/a.md",
@@ -164,5 +193,39 @@ describe("approvedDocClose", () => {
     ["no docs at all", yes("Spec", "Approve"), undefined, "d:/r", spec],
   ])("keeps it for %s", (_name, answers, d, ws, preview) => {
     expect(approvedDocClose(answers, d, ws, preview)).toBe(false);
+  });
+});
+
+describe("approvedDocClose for a release note", () => {
+  const docs = { release: "C:/tmp/rn.md" };
+  const yes = (label: string) => [{ header: "Release note", label }];
+
+  it("closes the path preview of the note on Approve", () => {
+    expect(
+      approvedDocClose(yes("Approve"), docs, "d:/r", { path: "C:/tmp/rn.md" }),
+    ).toBe(true);
+  });
+
+  it.each([
+    ["Edit", yes("Edit"), { path: "C:/tmp/rn.md" }],
+    ["another file", yes("Approve"), { path: "C:/tmp/other.md" }],
+    [
+      "a node preview",
+      yes("Approve"),
+      { workspaceId: "d:/r", nodeId: "C:/tmp/rn.md" },
+    ],
+  ])("keeps it for %s", (_name, answers, preview) => {
+    expect(approvedDocClose(answers, docs, "d:/r", preview)).toBe(false);
+  });
+
+  it("never lets a spec approval close a path preview", () => {
+    expect(
+      approvedDocClose(
+        [{ header: "Spec", label: "Approve" }],
+        { spec: "C:/tmp/rn.md" },
+        "d:/r",
+        { path: "C:/tmp/rn.md" },
+      ),
+    ).toBe(false);
   });
 });

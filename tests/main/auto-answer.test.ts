@@ -44,13 +44,19 @@ const answersOf = (raw: RawHookEvent) =>
     .answers;
 
 describe("autoAnswerOutput", () => {
-  it.each(["Spec", "Plan", " spec ", "PLAN", "Spec gate", "Plan gate"])(
-    "answers a %j gate with Approve",
-    (header) => {
-      const raw = ask([q(header, ["Approve", "Review in browser"])]);
-      expect(answersOf(raw)).toEqual({ [`${header}?`]: "Approve" });
-    },
-  );
+  it.each([
+    "Spec",
+    "Plan",
+    " spec ",
+    "PLAN",
+    "Spec gate",
+    "Plan gate",
+    "Release note",
+    "release note gate",
+  ])("answers a %j gate with Approve", (header) => {
+    const raw = ask([q(header, ["Approve", "Review in browser"])]);
+    expect(answersOf(raw)).toEqual({ [`${header}?`]: "Approve" });
+  });
 
   it.each(["B (Recommended)", "B (recommended)"])(
     "picks the option marked Recommended: %s",

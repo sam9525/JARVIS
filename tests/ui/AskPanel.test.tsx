@@ -270,7 +270,10 @@ describe("AskPanel", () => {
       p.docs = docs;
       return p;
     };
-    const rowOf = (p: AskPrompt, onOpenDoc?: (id: string) => void) => {
+    const rowOf = (
+      p: AskPrompt,
+      onOpenDoc?: (id: string, kind: any) => void,
+    ) => {
       const onAnswer = vi.fn();
       const tree = (
         <AskPanel
@@ -315,9 +318,26 @@ describe("AskPanel", () => {
       expect(html).toContain("Preview the spec");
       expect(html).toContain(path);
       row.props.onClick();
-      expect(onOpenDoc).toHaveBeenCalledWith(path);
+      expect(onOpenDoc).toHaveBeenCalledWith(path, "spec");
       expect(onAnswer).not.toHaveBeenCalled();
       expect(options).toHaveLength(2);
+    });
+
+    it("previews a release note by its path and keeps the question's line breaks", () => {
+      const onOpenDoc = vi.fn();
+      const { row, html } = rowOf(
+        docPrompt(["Release note"], { release: "C:/tmp/rn.md" }),
+        onOpenDoc,
+      );
+      expect(html).toContain("Preview the release note");
+      expect(html).toContain("whitespace-pre-wrap");
+      row.props.onClick();
+      expect(onOpenDoc).toHaveBeenCalledWith("C:/tmp/rn.md", "release");
+    });
+
+    it("leaves a spec question's text unwrapped", () => {
+      const { html } = rowOf(docPrompt(["Spec"], { spec: path }), vi.fn());
+      expect(html).not.toContain("whitespace-pre-wrap");
     });
 
     it("needs a doc of the header's kind", () => {

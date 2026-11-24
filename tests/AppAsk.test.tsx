@@ -34,7 +34,10 @@ vi.mock("../src/renderer/terminal/TerminalPanel", () => ({
     return () => undefined;
   },
 }));
-vi.mock("../src/renderer/preview/Preview", () => nullComponent);
+vi.mock("../src/renderer/preview/Preview", () => ({
+  default: ({ path }: { path?: string }) =>
+    path ? <div data-testid="preview-path">{path}</div> : null,
+}));
 vi.mock("../src/renderer/session/Timeline", () => nullComponent);
 vi.mock("../src/renderer/graph/GraphSlot", () => ({
   default: ({
@@ -307,5 +310,67 @@ describe("App: the auto-answer button follows main", () => {
     expect(container.textContent).not.toContain("AUTO ON");
     await act(async () => autoAnswerListener!(true));
     expect(container.textContent).toContain("AUTO ON");
+  });
+});
+
+describe("App: the release note gate", () => {
+  const NOTE = "C:/tmp/rn-0.7.0.md";
+  const gate = (question: string, answer?: string) => ({
+    ...ask(question),
+    questions: [
+      {
+        question,
+        header: "Release note",
+        multiSelect: false,
+        options: [
+          { label: "Approve", description: "" },
+          { label: "Edit", description: "" },
+        ],
+      },
+    ],
+    ...(answer ? { answers: [{ header: "Release note", label: answer }] } : {}),
+  });
+  const previewed = () =>
+    container.querySelector('[data-testid="preview-path"]')?.textContent;
+
+  it("opens the note named in the question without leaving home", async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    expect(shown("Preview the release note")).toBe(true);
+    expect(previewed()).toBeUndefined();
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+      ).click();
+    });
+    expect(previewed()).toBe(NOTE);
+  });
+
+  it("closes the preview when the gate is cleared with Approve", async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+      ).click();
+    });
+    expect(previewed()).toBe(NOTE);
+    await send({
+      ...clear(),
+      answers: [{ header: "Release note", label: "Approve" }],
+    });
+    expect(previewed()).toBeUndefined();
+  });
+
+  it("keeps the preview when the answer is Edit", async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+      ).click();
+    });
+    await send({
+      ...clear(),
+      answers: [{ header: "Release note", label: "Edit" }],
+    });
+    expect(previewed()).toBe(NOTE);
   });
 });

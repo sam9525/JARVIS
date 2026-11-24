@@ -15,9 +15,12 @@ import AskPanel, { pickAsk, type ReplyResult } from "./ui/AskPanel";
 import type { AskPrompt } from "../main/ask-mapper";
 import {
   approvedDocClose,
+  docKindOf,
   docPreviewId,
   docWriteOf,
+  notePathOf,
   type AskDocs,
+  type DocKind,
 } from "./ui/ask-doc";
 import MouthPicker from "./voice/MouthPicker";
 import WorkspaceRail, { railSeats } from "./home/WorkspaceRail";
@@ -638,8 +641,8 @@ export default function App() {
   );
 
   // opens over whatever screen is showing, reading the question's own workspace
-  const openDoc = (workspaceId: string, nodeId: string) => {
-    setPreview({ workspaceId, nodeId });
+  const openDoc = (workspaceId: string, id: string, kind: DocKind) => {
+    setPreview(kind === "release" ? { path: id } : { workspaceId, nodeId: id });
   };
 
   // leaving home and going home both close a preview
@@ -774,6 +777,17 @@ export default function App() {
           return;
         }
         cancelHold(p.sessionKey);
+        // the release note is a temp file outside the repo, so its path comes
+        // from the question text, not from a Write event
+        for (const q of p.questions) {
+          const release =
+            docKindOf(q.header) === "release" ? notePathOf(q.question) : null;
+          if (release)
+            askDocsRef.current.set(p.sessionKey, {
+              ...askDocsRef.current.get(p.sessionKey),
+              release,
+            });
+        }
         const show = () => {
           if (
             p.questions.length === 0 &&
@@ -1938,7 +1952,7 @@ export default function App() {
                 .find((x) => x.key === tab.key)}
               files={terminalFiles}
               onAskAnswer={(writes) => answerPrompt(tab.key, writes)}
-              onOpenDoc={(id) => openDoc(ws.id, id)}
+              onOpenDoc={(id, kind) => openDoc(ws.id, id, kind)}
             />
           </Panel>
         );
@@ -2104,7 +2118,7 @@ export default function App() {
               prompt={prompt}
               workspaceName={ws.name}
               onAnswer={(writes) => answerPrompt(prompt.sessionKey, writes)}
-              onOpenDoc={(id) => openDoc(prompt.workspaceId, id)}
+              onOpenDoc={(id, kind) => openDoc(prompt.workspaceId, id, kind)}
             />
           </Panel>
         );

@@ -1,6 +1,7 @@
 import { resolveSessionKey, type RawHookEvent } from "./event-mapper";
 import type { Workspace } from "../shared/types";
 import { resolveWorkspace } from "./workspaces";
+import type { DocKind } from "../shared/doc-kind";
 
 export { docKindOf, type DocKind } from "../shared/doc-kind";
 
@@ -39,7 +40,7 @@ export interface AskPrompt {
   // call; "confirm" marks a TUI confirm that lists only its own options
   source?: "text" | "confirm";
   // the renderer fills this from the session's writes; main never sets it
-  docs?: Partial<Record<"spec" | "plan", string>>;
+  docs?: Partial<Record<DocKind, string>>;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");

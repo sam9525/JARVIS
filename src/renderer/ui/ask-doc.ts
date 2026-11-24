@@ -30,6 +30,14 @@ export function docWriteOf(
   return { kind: match[2] === "specs" ? "spec" : "plan", nodeId };
 }
 
+// ponytail: stops at whitespace, so a note path containing a space is not found.
+const NOTE_PATH = /(?:[A-Za-z]:[\\/]|\/)[^\s"'`<>|]*?\.(?:md|txt)\b/;
+
+/** The first absolute .md/.txt path a question names: the release note's file. */
+export function notePathOf(text: string): string | null {
+  return NOTE_PATH.exec(text)?.[0] ?? null;
+}
+
 /**
  * Event node ids drop the `.worktrees/<label>/` prefix, but a worktree
  * session's gitignored docs exist only under it, so the preview needs it back.
@@ -42,7 +50,7 @@ export function docPreviewId(
 }
 
 /**
- * True when an answer approves a spec or plan and the open preview is exactly
+ * True when an answer approves a spec, plan or release note and the open preview is exactly
  * that session's document of the kind: approving it ends the review, but any
  * other open file is none of the answer's business.
  */
@@ -52,17 +60,20 @@ export function approvedDocClose(
   askWorkspaceId: string,
   preview: PreviewTarget | null,
 ): boolean {
-  if (
-    !preview ||
-    isPathTarget(preview) ||
-    preview.workspaceId !== askWorkspaceId
-  )
-    return false;
+  if (!preview) return false;
   return answers.some((a) => {
     const kind = docKindOf(a.header);
     if (!kind || !a.label.trim().toLowerCase().startsWith("approve"))
       return false;
-    const nodeId = docs?.[kind];
-    return nodeId !== undefined && preview.nodeId === nodeId;
+    const docId = docs?.[kind];
+    if (docId === undefined) return false;
+    // a release note lives outside any workspace, so it has no workspace to match
+    if (kind === "release")
+      return isPathTarget(preview) && preview.path === docId;
+    return (
+      !isPathTarget(preview) &&
+      preview.workspaceId === askWorkspaceId &&
+      preview.nodeId === docId
+    );
   });
 }

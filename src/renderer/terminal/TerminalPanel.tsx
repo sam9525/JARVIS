@@ -27,6 +27,7 @@ import Segmented from "../ui/Segmented";
 import SessionScreen from "../session-screen/SessionScreen";
 import { NO_TERMINAL } from "../session-screen/composer-logic";
 import type { ReplyResult } from "../ui/AskPanel";
+import type { DocKind } from "../ui/ask-doc";
 import Composer from "../session-screen/Composer";
 import { historyEntries } from "../session-screen/prompt-history";
 import StatusLine from "../session-screen/StatusLine";
@@ -163,7 +164,7 @@ export default function TerminalPanel({
   // resolves false when the session has no terminal to write to
   onAskAnswer?: (writes: string[]) => Promise<boolean | ReplyResult>;
   // opens a spec or plan the question refers to in the preview panel
-  onOpenDoc?: (nodeId: string) => void;
+  onOpenDoc?: (id: string, kind: DocKind) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
