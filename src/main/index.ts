@@ -908,6 +908,8 @@ app.whenReady().then(async () => {
       }
       if (s.sessionKey === mainAgent.id && s.prompt !== undefined)
         onMainPrompt?.(s.prompt);
+      if (s.sessionKey === mainAgent.id && s.message !== undefined)
+        orchestrator.mainTurnEnded();
     },
     onAsk: (p) => send("ask", p),
     // a /resume or /clear switches files before the session's next hook
@@ -1399,9 +1401,9 @@ app.whenReady().then(async () => {
     // registered before the launch so the first chunk starts the timer; a
     // session still busy at the deadline skips the day rather than typing
     // over it
-    const settled = due
-      ? settle.wait(mainAgent.id, SETTLE_DEADLINE_MS)
-      : Promise.resolve(false);
+    // the settle wait also gates the unread-finish nudge, so it runs when no
+    // briefing is due too
+    const settled = settle.wait(mainAgent.id, SETTLE_DEADLINE_MS);
     // the pull runs during the settle wait, so the launch never waits on the
     // network; the note is picked only once the vault is as fresh as it gets
     const pulled = due && notesDir ? pullNotes(notesDir) : Promise.resolve();
@@ -1419,8 +1421,8 @@ app.whenReady().then(async () => {
     );
     if (resume) void followNewest(mainAgent.id, mainAgent.rootPath);
     pushStatus(status.ptyLaunched(mainAgent.id, Date.now()));
-    void Promise.all([settled, pulled]).then(async ([ready]) => {
-      if (!ready || !notesDir || !briefTo) return;
+    const briefOnBoot = async (): Promise<void> => {
+      if (!due || !notesDir || !briefTo) return;
       const notes = await latestNotes(notesDir);
       if (notes.length === 0) return;
       const nudge = dailyBriefNudge(notes, briefTo.name);
@@ -1448,6 +1450,13 @@ app.whenReady().then(async () => {
           writeBriefing(userData, { ...b, lastBriefed: todayLocal() }),
         )
         .catch(console.error);
+    };
+    // finishes saved by the last run wait for a first turn to start; the
+    // briefing, when due, goes first so the nudge never types over it
+    void Promise.all([settled, pulled]).then(async ([ready]) => {
+      if (!ready) return;
+      await briefOnBoot();
+      orchestrator.nudgeIfQueued();
     });
   } catch (err) {
     // no claude on PATH, node-pty failed to load, or the folder could not be

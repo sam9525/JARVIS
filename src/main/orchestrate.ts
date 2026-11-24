@@ -299,6 +299,9 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     deps.saveQueue?.([...queue]);
   };
   let waiter: ((f: Finish) => void) | null = null;
+  // finishes watch has handed out since the main agent's turn last ended; a
+  // turn that read none cannot be the one that was meant to drain the queue
+  let handedOut = 0;
 
   // the workspace a tool names, minus the orchestrator itself: self-send is
   // the one loop the one-orchestrator topology can't rule out
@@ -972,6 +975,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       if (waiter) {
         const w = waiter;
         waiter = null;
+        handedOut++;
         w(finish);
         return;
       }
@@ -993,6 +997,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       const queued = queue[0];
       if (queued) {
         changeQueue((q) => q.shift());
+        handedOut++;
         return Promise.resolve(queued);
       }
       const secs = Math.min(
@@ -1017,6 +1022,22 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         signal?.addEventListener("abort", release, { once: true });
         waiter = fire;
       });
+    },
+
+    // A nudge types one prompt, so a second queued finish waits for another.
+    // Nudge again only if this turn read a finish: a turn that read none and
+    // still left the queue full would otherwise nudge forever.
+    mainTurnEnded(): void {
+      const read = handedOut > 0;
+      handedOut = 0;
+      const next = queue[0];
+      if (read && next)
+        deps.nudgeMain(next.workspace, next.topic ?? next.session);
+    },
+
+    nudgeIfQueued(): void {
+      const next = queue[0];
+      if (next) deps.nudgeMain(next.workspace, next.topic ?? next.session);
     },
 
     say(text: string): SendResult {

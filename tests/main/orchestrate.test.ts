@@ -1011,6 +1011,65 @@ describe("orchestrate finish queue persistence", () => {
   });
 });
 
+describe("orchestrate re-nudges until the queue is read", () => {
+  const first: Finish = {
+    workspace: "AeroGraph",
+    session: "main",
+    message: "built the panel",
+    ended: "finished",
+  };
+
+  it("nudges for the next finish when the main turn ends after a watch", async () => {
+    const { orch, nudges } = setup();
+    orch.publishFinish("d:/aero", "built the panel");
+    orch.publishFinish("d:/aero#1", "fixed the test");
+    expect(nudges).toHaveLength(2);
+    await orch.watch(1);
+    orch.mainTurnEnded();
+    expect(nudges).toHaveLength(3);
+    expect(nudges[2]).toEqual(["AeroGraph", "1"]);
+  });
+
+  it("does not nudge again when the turn ended without a watch", () => {
+    const { orch, nudges } = setup();
+    orch.publishFinish("d:/aero", "built the panel");
+    orch.publishFinish("d:/aero#1", "fixed the test");
+    orch.mainTurnEnded();
+    expect(nudges).toHaveLength(2);
+  });
+
+  it("counts a watch only once per turn", async () => {
+    const { orch, nudges } = setup();
+    orch.publishFinish("d:/aero", "a");
+    orch.publishFinish("d:/aero#1", "b");
+    orch.publishFinish("d:/aero#2", "c");
+    await orch.watch(1);
+    orch.mainTurnEnded();
+    orch.mainTurnEnded();
+    expect(nudges).toHaveLength(4);
+  });
+
+  it("nudges nothing once the queue is empty", async () => {
+    const { orch, nudges } = setup();
+    orch.publishFinish("d:/aero", "built the panel");
+    await orch.watch(1);
+    orch.mainTurnEnded();
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("nudges for a finish saved by the last run on nudgeIfQueued", () => {
+    const { orch, nudges } = setup({ initialQueue: [first] });
+    orch.nudgeIfQueued();
+    expect(nudges).toEqual([["AeroGraph", "main"]]);
+  });
+
+  it("nudgeIfQueued does nothing on an empty queue", () => {
+    const { orch, nudges } = setup();
+    orch.nudgeIfQueued();
+    expect(nudges).toEqual([]);
+  });
+});
+
 describe("orchestrate.publishFinish nudges the main agent", () => {
   it("keeps two tabs of one workspace apart, first finish first", async () => {
     const { orch } = setup();
