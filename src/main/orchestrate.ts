@@ -330,6 +330,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   const autoApproved = new Map<string, DocKind[]>();
   const forgetSend = (key: string): void => {
     awaitingFinish.delete(key);
+    autoApproved.delete(key);
   };
 
   // hands a finish to the parked watcher, else queues it and nudges the main

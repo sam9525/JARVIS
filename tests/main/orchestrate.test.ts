@@ -2958,4 +2958,12 @@ describe("orchestrate auto-approved gates", () => {
     orch.publishFinish("d:/aero", "done");
     expect(((await orch.watch(1)) as Finish).autoApproved).toEqual(["release"]);
   });
+
+  it("drops the noted gates when the session closes", async () => {
+    const { orch } = setup();
+    orch.noteAutoApproved("d:/aero", ["spec"]);
+    orch.forgetSend("d:/aero");
+    orch.publishFinish("d:/aero", "done");
+    expect(((await orch.watch(1)) as Finish).autoApproved).toBeUndefined();
+  });
 });

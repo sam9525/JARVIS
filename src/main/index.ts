@@ -120,7 +120,8 @@ import {
   type SavedSession,
 } from "./session-restore";
 import { watch, type FSWatcher } from "chokidar";
-import { autoAnswerOutput } from "./auto-answer";
+import { appendAutoApprovals } from "./auto-approvals";
+import { createHookReply } from "./hook-reply";
 import { staleWorking } from "./stale-tasks";
 import { createTodoStore, fileTodoIO, parseTodos } from "./todos";
 import { lineChanges } from "./git-diff";
@@ -923,6 +924,20 @@ app.whenReady().then(async () => {
     getWorkspaces: () => workspaces,
   };
 
+  const hookReply = createHookReply({
+    autoAnswerOn: () => autoAnswerOn,
+    workspaces: () => workspaces,
+    sessionOf: (key) => sessions.get(key),
+    topicOf: (key) =>
+      status
+        .snapshot()
+        .flatMap((w) => w.sessions)
+        .find((s) => s.key === key)?.topic ?? "",
+    exists: existsSync,
+    noteAutoApproved: (key, gates) => orchestrator.noteAutoApproved(key, gates),
+    appendApprovals: (entries) => appendAutoApprovals(userData, entries),
+    now: Date.now,
+  });
   startListener(
     Number(process.env.JARVIS_PORT ?? DEFAULT_PORT),
     listenerSinks.onEvent,
@@ -964,7 +979,7 @@ app.whenReady().then(async () => {
         .catch((): void => undefined);
     },
     listenerSinks.onSessionStart,
-    (raw) => (autoAnswerOn ? autoAnswerOutput(raw, workspaces) : null),
+    hookReply.reply,
     (key, hookEventName) => readyGate.note(key, hookEventName),
   );
 
@@ -1224,6 +1239,7 @@ app.whenReady().then(async () => {
     // a deliberate close, so the session has not gone quiet; a crash never
     // comes here and is still reported
     orchestrator.forgetSend(key);
+    hookReply.forget(key);
     const info = sessions.remove(key);
     resumedWith.delete(key);
     readyGate.forget(key);
