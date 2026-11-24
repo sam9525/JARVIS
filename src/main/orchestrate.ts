@@ -148,7 +148,18 @@ export type DeliveredResult =
   | TrustRefusal;
 
 export type LaunchResult =
-  | { ok: true; session: string; worktree?: string; trustPrompt?: string }
+  | {
+      ok: true;
+      session: string;
+      worktree?: string;
+      trustPrompt?: string;
+      // the prompt waits for the user to answer the resume menu
+      held?: true;
+      // the prompt was not written, because the trust question is open
+      sent?: false;
+      // set for a slash command: false = the wait ran out before it showed
+      finished?: boolean;
+    }
   | Failure
   | TrustRefusal;
 
@@ -645,6 +656,47 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     return true;
   }
 
+  // Delivers to a session that has just gone quiet. A slash command's wait
+  // starts before the write so it sees the command run. Null means the
+  // session ended before the prompt.
+  async function deliverOpened(
+    key: string,
+    prompt: string,
+  ): Promise<{ finished?: boolean } | null> {
+    const command = commandWord(prompt);
+    const ran = command ? deps.waitCommand(key, command) : null;
+    if (!deps.hasPty(key) || !deliver(key, prompt)) return null;
+    return ran ? { finished: await ran } : {};
+  }
+
+  // prompts a resumed session keeps until the user answers its resume menu
+  // session key → prompt
+  const heldPrompts = new Map<string, string>();
+
+  // A held prompt goes in once the answered menu has redrawn, under the same
+  // checks as a send to a live session: it never lands on the user's typed
+  // text or as the Enter of an open prompt.
+  async function releaseHeld(
+    workspaceId: string,
+    key: string,
+    prompt: string,
+  ): Promise<void> {
+    await deps.waitQuiet(key);
+    const kind = sessionKind(key, workspaceId);
+    const reason = !deps.hasPty(key)
+      ? "the session ended"
+      : deps.hasPendingInput(key)
+        ? "the session holds text the user has not sent"
+        : kind === "asking" || kind === "blocked"
+          ? `the session is ${kind}`
+          : null;
+    if (reason !== null || !deliver(key, prompt)) {
+      console.error(
+        `[orchestrate] held prompt for ${key} not sent: ${reason ?? "the session ended"}`,
+      );
+    }
+  }
+
   const orchestrator = {
     list(): FleetEntry[] {
       const byId = new Map(deps.snapshot().map((s) => [s.workspaceId, s]));
@@ -710,10 +762,17 @@ export function createOrchestrator(deps: OrchestrateDeps) {
 
     /** A key the user typed into a session, from the terminal or the panel. */
     resumeMenuKeyed(key: string, data: string): void {
-      if (!ARROWS.has(data)) closeResumeMenu(key);
+      if (ARROWS.has(data)) return;
+      const workspaceId = resumeMenus.get(key);
+      closeResumeMenu(key);
+      const prompt = heldPrompts.get(key);
+      heldPrompts.delete(key);
+      if (workspaceId !== undefined && prompt !== undefined)
+        void releaseHeld(workspaceId, key, prompt);
     },
 
     resumeMenuEnded(key: string): void {
+      heldPrompts.delete(key);
       closeResumeMenu(key);
     },
 
@@ -753,15 +812,14 @@ export function createOrchestrator(deps: OrchestrateDeps) {
             error: `${ws.name}'s new session "${opened.session}" did not settle — prompt not sent`,
           };
         }
-        const command = commandWord(prompt);
-        const ran = command ? deps.waitCommand(opened.key, command) : null;
-        if (!deps.hasPty(opened.key) || !deliver(opened.key, prompt)) {
+        const sent = await deliverOpened(opened.key, prompt);
+        if (!sent) {
           return {
             ok: false,
             error: `${ws.name}'s new session "${opened.session}" ended before the prompt`,
           };
         }
-        return { ok: true, ...where, ...(ran ? { finished: await ran } : {}) };
+        return { ok: true, ...where, ...sent };
       }
       const s = pickSession(ws, opts.session);
       if ("ok" in s) return s;
@@ -828,6 +886,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       label?: string,
       resume = false,
       agent?: AgentId,
+      prompt?: string,
     ): Promise<LaunchResult> {
       const ws = delegate(target);
       if ("ok" in ws) return ws;
@@ -887,14 +946,45 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         resume ? undefined : agent,
       );
       if (!opened.ok) return opened;
-      if (resumeId && (await deps.resumeMenuLikely(opened.key, resumeId)))
-        askResumeMenu(ws.id, opened.key);
-      return {
-        ok: true,
+      const menu = Boolean(
+        resumeId && (await deps.resumeMenuLikely(opened.key, resumeId)),
+      );
+      if (menu) askResumeMenu(ws.id, opened.key);
+      const task = String(prompt ?? "").trim() ? String(prompt) : "";
+      const where = {
+        ok: true as const,
         session: opened.session,
         ...(opened.worktree ? { worktree: opened.worktree } : {}),
-        ...(opened.trustPrompt ? { trustPrompt: opened.trustPrompt } : {}),
       };
+      // the trust question is open, and an Enter would answer it
+      if (opened.trustPrompt) {
+        return {
+          ...where,
+          trustPrompt: opened.trustPrompt,
+          ...(task ? { sent: false as const } : {}),
+        };
+      }
+      // text written before raw mode is dropped
+      if (!opened.settled) {
+        return {
+          ok: false,
+          error: `${ws.name}'s session "${opened.session}" did not settle — ${task ? "prompt not sent" : "not ready"}`,
+        };
+      }
+      if (menu) {
+        if (!task) return where;
+        heldPrompts.set(opened.key, task);
+        return { ...where, held: true };
+      }
+      if (!task) return where;
+      const sent = await deliverOpened(opened.key, task);
+      if (!sent) {
+        return {
+          ok: false,
+          error: `${ws.name}'s session "${opened.session}" ended before the prompt`,
+        };
+      }
+      return { ...where, ...sent };
     },
 
     /** Ends a session the user named. A turn in flight is never cut off:

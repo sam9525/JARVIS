@@ -172,6 +172,7 @@ function setup(
   const delivered: string[] = [];
   const asked: AskPrompt[] = [];
   const saves: Finish[][] = [];
+  const commandWaits: Array<[string, string]> = [];
   const registered: Sess[] = [...(over.sessions ?? [mainOf("d:/aero")])];
   const live = new Set(
     registered.map((s) => s.key).filter((k) => !over.dead?.includes(k)),
@@ -275,7 +276,8 @@ function setup(
     },
     msSinceOutput: () => over.outputAgoMs ?? Infinity,
     readyState: (key) => over.readyStates?.[key],
-    waitCommand: async (key) => {
+    waitCommand: async (key, word) => {
+      commandWaits.push([key, word]);
       writes.push([key, "<cmd-wait>"]);
       return over.commandFinishes ?? true;
     },
@@ -307,6 +309,7 @@ function setup(
     delivered,
     asked,
     saves,
+    commandWaits,
   };
 }
 
@@ -1664,6 +1667,159 @@ describe("orchestrate.launch", () => {
       trustPrompt: "D:\\fin",
     });
     expect(trustChecked).toEqual(["D:\\fin"]);
+  });
+});
+
+describe("launch with prompt", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const SID = "0b5e6c1a-7f3d-4e2b-9a8c-1d2e3f4a5b6c";
+  const closedMain: ClosedSession = {
+    workspaceId: "d:/fin",
+    label: "main",
+    sessionId: SID,
+    cwd: "D:\\fin",
+    topic: "",
+    closedAt: 0,
+  };
+  const typed = (writes: Array<[string, string]>) =>
+    writes
+      .filter(([k, d]) => k === "d:/fin" && !d.startsWith("<"))
+      .map(([, d]) => d);
+
+  // a resume whose menu is likely: the prompt is held until the user answers
+  const held = async (over: Parameters<typeof setup>[0] = {}) => {
+    const t = setup({
+      sessions: [],
+      closedSessions: [closedMain],
+      resumeMenu: true,
+      ...over,
+    });
+    const out = await t.orch.launch(
+      "FinPulse",
+      "main",
+      true,
+      undefined,
+      "do x",
+    );
+    expect(out).toEqual({ ok: true, session: "main", held: true });
+    expect(typed(t.writes)).toEqual([]);
+    return t;
+  };
+
+  it("delivers the prompt to a settled fresh session", async () => {
+    const { orch, writes } = setup({ sessions: [] });
+    const out = await orch.launch(
+      "FinPulse",
+      undefined,
+      false,
+      undefined,
+      "do x",
+    );
+    expect(out).toEqual({ ok: true, session: "main" });
+    expect(typed(writes)).toEqual([sendPayload("do x")]);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
+  it("refuses a session that did not settle", async () => {
+    const { orch, writes } = setup({ sessions: [], settles: false });
+    expect(
+      await orch.launch("FinPulse", undefined, false, undefined, "do x"),
+    ).toEqual({
+      ok: false,
+      error: `FinPulse's session "main" did not settle — prompt not sent`,
+    });
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+  });
+
+  it("refuses an unsettled session without a prompt as not ready", async () => {
+    const { orch } = setup({ sessions: [], settles: false });
+    expect(await orch.launch("FinPulse")).toEqual({
+      ok: false,
+      error: `FinPulse's session "main" did not settle — not ready`,
+    });
+  });
+
+  it("holds the prompt while the resume menu may be open", async () => {
+    const { orch, writes } = await held();
+    orch.resumeMenuKeyed("d:/fin", "\x1b[A");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes.filter(([k]) => k === "d:/fin").slice(-2)).toEqual([
+      ["d:/fin", "<wait>"],
+      ["d:/fin", sendPayload("do x")],
+    ]);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
+  it("drops a held prompt when the session ends", async () => {
+    const { orch, writes } = await held();
+    orch.resumeMenuEnded("d:/fin");
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+  });
+
+  it("does not deliver a held prompt over typed text", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { orch, writes } = await held({ pendingInput: ["d:/fin"] });
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it("refuses a send while a prompt is held", async () => {
+    const { orch, writes } = await held();
+    const out = await orch.send("FinPulse", "y", { session: "main" });
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.error).toContain("resume menu");
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
+  it("does not write into a trust question", async () => {
+    const { orch, writes } = setup({ sessions: [], trusted: false });
+    expect(
+      await orch.launch("FinPulse", undefined, false, undefined, "do x"),
+    ).toEqual({
+      ok: true,
+      session: "main",
+      trustPrompt: "D:\\fin",
+      sent: false,
+    });
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+  });
+
+  it("waits for a slash command", async () => {
+    const { orch, writes, commandWaits } = setup({
+      sessions: [],
+      commandFinishes: false,
+    });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "/clear");
+    await vi.runAllTimersAsync();
+    expect(await out).toEqual({ ok: true, session: "main", finished: false });
+    expect(commandWaits).toEqual([["d:/fin", "/clear"]]);
+    expect(typed(writes)).toEqual([sendPayload("/clear"), "\r"]);
+  });
+
+  it("launch without prompt is unchanged", async () => {
+    const { orch, writes } = setup({ sessions: [] });
+    expect(await orch.launch("FinPulse")).toEqual({
+      ok: true,
+      session: "main",
+    });
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
   });
 });
 
