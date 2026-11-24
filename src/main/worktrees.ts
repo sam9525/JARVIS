@@ -31,6 +31,11 @@ const REBUILDABLE = [
   ".mcp.json",
 ];
 
+// GitNexus rewrites this line in CLAUDE.md and AGENTS.md on every reindex
+const COUNTS_LINE =
+  /indexed by GitNexus as \*\*.+\*\* \(\d+ symbols, \d+ relationships, \d+ execution flows\)/;
+const COUNTS_FILES = ["CLAUDE.md", "AGENTS.md"];
+
 function git(cwd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile("git", args, { cwd, windowsHide: true }, (err, stdout) =>
@@ -131,6 +136,37 @@ async function ignoredWork(wtPath: string): Promise<string[]> {
     .filter((file) => !REBUILDABLE.includes(file));
 }
 
+/** Whether every changed line of the file is the GitNexus counts line. */
+async function onlyCountsLineChanged(
+  wtPath: string,
+  file: string,
+): Promise<boolean> {
+  const diff = await git(wtPath, [
+    "diff",
+    "HEAD",
+    "-U0",
+    "--ignore-cr-at-eol",
+    "--",
+    file,
+  ]);
+  const changed = diff
+    .split("\n")
+    .filter(
+      (line) =>
+        /^[+-]/.test(line) &&
+        !line.startsWith("+++") &&
+        !line.startsWith("---"),
+    );
+  return changed.length > 0 && changed.every((line) => COUNTS_LINE.test(line));
+}
+
+/** Whether every commit of HEAD beyond the start point has an equivalent patch
+ *  there (a cherry-pick), which git cherry marks with a leading minus. */
+async function patchesInStart(wtPath: string, start: string): Promise<boolean> {
+  const out = await git(wtPath, ["cherry", start, "HEAD"]);
+  return !out.split("\n").some((line) => line.startsWith("+"));
+}
+
 /** Any untracked file other than a loose file in a TOOL_LEFTOVERS folder is
  *  work; status lists each untracked file so a filed subfolder shows up. Tracked changes count
  *  only when they differ beyond line endings. */
@@ -162,7 +198,16 @@ async function hasUncommittedWork(wtPath: string): Promise<boolean> {
     "--ignore-cr-at-eol",
     "--numstat",
   ]);
-  return changed !== "";
+  for (const entry of changed.split("\n").filter((e) => e !== "")) {
+    const file = entry.split("\t")[2];
+    if (
+      COUNTS_FILES.includes(file) &&
+      (await onlyCountsLineChanged(wtPath, file))
+    )
+      continue;
+    return true;
+  }
+  return false;
 }
 
 /** Whether closing the worktree would lose work: uncommitted changes, ignored
@@ -195,7 +240,7 @@ export async function worktreeCheck(
       "HEAD",
       start,
     ]);
-    if (!merged) {
+    if (!merged && !(await patchesInStart(wtPath, start))) {
       const ahead = await git(wtPath, [
         "rev-list",
         "--count",
@@ -226,12 +271,13 @@ export async function worktreeMerged(
     if (!created) return false;
     if ((await git(wtPath, ["rev-parse", "HEAD"])) === created) return false;
     const start = await startPoint(root);
-    const inStart = await succeeds(wtPath, [
-      "merge-base",
-      "--is-ancestor",
-      "HEAD",
-      start,
-    ]);
+    const inStart =
+      (await succeeds(wtPath, [
+        "merge-base",
+        "--is-ancestor",
+        "HEAD",
+        start,
+      ])) || (await patchesInStart(wtPath, start));
     return inStart && (await worktreeCheck(root, wtPath)).clean;
   } catch {
     return false;

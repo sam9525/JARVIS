@@ -472,3 +472,69 @@ describe("removeWorktreeIfDone with links", () => {
     await expectSharedIntact();
   });
 });
+
+describe("the GitNexus counts line and cherry-picked commits", () => {
+  const counts = (n: number) =>
+    `This project is indexed by GitNexus as **JARVIS** (${n} symbols, ${n + 1} relationships, ${n + 2} execution flows).`;
+
+  async function worktreeWithClaudeMd(): Promise<string> {
+    await fs.writeFile(
+      path.join(root, "CLAUDE.md"),
+      `# Guide\n\n${counts(10)}\n\nRules\n`,
+    );
+    git(root, "add", "CLAUDE.md");
+    git(root, "commit", "-m", "guide");
+    return createWorktree(root, "1");
+  }
+
+  it("ignores a change to only the counts line of CLAUDE.md", async () => {
+    const wt = await worktreeWithClaudeMd();
+    await fs.writeFile(
+      path.join(wt, "CLAUDE.md"),
+      `# Guide\n\n${counts(99)}\n\nRules\n`,
+    );
+    expect(await worktreeCheck(root, wt)).toEqual({ clean: true });
+  });
+
+  it("counts another changed line next to the counts line as work", async () => {
+    const wt = await worktreeWithClaudeMd();
+    await fs.writeFile(
+      path.join(wt, "CLAUDE.md"),
+      `# Guide\n\n${counts(99)}\n\nOther rules\n`,
+    );
+    expect(await worktreeCheck(root, wt)).toEqual({
+      clean: false,
+      reason: "uncommitted changes",
+    });
+  });
+
+  async function cherryPicked(label: string): Promise<string> {
+    const wt = await createWorktree(root, label);
+    await fs.writeFile(path.join(wt, `${label}.txt`), label);
+    git(wt, "add", `${label}.txt`);
+    git(wt, "commit", "-m", `work ${label}`);
+    // develop moves first so the pick gets a new hash, not the same commit
+    await fs.writeFile(path.join(root, "moved.txt"), "m");
+    git(root, "add", "moved.txt");
+    git(root, "commit", "-m", "moved");
+    git(root, "cherry-pick", git(wt, "rev-parse", "HEAD"));
+    return wt;
+  }
+
+  it("treats a cherry-picked commit as merged", async () => {
+    const wt = await cherryPicked("1");
+    expect(await worktreeCheck(root, wt)).toEqual({ clean: true });
+    expect(await worktreeMerged(root, wt)).toBe(true);
+  });
+
+  it("keeps a worktree with one cherry-picked and one unmerged commit", async () => {
+    const wt = await cherryPicked("1");
+    await fs.writeFile(path.join(wt, "extra.txt"), "x");
+    git(wt, "add", "extra.txt");
+    git(wt, "commit", "-m", "extra");
+    expect(await worktreeCheck(root, wt)).toEqual({
+      clean: false,
+      reason: "commits not merged into the start point",
+    });
+  });
+});
