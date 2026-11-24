@@ -323,7 +323,8 @@ describe("ensureMainAgent", () => {
     }
     for (const needle of [
       'session: "main"',
-      'jarvis_launch` with `label: "main"',
+      'jarvis_launch` with `label: "main"` and the task as',
+      "the prompt is held",
       "/clear",
       "/resume <id>",
       "~/.claude/projects",

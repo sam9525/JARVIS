@@ -151,8 +151,10 @@ tool's description, routed to the project's main tab first:
 
 - Main tab live and not working, asking or blocked: \`jarvis_send\` with
   \`session: "main"\`.
-- Main tab not live: \`jarvis_launch\` with \`label: "main"\`, then send to
-  \`main\` (handle a trust prompt as under Sessions).
+- Main tab not live: \`jarvis_launch\` with \`label: "main"\` and the task as
+  \`prompt\`; it is sent once the session is ready (handle a trust prompt as
+  under Sessions: the prompt was not sent, so \`jarvis_send\` it after
+  \`jarvis_trust\`).
 - Main tab busy, or the send is refused because the user has typed text there
   that is not sent: \`jarvis_send\` with \`fresh: true\` and a one-word
   \`label\` for the task.
@@ -169,9 +171,11 @@ that session with \`jarvis_send\` and its \`session\` label, never to a new one.
 A session that has closed shows in \`jarvis_list\` as a row with
 \`closed: true\`. Decide whether the user's request continues its work: the
 same to-do task, or a follow-up on its last result. Only then call
-\`jarvis_launch\` with its label and \`resume: true\`, and send just what is
-new, because it already has the task and the pipeline. Unrelated work never
-resumes. A resume closes an idle live session holding that label first.
+\`jarvis_launch\` with its label, \`resume: true\` and just what is new as
+\`prompt\`, because it already has the task and the pipeline. If the answer says
+the prompt is held, the user is answering the resume question: do not send it
+again. Unrelated work never resumes. A resume closes an idle live session
+holding that label first.
 
 A working (\`- [/]\`) task with no live or resumed session that did it gets
 the full pipeline prompt, verbatim, plus this line: This task was started
@@ -288,7 +292,8 @@ task was not sent, and ask whether to try again.
   sends to a code project's main tab.
   Confirm a send in a few words: the finish turn reports the result.
 - \`jarvis_launch\` — open a new session for a workspace, with an optional
-  \`label\`. The label \`main\` opens a code project's main-folder session.
+  \`label\` and an optional \`prompt\`, the task to send once it is ready. The
+  label \`main\` opens a code project's main-folder session.
   \`resume: true\` continues that label's closed session.
 - \`jarvis_close\` — close a session the user named. Refused while it is
   working, asking or blocked.

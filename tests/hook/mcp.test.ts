@@ -222,6 +222,9 @@ describe("mcp.mjs", () => {
     expect(tool("jarvis_launch").inputSchema.properties.label.type).toBe(
       "string",
     );
+    expect(tool("jarvis_launch").inputSchema.properties.prompt.type).toBe(
+      "string",
+    );
     expect(tool("jarvis_launch").inputSchema.required).toEqual(["workspace"]);
     expect(tool("jarvis_trust").inputSchema.properties.session.type).toBe(
       "string",
@@ -576,6 +579,92 @@ describe("mcp.mjs", () => {
       label: "AeroGraph",
     });
     expect(res.result.content[0].text).toContain('session "AeroGraph"');
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch forwards the prompt", async () => {
+    const listener = await fakeListener({ ok: true, session: "main" });
+    const { request } = startMcp(listener.port);
+    await request({
+      jsonrpc: "2.0",
+      id: 9031,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", label: "main", prompt: "do x" },
+      },
+    });
+    expect(JSON.parse(listener.hits[0].body)).toEqual({
+      workspace: "FinPulse",
+      label: "main",
+      prompt: "do x",
+    });
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch says a held prompt waits and must not be resent", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      session: "main",
+      held: true,
+    });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9032,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", label: "main", prompt: "p" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(text).toContain("resume question");
+    expect(text).toContain("do not send it again");
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch tells the agent to send an unsent prompt after jarvis_trust", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      session: "main",
+      trustPrompt: "D:\\a",
+      sent: false,
+    });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9033,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", label: "main", prompt: "p" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(text).toContain("prompt was not sent");
+    expect(text).toContain("jarvis_trust");
+    expect(text).toContain("jarvis_send");
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch warns when a slash prompt had not finished", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      session: "main",
+      finished: false,
+    });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9034,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", prompt: "/clear" },
+      },
+    });
+    expect(res.result.content[0].text).toContain("had not finished");
     listener.close();
   });
 

@@ -199,11 +199,15 @@ const TOOLS = [
       "git worktree for a code repo. Pass label to name it (for the vault " +
       "workspace, the project name); omit it to open the main tab, or a new " +
       "side tab when the main tab is busy (working, asking or blocked). " +
-      "Returns once the session is ready for input, with its session label; " +
-      "then jarvis_send to it with that session. If it says the session is " +
-      "asking to trust its folder, do not jarvis_send yet: ask the user " +
+      "Pass prompt to hand it the task: it is sent once the session is " +
+      "ready, so do not jarvis_send right after the launch. Returns once " +
+      "the session is ready for input, with its session label; without a " +
+      "prompt, jarvis_send to it with that session. If it says the session " +
+      "is asking to trust its folder, nothing was sent: ask the user " +
       "whether they trust that folder, then call jarvis_trust with accept: " +
-      "true or false and the session. Fails if the name is unknown, the workspace " +
+      "true or false and the session, then jarvis_send the prompt. If it " +
+      "says the prompt is held, the user is answering the resume question " +
+      "in the panel and the prompt follows; do not send it again. Fails if the name is unknown, the workspace " +
       "already has 4 sessions, a session with that label is live, or you omit " +
       "the label while the main tab is live and not busy. With resume: true " +
       "it continues the label's closed conversation (a closed: true row in " +
@@ -227,6 +231,11 @@ const TOOLS = [
           type: "boolean",
           description:
             "true to continue this label's closed session, only when the user's request continues that session's work.",
+        },
+        prompt: {
+          type: "string",
+          description:
+            "The task to send once the session is ready; use this instead of a jarvis_send right after the launch.",
         },
         agent: AGENT_PROPERTY,
       },
@@ -447,25 +456,49 @@ async function callTool(name, args) {
     }
     if (name === "jarvis_launch") {
       // installs run before the spawn and the answer waits for the new TUI to
-      // go quiet (up to 20s in main), so allow well past 1.5s
+      // go quiet (up to 20s in main), so allow well past 1.5s; a prompt adds
+      // the send's own wait (up to 20s settle, 30s for a slash command)
+      const prompt = typeof args?.prompt === "string" ? args.prompt : undefined;
       const out = await post(
         "/orchestrate/launch",
         {
           workspace: args?.workspace,
           label: args?.label,
           ...(args?.resume === true ? { resume: true } : {}),
+          ...(prompt === undefined ? {} : { prompt }),
           ...agentField(args?.agent),
         },
-        30000,
+        prompt === undefined ? 30000 : 65000,
       );
       if (!out?.ok) return textResult(out?.error ?? "launch failed", true);
+      const opened = `launched ${args?.workspace}${where(out)}`;
+      if (out.trustPrompt)
+        return textResult(
+          `${opened}, but its session is asking whether to trust the folder ` +
+            `${out.trustPrompt}. Ask the user if they trust it, then call ` +
+            "jarvis_trust with accept: true or false." +
+            (out.sent === false
+              ? " The prompt was not sent: jarvis_send it to that session " +
+                "after jarvis_trust."
+              : " Do not jarvis_send to it before that."),
+        );
+      if (out.held)
+        return textResult(
+          `${opened}. The session may be showing the resume question; the ` +
+            "prompt waits for the user's answer to it in the panel and is " +
+            "delivered then, so do not send it again.",
+        );
+      if (out.finished === false)
+        return textResult(
+          `${opened}, and sent "${
+            String(prompt ?? "")
+              .trim()
+              .split(/s+/)[0]
+          }", but it had not finished after 30 s (it may ` +
+            "be waiting on a picker). Check the tab before sending more.",
+        );
       return textResult(
-        out.trustPrompt
-          ? `launched ${args?.workspace}${where(out)}, but its session is ` +
-              `asking whether to trust the folder ${out.trustPrompt}. Ask the ` +
-              "user if they trust it, then call jarvis_trust with accept: " +
-              "true or false. Do not jarvis_send to it before that."
-          : `launched ${args?.workspace}${where(out)}`,
+        prompt === undefined ? opened : `${opened}, prompt sent`,
       );
     }
     if (name === "jarvis_close") {

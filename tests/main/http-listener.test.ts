@@ -53,8 +53,16 @@ function stubOrchestrator() {
     launches: [] as Array<[string, string | undefined]>,
     resumes: [] as boolean[],
     agents: [] as Array<string | undefined>,
-    launch(workspace: string, label?: string, resume = false, agent?: string) {
+    prompts: [] as Array<string | undefined>,
+    launch(
+      workspace: string,
+      label?: string,
+      resume = false,
+      agent?: string,
+      prompt?: string,
+    ) {
       this.launches.push([workspace, label]);
+      this.prompts.push(prompt);
       this.resumes.push(resume);
       this.agents.push(agent);
       return Promise.resolve({ ok: true as const, session: "1" });
@@ -859,6 +867,19 @@ describe("/orchestrate/launch", () => {
       });
     }
     expect(s.orch.agents).toEqual(["antigravity", undefined]);
+    s.close();
+  });
+
+  it("forwards a prompt and drops a non-string one", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    for (const prompt of ["do x", 7, null]) {
+      await call(s.port, JSON.stringify({ workspace: "AeroGraph", prompt }), {
+        "x-jarvis": "1",
+      });
+    }
+    expect(s.orch.prompts).toEqual(["do x", undefined, undefined]);
     s.close();
   });
 
