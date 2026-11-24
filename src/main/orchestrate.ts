@@ -442,6 +442,10 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     if (row?.ended === "question") {
       return "waiting on your answer to its question";
     }
+    // the menu's panel and any held prompt end with the session
+    if (resumeMenus.has(key)) {
+      return "waiting on your answer to its resume question";
+    }
     if (deps.hasPendingInput(key) || deps.hasDraft(key)) {
       return "holding unsent text";
     }
@@ -782,6 +786,12 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       if (held) void releaseHeld(held.workspaceId, key, held.prompt);
     },
 
+    /** While the resume menu may be open, a key picks a row rather than
+     * typing into the composer. */
+    resumeMenuOpen(key: string): boolean {
+      return resumeMenus.has(key);
+    },
+
     resumeMenuEnded(key: string): void {
       heldPrompts.delete(key);
       releases.delete(key);
@@ -976,17 +986,17 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           ...(task ? { sent: false as const } : {}),
         };
       }
+      // the release waits for quiet itself, so a held prompt needs no settle
+      if (menu && task) {
+        heldPrompts.set(opened.key, { workspaceId: ws.id, prompt: task });
+        return { ...where, held: true };
+      }
       // text written before raw mode is dropped
       if (!opened.settled) {
         return {
           ok: false,
           error: `${ws.name}'s session "${opened.session}" did not settle — ${task ? "prompt not sent" : "not ready"}`,
         };
-      }
-      if (menu) {
-        if (!task) return where;
-        heldPrompts.set(opened.key, { workspaceId: ws.id, prompt: task });
-        return { ...where, held: true };
       }
       if (!task) return where;
       const sent = await deliverOpened(opened.key, task);

@@ -4,6 +4,8 @@
 // newline-delimited JSON-RPC, same school as forward.mjs — no SDK dependency.
 const PORT = process.env.JARVIS_PORT ?? 4599;
 const BASE = `http://127.0.0.1:${PORT}`;
+// overrides every request's bound, so tests can reach the timeout path quickly
+const TIMEOUT_MS = Number(process.env.JARVIS_TIMEOUT_MS) || 0;
 
 const AGENT_PROPERTY = {
   type: "string",
@@ -395,7 +397,7 @@ async function post(path, body, timeoutMs = 1500) {
     method: "POST",
     headers: { "content-type": "application/json", "x-jarvis": "1" },
     body: JSON.stringify(body ?? {}),
-    signal: AbortSignal.timeout(timeoutMs), // never hang the orchestrating session
+    signal: AbortSignal.timeout(TIMEOUT_MS || timeoutMs), // never hang the orchestrating session
   });
   return res.json();
 }
@@ -487,9 +489,9 @@ async function callTool(name, args) {
         );
       if (out.held)
         return textResult(
-          `${opened}. The session may be showing the resume question; the ` +
-            "prompt waits for the user's answer to it in the panel and is " +
-            "delivered then, so do not send it again.",
+          `The prompt is held: ${opened}, which may be showing the resume ` +
+            "question; the prompt waits for the user's answer to it in the " +
+            "panel and is delivered then, so do not send it again.",
         );
       if (out.finished === false)
         return textResult(
@@ -501,7 +503,7 @@ async function callTool(name, args) {
             "be waiting on a picker). Check the tab before sending more.",
         );
       return textResult(
-        prompt === undefined ? opened : `${opened}, prompt sent`,
+        String(prompt ?? "").trim() ? `${opened}, prompt sent` : opened,
       );
     }
     if (name === "jarvis_close") {
@@ -576,7 +578,14 @@ async function callTool(name, args) {
         : textResult(JSON.stringify(out, null, 2));
     }
     return textResult(`unknown tool: ${name}`, true);
-  } catch {
+  } catch (err) {
+    // the app has the launch and may still open the session or deliver its prompt
+    if (name === "jarvis_launch" && err?.name === "TimeoutError")
+      return textResult(
+        `jarvis_launch for ${args?.workspace} timed out, but it may still be ` +
+          "in progress — check jarvis_list before launching or sending again",
+        true,
+      );
     return textResult(
       `JARVIS app is not reachable on 127.0.0.1:${PORT} — is it running?`,
       true,

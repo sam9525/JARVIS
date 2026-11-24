@@ -1822,6 +1822,55 @@ describe("launch with prompt", () => {
     expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
   });
 
+  it("reports the resume menu open until a key answers it", async () => {
+    const { orch } = await held();
+    expect(orch.resumeMenuOpen("d:/fin")).toBe(true);
+    orch.resumeMenuKeyed("d:/fin", "\x1b[B");
+    expect(orch.resumeMenuOpen("d:/fin")).toBe(true);
+    orch.resumeMenuKeyed("d:/fin", "1");
+    expect(orch.resumeMenuOpen("d:/fin")).toBe(false);
+    await vi.runAllTimersAsync();
+  });
+
+  it("leaves a session waiting on its resume menu open on an idle close", async () => {
+    const { orch, closed, writes } = await held();
+    expect(await orch.closeIfIdle("d:/fin")).toBe(false);
+    expect(closed).toEqual([]);
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
+  it.each(["asking", "blocked"] as const)(
+    "does not deliver a held prompt to a session that is %s",
+    async (kind) => {
+      const err = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      const { orch, writes } = await held({
+        statuses: [
+          status({
+            workspaceId: "d:/fin",
+            kind,
+            sessions: [sessionRow({ key: "d:/fin", label: "main", kind })],
+          }),
+        ],
+      });
+      orch.resumeMenuKeyed("d:/fin", "\x1b");
+      await vi.runAllTimersAsync();
+      expect(typed(writes)).toEqual([]);
+      expect(err).toHaveBeenCalled();
+      err.mockRestore();
+    },
+  );
+
+  it("holds the prompt of a menu-likely launch that did not settle", async () => {
+    const { orch, writes } = await held({ settles: false });
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
   it("does not write into a trust question", async () => {
     const { orch, writes } = setup({ sessions: [], trusted: false });
     expect(

@@ -21,9 +21,9 @@ afterEach(() => {
   for (const c of children.splice(0)) c.kill();
 });
 
-function startMcp(port: number) {
+function startMcp(port: number, env: Record<string, string> = {}) {
   const child = spawn(process.execPath, [MCP], {
-    env: { ...process.env, JARVIS_PORT: String(port) },
+    env: { ...process.env, JARVIS_PORT: String(port), ...env },
   });
   children.push(child);
   const lines: any[] = [];
@@ -621,9 +621,49 @@ describe("mcp.mjs", () => {
       },
     });
     const text: string = res.result.content[0].text;
+    expect(text.startsWith("The prompt is held:")).toBe(true);
     expect(text).toContain("resume question");
     expect(text).toContain("do not send it again");
     listener.close();
+  });
+
+  it("tools/call jarvis_launch does not claim a blank prompt was sent", async () => {
+    const listener = await fakeListener({ ok: true, session: "main" });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9034,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", label: "main", prompt: "  " },
+      },
+    });
+    expect(res.result.content[0].text).not.toContain("prompt sent");
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch that times out says it may still be in progress", async () => {
+    const { server, port } = await startStubServer(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      return { ok: true };
+    });
+    const { request } = startMcp(port, { JARVIS_TIMEOUT_MS: "200" });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9035,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", prompt: "do x" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(res.result.isError).toBe(true);
+    expect(text).not.toContain("not reachable");
+    expect(text).toContain("may still be in progress");
+    expect(text).toContain("jarvis_list");
+    server.close();
   });
 
   it("tools/call jarvis_launch tells the agent to send an unsent prompt after jarvis_trust", async () => {

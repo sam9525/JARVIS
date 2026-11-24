@@ -1312,8 +1312,10 @@ app.whenReady().then(async () => {
     );
   });
   ipcMain.handle("pty-input", (_e, id: string, data: string) => {
-    // a session asking or blocked shows a picker, where a key is a choice
-    if (pendingInput.note(id, data, promptOpen(id))) send("user-submitted", id);
+    // a session asking, blocked or on its resume menu shows a picker, where a
+    // key is a choice
+    const picker = promptOpen(id) || orchestrator.resumeMenuOpen(id);
+    if (pendingInput.note(id, data, picker)) send("user-submitted", id);
     const written = ptyManager.write(id, data);
     if (written) {
       const keyed = status.promptKeyed(id, data, Date.now());
