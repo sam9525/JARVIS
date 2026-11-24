@@ -1029,9 +1029,17 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     // quiet for QUIET_MS, since nothing else would ever tell the main agent.
     checkQuiet(now: number): void {
       for (const [key, rec] of [...awaitingFinish]) {
-        const kind = sessionKind(key, rec.workspaceId);
+        const row = deps
+          .snapshot()
+          .find((r) => r.workspaceId === rec.workspaceId)
+          ?.sessions.find((s) => s.key === key);
+        const kind = row?.kind ?? "none";
         const closed = !deps.hasPty(key);
-        if (!closed && kind !== "idle" && kind !== "none") {
+        // a turn waiting on background work reads idle once the sweep demotes
+        // it, but its finish is still to come
+        const busy =
+          (kind !== "idle" && kind !== "none") || row?.awaitingBackground;
+        if (!closed && busy) {
           rec.quietSince = null;
           continue;
         }

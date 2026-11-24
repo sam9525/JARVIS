@@ -1059,3 +1059,34 @@ describe("ended", () => {
     expect(row?.ended).toBeUndefined();
   });
 });
+
+describe("awaiting background work", () => {
+  const waiting = (s: ReturnType<typeof createStatusStore>) =>
+    s.snapshot()[0]?.sessions[0]?.awaitingBackground;
+
+  it("survives the staleness sweep and clears on the next Stop", () => {
+    const s = createStatusStore();
+    s.ptyLaunched("w1", 0);
+    s.applyStatus(ev({ kind: "working", awaitingBackground: true, ts: 1000 }));
+    s.sweep(1000 + STALE_MS);
+    expect(kindOf(s)).toBe("idle");
+    expect(waiting(s)).toBe(true);
+    s.applyStatus(
+      ev({
+        kind: "idle",
+        ended: "finished",
+        message: "done",
+        awaitingBackground: false,
+        ts: 2000 + STALE_MS,
+      }),
+    );
+    expect(waiting(s)).toBeUndefined();
+  });
+
+  it("an event that does not say keeps the flag", () => {
+    const s = createStatusStore();
+    s.applyStatus(ev({ kind: "working", awaitingBackground: true, ts: 1000 }));
+    s.applyStatus(ev({ kind: "idle", ts: 2000 }));
+    expect(waiting(s)).toBe(true);
+  });
+});

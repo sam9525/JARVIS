@@ -2684,4 +2684,15 @@ describe("orchestrate.checkQuiet", () => {
     orch.checkQuiet(T0 + QUIET_MS);
     expect(nudges).toEqual([]);
   });
+
+  it("never reports a session waiting on background work", async () => {
+    const statuses = rows("idle");
+    statuses[0].sessions[0].awaitingBackground = true;
+    const { orch, nudges } = setup({ statuses });
+    await orch.send("AeroGraph", "run the fix");
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    orch.checkQuiet(T0 + QUIET_MS * 2);
+    expect(nudges).toEqual([]);
+  });
 });

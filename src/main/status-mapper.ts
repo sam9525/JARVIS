@@ -81,13 +81,20 @@ export function mapStatusEvent(
         ) &&
         !parseTextQuestion(message ?? "")
       )
-        return { ...common, kind: "working", call: "", step: "" };
+        return {
+          ...common,
+          kind: "working",
+          call: "",
+          step: "",
+          awaitingBackground: true,
+        };
       return {
         ...common,
         kind: "idle",
         call: "",
         step: "",
         ended: parseTextQuestion(message ?? "") ? "question" : "finished",
+        awaitingBackground: false,
         message,
       };
     }
@@ -106,6 +113,7 @@ export function mapStatusEvent(
         call: "",
         step: "",
         ended: "failed",
+        awaitingBackground: false,
         error,
         message,
       };
@@ -117,6 +125,7 @@ export function mapStatusEvent(
         call: "",
         step: "",
         prompt: typeof raw.prompt === "string" ? raw.prompt : undefined,
+        awaitingBackground: false,
       };
     case "PreToolUse":
       // asking is ordered before the generic branch: it is the one tool call

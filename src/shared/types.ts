@@ -45,6 +45,7 @@ export interface SessionStatus {
   ended?: TurnEnd; // how the idle session's last turn ended; absent while working
   error?: string; // the API error type when ended is "failed"
   agent?: AgentId; // the agent running in the tab; absent means Claude
+  awaitingBackground?: boolean; // the last Stop waited on background work; absent otherwise
 }
 
 // what the rail badge and the mission-control cards read: the aggregate of the
@@ -83,6 +84,9 @@ export interface StatusEvent {
   ended?: TurnEnd; // Stop and StopFailure only: a turn ended, as opposed to the idle_prompt timer
   error?: string; // StopFailure only: the API error type
   prompt?: string; // UserPromptSubmit only: what was submitted
+  // Stop, StopFailure and UserPromptSubmit only: true while the turn waits on
+  // background work, false once a turn starts or ends; absent keeps it
+  awaitingBackground?: boolean;
   transcriptPath?: string; // any event: where the session transcript lives
   // a pty this app spawned sent it; a `claude` run by hand in the same
   // folder shares the main key but not this

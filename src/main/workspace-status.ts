@@ -55,6 +55,9 @@ interface Entry {
   // the API error name behind a failed ending
   error: string;
   agent?: AgentId;
+  // the last Stop waited on background work; kept through the sweep's
+  // demotion, cleared by the next turn start or end
+  awaitingBackground: boolean;
 }
 
 export interface StatusStore {
@@ -144,6 +147,7 @@ export function createStatusStore(
         topicPinned: false,
         ended: "",
         error: "",
+        awaitingBackground: false,
       };
       entries.set(key, e);
     }
@@ -227,6 +231,7 @@ export function createStatusStore(
       const incoming = ev.sessionId === e.sessionId ? ev.ended : undefined;
       const ended: TurnEnd | "" =
         ev.kind !== "idle" ? "" : (incoming ?? e.ended);
+      const awaitingBackground = ev.awaitingBackground ?? e.awaitingBackground;
       const error =
         ev.kind !== "idle" ? "" : incoming ? (ev.error ?? "") : e.error;
       const changed =
@@ -238,7 +243,8 @@ export function createStatusStore(
         e.step !== step ||
         e.stage !== stage ||
         e.message !== message ||
-        e.messageAt !== messageAt;
+        e.messageAt !== messageAt ||
+        e.awaitingBackground !== awaitingBackground;
       if (e.kind !== ev.kind) e.since = ev.ts;
       e.kind = ev.kind;
       e.ended = ended;
@@ -248,6 +254,7 @@ export function createStatusStore(
       e.stage = stage;
       e.message = message;
       e.messageAt = messageAt;
+      e.awaitingBackground = awaitingBackground;
       e.lastEventAt = ev.ts;
       e.ptyAlive = true; // events only arrive from a live session
       return changed;
@@ -439,6 +446,7 @@ export function createStatusStore(
           ...(e.ended ? { ended: e.ended } : {}),
           ...(e.ended === "failed" && e.error ? { error: e.error } : {}),
           ...(e.agent ? { agent: e.agent } : {}),
+          ...(e.awaitingBackground ? { awaitingBackground: true } : {}),
         }));
         // idle sessions tie in urgency, so one unended idle session (a
         // staleness demotion) vetoes a finished marker; a question or failure

@@ -186,6 +186,20 @@ describe("mapStatusEvent", () => {
     expect(stop({ background_tasks: {} })?.ended).toBe("finished");
   });
 
+  it("marks a Stop waiting on background work, and the next turn events clear it", () => {
+    const map = (extra: Record<string, unknown>) =>
+      mapStatusEvent({ ...base, ...extra }, workspaces)?.awaitingBackground;
+    expect(map({ hook_event_name: "Stop", background_tasks: [{}] })).toBe(true);
+    expect(map({ hook_event_name: "Stop" })).toBe(false);
+    expect(map({ hook_event_name: "StopFailure", error: "x" })).toBe(false);
+    expect(map({ hook_event_name: "UserPromptSubmit", prompt: "hi" })).toBe(
+      false,
+    );
+    expect(
+      map({ hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {} }),
+    ).toBeUndefined();
+  });
+
   it("a Stop whose only background work is a monitor is a finish", () => {
     // an Artifact publish arms a comment subscription, reported as a monitor
     // that runs for the rest of the session and never wakes it
