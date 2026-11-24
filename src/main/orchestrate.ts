@@ -915,6 +915,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         };
       }
       const out = await deps.close(s.key);
+      // a close someone asked for is not a session that went quiet
+      if (out.ok) awaitingFinish.delete(s.key);
       return {
         ok: true,
         ...(out.kept ? { kept: out.kept } : {}),
@@ -927,7 +929,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
      * `turnEnded` is for the session whose own Stop asked for the check. */
     async closeIfIdle(key: string, turnEnded = false): Promise<boolean> {
       if (idleCloseRefusal(key, turnEnded) !== null) return false;
-      await deps.close(key);
+      const out = await deps.close(key);
+      if (out.ok) awaitingFinish.delete(key);
       return true;
     },
 

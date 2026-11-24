@@ -289,6 +289,7 @@ function setup(
   });
   return {
     orch,
+    live,
     writes,
     attempted,
     delegated,
@@ -2644,16 +2645,34 @@ describe("orchestrate.checkQuiet", () => {
     expect(nudges).toHaveLength(1);
   });
 
-  it("says the session has closed when its PTY is gone", async () => {
-    const live = setup({ statuses: rows("idle") });
-    await live.orch.send("AeroGraph", "run the fix");
-    await live.orch.close("AeroGraph", "main");
-    live.orch.checkQuiet(T0);
-    live.orch.checkQuiet(T0 + QUIET_MS);
-    await expect(live.orch.watch(1)).resolves.toMatchObject({
+  it("says the session has closed when its PTY died without a close", async () => {
+    const crashed = setup({ statuses: rows("idle") });
+    await crashed.orch.send("AeroGraph", "run the fix");
+    crashed.live.delete("d:/aero");
+    crashed.orch.checkQuiet(T0);
+    crashed.orch.checkQuiet(T0 + QUIET_MS);
+    await expect(crashed.orch.watch(1)).resolves.toMatchObject({
       ended: "quiet",
       message:
         "No finish 10 minutes after the last send; the session has closed.",
     });
+  });
+
+  it("reports nothing for a session closed through close", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix");
+    await orch.close("AeroGraph", "main");
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toEqual([]);
+  });
+
+  it("reports nothing for a session closed through closeIfIdle", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix");
+    expect(await orch.closeIfIdle("d:/aero")).toBe(true);
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toEqual([]);
   });
 });
