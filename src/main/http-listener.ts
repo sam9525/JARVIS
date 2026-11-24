@@ -333,7 +333,11 @@ export function startListener(
             // a client that hangs up while parked releases the waiter, or the
             // next finish resolves into a dead socket and nobody ever reads it
             const ctl = new AbortController();
-            req.on("close", () => ctl.abort());
+            // the response, not the request: the request's "close" fires as
+            // soon as its body is read, which would release every watch at once
+            res.on("close", () => {
+              if (!res.writableEnded) ctl.abort();
+            });
             orchestrator
               .watch(secs, ctl.signal)
               .then((out) => {

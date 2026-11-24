@@ -539,6 +539,34 @@ describe("orchestrate routes added in v0.4.1", () => {
     s.close();
   });
 
+  // IncomingMessage "close" fires once the body is read, so listening on the
+  // request released every watch at once
+  it("keeps a watch parked after its body is read, until a finish resolves it", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    let signal: AbortSignal | undefined;
+    let finish: (f: unknown) => void = () => {
+      /* set below */
+    };
+    s.orch.watch = (_secs?: number, sig?: AbortSignal) => {
+      signal = sig;
+      return new Promise((resolve) => {
+        finish = resolve as (f: unknown) => void;
+      }) as never;
+    };
+    const pending = call(s.port, "/orchestrate/watch", {});
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    await new Promise((r) => setTimeout(r, 300));
+    expect(signal?.aborted).toBe(false);
+    finish({ workspace: "AeroGraph", message: "late" });
+    expect(await (await pending).json()).toEqual({
+      workspace: "AeroGraph",
+      message: "late",
+    });
+    s.close();
+  });
+
   it("say forwards the text", async () => {
     const s = await start(() => {
       /* no-op */
