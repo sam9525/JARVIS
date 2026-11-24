@@ -131,6 +131,7 @@ import { agentById } from "./agents";
 import { createReadyGate } from "./agents/ready-gate";
 import { createAntigravityTerminal } from "./agents/antigravity-terminal";
 import { HOOKS_DIR_NAME } from "./agents/antigravity-hooks";
+import { briefThenNudge } from "./brief-then-nudge";
 import { AGENT_LABELS } from "../shared/agent-labels";
 import type {
   AgentId,
@@ -1470,8 +1471,7 @@ app.whenReady().then(async () => {
     // briefing, when due, goes first so the nudge never types over it
     void Promise.all([settled, pulled]).then(async ([ready]) => {
       if (!ready) return;
-      await briefOnBoot();
-      orchestrator.nudgeIfQueued();
+      await briefThenNudge(briefOnBoot, () => orchestrator.nudgeIfQueued());
     });
   } catch (err) {
     // no claude on PATH, node-pty failed to load, or the folder could not be
