@@ -662,6 +662,12 @@ app.whenReady().then(async () => {
       win.webContents.send("tts-say", text);
       return true;
     },
+    // false when the window is gone; preview() reports that to the agent
+    previewPath: (path) => {
+      if (win.isDestroyed() || win.webContents.isDestroyed()) return false;
+      win.webContents.send("preview-path", path);
+      return true;
+    },
     // No session yet means the write fails and the finish just waits in the
     // queue for whenever one starts.
     nudgeMain: (workspace, tab) => nudgeGate.nudge(finishNudge(workspace, tab)),

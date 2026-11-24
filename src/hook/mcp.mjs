@@ -325,6 +325,24 @@ const TOOLS = [
     },
   },
   {
+    name: "jarvis_preview",
+    description:
+      "Show a file in the JARVIS cockpit's preview panel without moving the " +
+      "screen. Takes an absolute path to any file (another project, " +
+      "~/.claude/rules, a temp file); resolve ~ and project names yourself. " +
+      "Text files up to 1 MiB.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          description: "Absolute path of the file to show",
+        },
+      },
+      required: ["path"],
+    },
+  },
+  {
     name: "jarvis_todos",
     description:
       "Open the user's to-do list on screen and return its file as " +
@@ -502,6 +520,12 @@ async function callTool(name, args) {
       return out?.ok
         ? textResult("spoken")
         : textResult(out?.error ?? "say failed", true);
+    }
+    if (name === "jarvis_preview") {
+      const out = await post("/orchestrate/preview", { path: args?.path });
+      return out?.ok
+        ? textResult("shown")
+        : textResult(out?.error ?? "preview failed", true);
     }
     if (name === "jarvis_todos") {
       const out = await post("/orchestrate/todos", {});

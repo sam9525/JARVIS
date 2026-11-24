@@ -33,6 +33,7 @@ const ORCHESTRATE = [
   "/orchestrate/close",
   "/orchestrate/watch",
   "/orchestrate/say",
+  "/orchestrate/preview",
   "/orchestrate/todos",
 ];
 
@@ -129,6 +130,7 @@ export interface OrchestratorLike {
   ): Promise<DeliveredResult>;
   watch(timeoutSeconds?: number, signal?: AbortSignal): Promise<unknown>;
   say(text: string): SendResult;
+  preview(path: string): Promise<SendResult>;
   launch(
     target: string,
     label?: string,
@@ -419,6 +421,27 @@ export function startListener(
           }
           orchestrator
             .close(target, session)
+            .then((out) => {
+              if (res.writableEnded || res.destroyed) return;
+              res.writeHead(200).end(JSON.stringify(out));
+            })
+            .catch(fail);
+          return;
+        }
+        if (route === "/orchestrate/preview") {
+          let path: string;
+          try {
+            path = String(parse().path ?? "");
+          } catch (err) {
+            const out = {
+              ok: false,
+              error: `malformed request: ${String(err)}`,
+            };
+            res.writeHead(200).end(JSON.stringify(out));
+            return;
+          }
+          orchestrator
+            .preview(path)
             .then((out) => {
               if (res.writableEnded || res.destroyed) return;
               res.writeHead(200).end(JSON.stringify(out));

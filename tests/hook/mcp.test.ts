@@ -538,7 +538,7 @@ describe("mcp.mjs", () => {
       id: 7,
       method: "tools/list",
     });
-    expect(alive.result.tools).toHaveLength(8);
+    expect(alive.result.tools).toHaveLength(9);
   });
 
   it("tools/call jarvis_launch POSTs the name to /orchestrate/launch", async () => {
@@ -815,6 +815,54 @@ describe("mcp.mjs", () => {
     });
     expect(res.result.isError).toBe(true);
     expect(res.result.content[0].text).toContain("listening");
+    server.close();
+  });
+
+  it("lists jarvis_preview with a required path", async () => {
+    const { server, port } = await startStubServer(() => ({}));
+    const { request } = startMcp(port);
+    const list = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tool = list.result.tools.find(
+      (t: any) => t.name === "jarvis_preview",
+    );
+    expect(tool.inputSchema.required).toEqual(["path"]);
+    server.close();
+  });
+
+  it("tools/call jarvis_preview POSTs the path to /orchestrate/preview", async () => {
+    const seen: any[] = [];
+    const { server, port } = await startStubServer((url, body) => {
+      seen.push([url, JSON.parse(body)]);
+      return { ok: true };
+    });
+    const { request } = startMcp(port);
+    await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_preview", arguments: { path: "C:\\a.md" } },
+    });
+    expect(res.result.isError).toBeFalsy();
+    expect(seen).toEqual([["/orchestrate/preview", { path: "C:\\a.md" }]]);
+    server.close();
+  });
+
+  it("reports a preview failure as a tool error", async () => {
+    const { server, port } = await startStubServer(() => ({
+      ok: false,
+      error: "not found",
+    }));
+    const { request } = startMcp(port);
+    await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_preview", arguments: { path: "C:\\a.md" } },
+    });
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toBe("not found");
     server.close();
   });
 

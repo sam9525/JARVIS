@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   createOrchestrator,
@@ -130,6 +133,7 @@ function setup(
     dead?: string[]; // registered keys whose PTY has exited
     writeFails?: boolean; // PTY died between the probe and the write
     sayFails?: boolean; // no renderer window listening
+    previewFails?: boolean; // no renderer window listening
     launchFails?: boolean; // spawn threw — no claude on PATH
     launchError?: string; // the failed launch's error; "spawn ENOENT" if unset
     trusted?: boolean | null; // ~/.claude.json's answer for every folder
@@ -152,6 +156,7 @@ function setup(
   const attempted: string[] = []; // every write, delivered or not
   const delegated: Array<[string, string]> = [];
   const said: string[] = [];
+  const previewed: string[] = [];
   const nudges: Array<[string, string]> = [];
   const named: Array<[string, string]> = [];
   const namedAtWrites: number[] = [];
@@ -191,6 +196,11 @@ function setup(
     say: (text: string) => {
       if (over.sayFails) return false;
       said.push(text);
+      return true;
+    },
+    previewPath: (path: string) => {
+      if (over.previewFails) return false;
+      previewed.push(path);
       return true;
     },
     nudgeMain: (workspace, tab) => nudges.push([workspace, tab]),
@@ -279,6 +289,7 @@ function setup(
     named,
     namedAtWrites,
     said,
+    previewed,
     nudges,
     launched,
     resumedIds,
@@ -1331,6 +1342,39 @@ describe("orchestrate.say", () => {
   it("errors rather than going silent when no renderer is listening", () => {
     const { orch } = setup({ sayFails: true });
     expect(orch.say("hello").ok).toBe(false);
+  });
+});
+
+describe("orchestrate.preview", () => {
+  it("refuses a relative path without asking the window", async () => {
+    const { orch, previewed } = setup();
+    expect(await orch.preview("rel.md")).toEqual({
+      ok: false,
+      error: "not absolute",
+    });
+    expect(previewed).toEqual([]);
+  });
+
+  it("sends an existing file's path to the window", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-preview-"));
+    const file = join(dir, "note.md");
+    writeFileSync(file, "# hi");
+    const { orch, previewed } = setup();
+    expect(await orch.preview(file)).toEqual({ ok: true });
+    expect(previewed).toEqual([file]);
+    rmSync(dir, { recursive: true });
+  });
+
+  it("errors rather than going silent when no renderer is listening", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-preview-"));
+    const file = join(dir, "note.md");
+    writeFileSync(file, "# hi");
+    const { orch } = setup({ previewFails: true });
+    expect(await orch.preview(file)).toEqual({
+      ok: false,
+      error: "no JARVIS window is listening",
+    });
+    rmSync(dir, { recursive: true });
   });
 });
 

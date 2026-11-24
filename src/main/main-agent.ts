@@ -276,6 +276,7 @@ workspace.
   user's own answer, after asking them.
 - \`jarvis_say\` — speak now, mid-turn.
 - \`jarvis_todos\` — open the to-do list on screen and read \`TODO.md\`.
+- To show Sam a file, call \`jarvis_preview\` with its absolute path; it opens in the preview panel and leaves the screen where it is.
 `;
 
 /** Typed into the main agent's session when a delegate finishes and nobody is

@@ -41,6 +41,11 @@ function stubOrchestrator() {
       this.says.push(text);
       return { ok: true as const };
     },
+    previews: [] as string[],
+    preview(path: string) {
+      this.previews.push(path);
+      return Promise.resolve({ ok: true as const });
+    },
     launches: [] as Array<[string, string | undefined]>,
     resumes: [] as boolean[],
     agents: [] as Array<string | undefined>,
@@ -448,6 +453,7 @@ describe("orchestrate routes", () => {
         send: () => Promise.resolve({ ok: true as const }),
         watch: () => Promise.resolve(null),
         say: () => ({ ok: true as const }),
+        preview: () => Promise.resolve({ ok: true as const }),
         todos: () => Promise.resolve(null),
         launch: () => Promise.resolve({ ok: true as const, session: "1" }),
         trust: () => Promise.resolve({ ok: true as const }),
@@ -539,15 +545,32 @@ describe("orchestrate routes added in v0.4.1", () => {
     s.close();
   });
 
-  it("both refuse a request without the x-jarvis header", async () => {
+  it("preview forwards the path", async () => {
     const s = await start(() => {
       /* no-op */
     });
-    for (const path of ["/orchestrate/watch", "/orchestrate/say"]) {
+    const res = await call(s.port, "/orchestrate/preview", {
+      path: "C:\\notes\\a.md",
+    });
+    expect(await res.json()).toEqual({ ok: true });
+    expect(s.orch.previews).toEqual(["C:\\notes\\a.md"]);
+    s.close();
+  });
+
+  it("all refuse a request without the x-jarvis header", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    for (const path of [
+      "/orchestrate/watch",
+      "/orchestrate/say",
+      "/orchestrate/preview",
+    ]) {
       const res = await call(s.port, path, {}, {});
       expect(res.status).toBe(403);
     }
     expect(s.orch.says).toEqual([]);
+    expect(s.orch.previews).toEqual([]);
     expect(s.orch.watchCalls).toEqual([]);
     s.close();
   });

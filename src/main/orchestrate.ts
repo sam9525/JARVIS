@@ -19,6 +19,7 @@ import type { AskPrompt } from "./ask-mapper";
 import type { ClosedSession } from "./closed-sessions";
 import { commandWord } from "./command-wait";
 import { PASTE_END, PASTE_START } from "./pending-input";
+import { readTextFile } from "./read-file";
 import type { SessionInfo } from "./sessions";
 import { topicWord } from "./transcript-title";
 
@@ -76,6 +77,8 @@ export interface OrchestrateDeps {
   nameSession: (key: string, word: string) => void;
   // false = no renderer listening; say() reports that rather than going silent
   say: (text: string) => boolean;
+  // false = no renderer listening; preview() reports that rather than going silent
+  previewPath: (path: string) => boolean;
   // types the nudge naming the workspace and tab into the main agent's own
   // session, so a finish reaches it without anyone having parked on jarvis_watch first
   nudgeMain: (workspace: string, tab: string) => void;
@@ -1008,6 +1011,14 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           error: `text is ${t.length} characters — the cap is ${MAX_SAY}; speak a summary, not the output`,
         };
       if (!deps.say(t))
+        return { ok: false, error: "no JARVIS window is listening" };
+      return { ok: true };
+    },
+
+    async preview(path: string): Promise<SendResult> {
+      const read = await readTextFile(path);
+      if (!read.ok) return { ok: false, error: read.error };
+      if (!deps.previewPath(path))
         return { ok: false, error: "no JARVIS window is listening" };
       return { ok: true };
     },
