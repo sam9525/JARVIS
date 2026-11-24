@@ -670,26 +670,39 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   }
 
   // prompts a resumed session keeps until the user answers its resume menu
-  // session key → prompt
-  const heldPrompts = new Map<string, string>();
+  // session key → the prompt and its workspace id
+  const heldPrompts = new Map<
+    string,
+    { workspaceId: string; prompt: string }
+  >();
+  // session key → the token of the release waiting on that session's quiet.
+  // The session's end removes it, so a new session opened on the same key
+  // while the release waits never receives the old prompt.
+  const releases = new Map<string, symbol>();
 
   // A held prompt goes in once the answered menu has redrawn, under the same
   // checks as a send to a live session: it never lands on the user's typed
-  // text or as the Enter of an open prompt.
+  // text or as the Enter of an open prompt. A quiet that missed its deadline
+  // still releases, since a summary resume can run past it.
   async function releaseHeld(
     workspaceId: string,
     key: string,
     prompt: string,
   ): Promise<void> {
+    const token = Symbol(key);
+    releases.set(key, token);
     await deps.waitQuiet(key);
+    const current = releases.get(key) === token;
+    if (current) releases.delete(key);
     const kind = sessionKind(key, workspaceId);
-    const reason = !deps.hasPty(key)
-      ? "the session ended"
-      : deps.hasPendingInput(key)
-        ? "the session holds text the user has not sent"
-        : kind === "asking" || kind === "blocked"
-          ? `the session is ${kind}`
-          : null;
+    const reason =
+      !current || !deps.hasPty(key)
+        ? "the session ended"
+        : deps.hasPendingInput(key)
+          ? "the session holds text the user has not sent"
+          : kind === "asking" || kind === "blocked"
+            ? `the session is ${kind}`
+            : null;
     if (reason !== null || !deliver(key, prompt)) {
       console.error(
         `[orchestrate] held prompt for ${key} not sent: ${reason ?? "the session ended"}`,
@@ -763,16 +776,15 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     /** A key the user typed into a session, from the terminal or the panel. */
     resumeMenuKeyed(key: string, data: string): void {
       if (ARROWS.has(data)) return;
-      const workspaceId = resumeMenus.get(key);
       closeResumeMenu(key);
-      const prompt = heldPrompts.get(key);
+      const held = heldPrompts.get(key);
       heldPrompts.delete(key);
-      if (workspaceId !== undefined && prompt !== undefined)
-        void releaseHeld(workspaceId, key, prompt);
+      if (held) void releaseHeld(held.workspaceId, key, held.prompt);
     },
 
     resumeMenuEnded(key: string): void {
       heldPrompts.delete(key);
+      releases.delete(key);
       closeResumeMenu(key);
     },
 
@@ -973,7 +985,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       }
       if (menu) {
         if (!task) return where;
-        heldPrompts.set(opened.key, task);
+        heldPrompts.set(opened.key, { workspaceId: ws.id, prompt: task });
         return { ...where, held: true };
       }
       if (!task) return where;

@@ -141,6 +141,7 @@ function setup(
     trusted?: boolean | null; // ~/.claude.json's answer for every folder
     exitsOnKeys?: boolean; // the session exits while JARVIS waits on it
     settles?: boolean; // waitQuiet's result; false = the deadline passed
+    quiet?: () => Promise<boolean> | undefined; // overrides waitQuiet's result
     commandFinishes?: boolean | Promise<boolean>; // waitCommand's result
     outputAgoMs?: number; // msSinceOutput's answer; Infinity = no output seen
     kept?: string; // the folder close leaves on disk
@@ -272,7 +273,7 @@ function setup(
       // a marker, so tests pin where the wait starts among the writes
       writes.push([key, "<wait>"]);
       if (over.exitsOnKeys) live.delete(key);
-      return over.settles ?? true;
+      return over.quiet?.() ?? over.settles ?? true;
     },
     msSinceOutput: () => over.outputAgoMs ?? Infinity,
     readyState: (key) => over.readyStates?.[key],
@@ -1759,11 +1760,46 @@ describe("launch with prompt", () => {
   });
 
   it("drops a held prompt when the session ends", async () => {
+    // the PTY stays live here, so only the dropped prompt keeps the key silent
     const { orch, writes } = await held();
     orch.resumeMenuEnded("d:/fin");
     orch.resumeMenuKeyed("d:/fin", "\x1b");
     await vi.runAllTimersAsync();
     expect(typed(writes)).toEqual([]);
+  });
+
+  it("drops a release whose session ends while it waits for quiet", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let hold = false;
+    let resolveQuiet: (settled: boolean) => void = () => undefined;
+    const { orch, writes } = await held({
+      quiet: () =>
+        hold
+          ? new Promise<boolean>((r) => {
+              resolveQuiet = r;
+            })
+          : undefined,
+    });
+    hold = true;
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    orch.resumeMenuEnded("d:/fin");
+    // a new session's open() on the same key ends the old wait with false,
+    // and the key has a live PTY again
+    resolveQuiet(false);
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+    err.mockRestore();
+  });
+
+  it("releases a held prompt when the quiet misses its deadline", async () => {
+    let hold = false;
+    const { orch, writes } = await held({
+      quiet: () => (hold ? Promise.resolve(false) : undefined),
+    });
+    hold = true;
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
   });
 
   it("does not deliver a held prompt over typed text", async () => {
