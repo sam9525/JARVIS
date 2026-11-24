@@ -253,9 +253,24 @@ describe("ensureMainAgent", () => {
     }
   });
 
-  it("the worktree merge line names the worktree's commit, not a branch", () => {
-    expect(AGENT_GUIDE).not.toContain("<branch>");
-    expect(AGENT_GUIDE).toContain("git rev-parse HEAD");
+  it("the Sessions worktree line only names the main folder", () => {
+    const from = AGENT_GUIDE.indexOf("## Sessions");
+    const sessions = AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    );
+    expect(sessions).toContain("You are in a git worktree of <main folder>.");
+    expect(sessions).not.toContain("merge --ff-only");
+    expect(AGENT_GUIDE).not.toContain("git rev-parse HEAD");
+  });
+
+  it("the Finish summary names the gates auto mode approved", () => {
+    const from = AGENT_GUIDE.indexOf("## Finish summary");
+    const finish = AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    );
+    expect(finish).toContain("autoApproved");
   });
 
   it("tells the agent to re-arm the watch and to keep the summary spoken", () => {
@@ -309,8 +324,7 @@ describe("ensureMainAgent", () => {
     for (const needle of [
       "Scratch",
       "fresh: true",
-      "git -C",
-      "--ff-only",
+      "git worktree of <main folder>",
       "Note lookup for:",
       "Notes context:",
       "jarvis_close",

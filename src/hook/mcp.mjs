@@ -18,6 +18,17 @@ const AGENT_PROPERTY = {
 const agentField = (agent) =>
   agent === "codex" || agent === "antigravity" ? { agent } : {};
 
+const MERGE_STEP =
+  "   Build on a branch feature/<label>. When the build is done, commit,\n" +
+  "   run git rebase develop, run the full tests, then fast-forward develop\n" +
+  "   from the main folder: git -C <main folder> merge --ff-only <branch>\n" +
+  "   (in the main folder, check out develop first). Delete the branch.\n" +
+  "   Do not use finishing-a-development-branch. If the main folder is not\n" +
+  "   on develop, the rebase conflicts beyond what you can resolve with\n" +
+  "   confidence, or tests fail after the rebase, ask with AskUserQuestion,\n" +
+  '   header "Merge", the problem in the question, options\n' +
+  '   "Stop here" and "Fix and retry".\n';
+
 const TOOLS = [
   {
     name: "jarvis_list",
@@ -106,6 +117,8 @@ const TOOLS = [
       "   impact on it and pass repo: the name list_repos gives for this\n" +
       "   project's main folder (call list_repos once). New files, tests and\n" +
       "   docs need no impact. Report each result in your summary.\n" +
+      "   Run GitNexus detect_changes before each commit.\n" +
+      MERGE_STEP +
       "   When the build is done, end your last message with a short list of\n" +
       "   what I should check by hand.\n\n" +
       "Working several to-do tasks: when the user asks for all open tasks of one\n" +
@@ -134,6 +147,8 @@ const TOOLS = [
       "   impact on it and pass repo: the name list_repos gives for this\n" +
       "   project's main folder (call list_repos once). New files, tests and\n" +
       "   docs need no impact. Report each result in your summary.\n" +
+      "   Run GitNexus detect_changes before each commit.\n" +
+      MERGE_STEP +
       "   When the build is done, end your last message with a short list of\n" +
       "   what I should check by hand.\n\n" +
       "After a to-do send succeeds, mark each sent task line - [/] in TODO.md\n" +
@@ -147,11 +162,7 @@ const TOOLS = [
       "That one sentence replaces the next-open-task sentence.\n\n" +
       "Worktree line: when the send answer has a worktree, add this line to\n" +
       "the task prompt, with <main folder> filled in:\n" +
-      "You are in a git worktree of <main folder>. Merge into develop from the\n" +
-      "main folder with git -C <main folder> merge --ff-only <commit>, where\n" +
-      "<commit> is what git rev-parse HEAD prints in this worktree. If the\n" +
-      "main folder is not on develop or the fast-forward fails, stop and say\n" +
-      "the work is ready to merge.\n\n" +
+      "You are in a git worktree of <main folder>.\n\n" +
       "Scratch: a short answer you can give from what you already know stays\n" +
       "with you. Anything that needs files, the web, code, or more than a short\n" +
       "spoken answer goes to the Scratch workspace with fresh: true, one fresh\n" +
@@ -309,7 +320,9 @@ const TOOLS = [
       "send, so the work may have been dropped: say so and never resend on " +
       "your own). When you speak a " +
       "finish, name the workspace and the tab: the topic when there is one, " +
-      'else the session ("main" for the main tab). Returns { timeout: true } if ' +
+      'else the session ("main" for the main tab). A finish may carry ' +
+      "autoApproved (spec, plan, release): the gates auto mode approved; when " +
+      "present, say in a few words which. Returns { timeout: true } if " +
       "nothing finishes in time. Call it again after you handle an event to " +
       "keep watching the fleet. When the finish is a vault note lookup that " +
       "ended finished, do not summarise it aloud: pass its answer on as " +

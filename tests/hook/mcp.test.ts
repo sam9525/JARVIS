@@ -407,12 +407,34 @@ describe("mcp.mjs", () => {
     );
   });
 
-  it("jarvis_send's worktree merge line names the commit, not a branch", async () => {
+  it("jarvis_send's worktree line only names the main folder; both pipelines carry the one merge path", async () => {
     const { request } = startMcp(1);
     const res = await request({ jsonrpc: "2.0", id: 43, method: "tools/list" });
     const description: string = res.result.tools[1].description;
-    expect(description).not.toContain("<branch>");
-    expect(description).toContain("git rev-parse HEAD");
+    expect(description).not.toContain("git rev-parse HEAD");
+    expect(description).not.toContain("ready to merge");
+    expect(description).toContain(
+      "You are in a git worktree of <main folder>.",
+    );
+    for (const needle of [
+      "Run GitNexus detect_changes before each commit.",
+      "git rebase develop",
+      "git -C <main folder> merge --ff-only <branch>",
+      'header "Merge"',
+      '"Stop here" and "Fix and retry"',
+      "Do not use finishing-a-development-branch",
+    ]) {
+      expect(description.split(needle)).toHaveLength(3);
+    }
+  });
+
+  it("jarvis_watch says which gates auto mode approved", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 44, method: "tools/list" });
+    const watch: string = res.result.tools.find(
+      (t: any) => t.name === "jarvis_watch",
+    ).description;
+    expect(watch).toContain("autoApproved");
   });
 
   it("jarvis_send's description carries the session, Scratch, worktree and lookup rules", async () => {

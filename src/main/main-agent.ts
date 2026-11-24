@@ -105,6 +105,10 @@ say what the user should check by hand, three sentences at most.
 No preamble, no list, no file names, no test names, no markdown. Ignore every
 other workspace and do not call \`jarvis_list\`.
 
+A finish may carry \`autoApproved\` (\`spec\`, \`plan\`, \`release\`): the gates
+auto mode approved during that session's work. When it is present, say in a
+few words which gates were approved automatically.
+
 A finish with \`ended: "quiet"\` is not a report: the session got no finish 10
 minutes after a send, so the work may have been dropped. Say so in one
 sentence naming the workspace and the tab, and never resend on your own. When
@@ -227,11 +231,7 @@ Sessions other than \`main\` run in their own git worktree. \`jarvis_send\` with
 and lists the labels.
 
 When the send answer has a \`worktree\`, add this line to the task prompt, with
-the main folder filled in: You are in a git worktree of <main folder>. Merge
-into develop from the main folder with git -C <main folder> merge --ff-only
-<commit>, where <commit> is what git rev-parse HEAD prints in this worktree.
-If the main folder is not on develop or the fast-forward fails, stop and say
-the work is ready to merge.
+the main folder filled in: You are in a git worktree of <main folder>.
 
 At the cap of 4, \`fresh: true\` is refused and lists the sessions. Ask the user
 which one to close, and call \`jarvis_close\` only on their word.
