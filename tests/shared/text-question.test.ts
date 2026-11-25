@@ -69,6 +69,17 @@ describe("parseTextQuestion", () => {
     expect(q?.options.map((o) => o.reply)).toEqual(["A. Cache", "B. Rewrite"]);
   });
 
+  it("a recap list under a question heading opens nothing", () => {
+    expect(
+      parseTextQuestion(
+        "## What changed?\n\n- Fixed the parser\n- Added tests",
+      ),
+    ).toBeNull();
+    expect(
+      parseTextQuestion("**What changed?**\n- Fixed the parser\n- Added tests"),
+    ).toBeNull();
+  });
+
   it("joins indented continuation lines into the description", () => {
     const q = parseTextQuestion(
       "Which?\n\n1. Fast\n   uses more memory\n2. Safe",

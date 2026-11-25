@@ -227,6 +227,8 @@ const asksReaderFirst = (item: TextOption): boolean => {
 // A closing marker such as INGEST_COMPLETE is machine output, not part of the reply.
 const TRAILING_MARKER = /\n\s*[A-Z][A-Z0-9_]{2,}\s*$/;
 
+const CHOOSING = /\b(which|one of|pick|choose|these|those|only)\b/i;
+
 // A turn that stops on a plain-text question either ends its last paragraph with
 // "?", or ends on a list introduced by a "?" line. Options come from the list
 // after the question, else from a list directly before the question paragraph.
@@ -281,8 +283,14 @@ export function parseTextQuestion(text: string): TextQuestion | null {
   }
   const before = paragraphs[paragraphs.length - 2];
   const listBefore = before ? trailingList(before) : null;
+  const question = askingText(lastText);
+  // A list above is the reply's choices only when the question points back at it;
+  // otherwise it is a recap of what came before.
   return {
-    question: askingText(lastText),
-    options: listBefore ? capOptions(listBefore.items) : letterOptions(last),
+    question,
+    options:
+      listBefore && CHOOSING.test(question)
+        ? capOptions(listBefore.items)
+        : letterOptions(last),
   };
 }
