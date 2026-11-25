@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { ScreenEntry } from "../shared/screen-types";
 import type {
   CardLayout,
@@ -187,6 +187,8 @@ const api = {
     bytes: Uint8Array,
     ext: "png" | "jpg" | "gif" | "webp",
   ): Promise<string> => ipcRenderer.invoke("save-pasted-image", bytes, ext),
+  // "" when the file has no path on disk (e.g. dragged from a browser)
+  pathForFile: (file: File): string => webUtils.getPathForFile(file),
   onPtyData: (cb: (key: string, data: string) => void) =>
     subscribe<[string, string]>("pty-data", cb),
   onPtyExit: (cb: (key: string, exitCode: number) => void) =>
