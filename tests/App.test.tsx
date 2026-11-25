@@ -437,7 +437,7 @@ describe("App: Codex sessions", () => {
     const panel = await terminal(
       await renderRepo([session("r", "main", { agent: "codex" })]),
     );
-    expect(panel.props.sessionStatus.agent).toBe("codex");
+    expect(panel.props.agent).toBe("codex");
   });
 
   it("hides the auto-answer button while the terminal shows a Codex session", async () => {

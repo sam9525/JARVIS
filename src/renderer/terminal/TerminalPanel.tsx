@@ -126,6 +126,7 @@ export default function TerminalPanel({
   inboxOnly,
   visible,
   ask,
+  agent = "claude",
   sessionStatus = NO_STATUS,
   files = [],
   onAskAnswer,
@@ -154,6 +155,8 @@ export default function TerminalPanel({
   visible?: boolean;
   // the session's open question, answered inline on the screen
   ask?: AskPrompt;
+  // the tab's own agent, known before its status row reports; absent is Claude
+  agent?: AgentId;
   sessionStatus?: {
     kind: StatusKind;
     call: string;
@@ -308,10 +311,13 @@ export default function TerminalPanel({
   // An agent without a session view shows the terminal only. The ask panel,
   // permission card, status line and `/` list read Claude's own hooks and
   // files, so only Claude gets them.
-  const agentId = sessionStatus.agent ?? "claude";
-  const claudeTab = agentId === "claude";
-  const hasScreen = hasSessionView(agentId);
-  const mode: ViewMode = hasScreen ? getViewMode(sessionKey) : "raw";
+  const claudeTab = agent === "claude";
+  const hasScreen = hasSessionView(agent);
+  // another agent's startup prompts draw only in its terminal, so its tab
+  // shows the terminal until agent-view hears its first hook
+  const mode: ViewMode = hasScreen
+    ? getViewMode(sessionKey, claudeTab ? "screen" : "raw")
+    : "raw";
   const statusLine = statusLineFor(sessionKey);
 
   // Separate from the mount effect above, and keyed on visibility: the boot
@@ -472,7 +478,7 @@ export default function TerminalPanel({
           {/* mr-auto holds the mark on the left while the view switch
               stays on the right */}
           <span data-testid="agent-mark" className={AGENT_MARK + " mr-auto"}>
-            {AGENT_LABELS[sessionStatus.agent ?? "claude"]}
+            {AGENT_LABELS[agent]}
           </span>
           {reindexCommand && status.kind === "running" && (
             <button

@@ -2037,6 +2037,7 @@ export default function App() {
               inboxOnly={inboxOnly}
               visible={stage >= 3}
               ask={asks.get(tab.key)}
+              agent={tab.agent}
               sessionStatus={statuses
                 .flatMap((s) => s.sessions)
                 .find((x) => x.key === tab.key)}

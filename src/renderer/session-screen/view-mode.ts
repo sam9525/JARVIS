@@ -6,8 +6,12 @@ const defaults = new Map<string, ViewMode>();
 const autoFlipped = new Set<string>();
 const listeners = new Set<(key: string) => void>();
 
-export function getViewMode(key: string): ViewMode {
-  return modes.get(key) ?? defaults.get(key) ?? "screen";
+/** `fallback` is the mode of a tab nothing has set a mode or default for. */
+export function getViewMode(
+  key: string,
+  fallback: ViewMode = "screen",
+): ViewMode {
+  return modes.get(key) ?? defaults.get(key) ?? fallback;
 }
 
 export function setDefaultViewMode(key: string, mode: ViewMode): void {

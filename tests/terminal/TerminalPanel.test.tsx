@@ -540,7 +540,7 @@ describe("TerminalPanel on a Codex session", () => {
   beforeEach(() => setViewMode(workspace.id, "screen"));
 
   it("gets the view switch, screen and composer, but no Claude-only parts", () => {
-    const tree = render({ live: true, sessionStatus: codex });
+    const tree = render({ live: true, agent: "codex", sessionStatus: codex });
     expect(viewSwitch(tree)).toBeDefined();
     const screen = find(tree, (n) => n.type === SessionScreen);
     expect(screen).toBeDefined();
@@ -580,18 +580,45 @@ describe("TerminalPanel on a Codex session", () => {
       },
     ];
     noteAgentStatuses(sessions("idle"));
-    let tree = render({ live: true, sessionStatus: codex });
+    let tree = render({ live: true, agent: "codex", sessionStatus: codex });
     expect(byTestId(tree, "session-screen-layer").props.hidden).toBe(true);
     expect(viewSwitch(tree).props.value).toBe("raw");
     noteAgentStatuses(sessions("working"));
-    tree = render({ live: true, sessionStatus: { ...codex, kind: "working" } });
+    tree = render({
+      live: true,
+      agent: "codex",
+      sessionStatus: { ...codex, kind: "working" },
+    });
     expect(byTestId(tree, "session-screen-layer").props.hidden).toBe(false);
     noteAgentStatuses([]);
+  });
+
+  it("opens a Codex tab with no status yet on its terminal, with no Claude-only parts", () => {
+    clearViewMode(workspace.id);
+    const tree = render({ live: true, agent: "codex" });
+    expect(text(byTestId(tree, "agent-mark"))).toBe("Codex");
+    expect(viewSwitch(tree).props.value).toBe("raw");
+    expect(byTestId(tree, "session-screen-layer").props.hidden).toBe(true);
+    const screen = find(tree, (n) => n.type === SessionScreen);
+    expect(screen.props.ask).toBeUndefined();
+    expect(screen.props.permissionCard).toBe(false);
+    const footer = screen.props.footer;
+    expect(find(footer, (n) => n.type === Composer).props.slashList).toBe(
+      false,
+    );
+    expect(find(footer, (n) => n.type === StatusLine)).toBeUndefined();
+  });
+
+  it("opens a Claude tab with no status yet on its screen", () => {
+    clearViewMode(workspace.id);
+    const tree = render({ live: true });
+    expect(byTestId(tree, "session-screen-layer").props.hidden).toBe(false);
   });
 
   it("gives an Antigravity session the screen, but no Claude-only parts", () => {
     const tree = render({
       live: true,
+      agent: "antigravity",
       sessionStatus: { kind: "idle", call: "", agent: "antigravity" },
     });
     expect(viewSwitch(tree)).toBeDefined();
@@ -609,6 +636,7 @@ describe("TerminalPanel on a Codex session", () => {
   it("keeps the screen and its switch for a Claude session", () => {
     const tree = render({
       live: true,
+      agent: "claude",
       sessionStatus: { kind: "idle", call: "", agent: "claude" },
     });
     expect(viewSwitch(tree)).toBeDefined();
@@ -627,6 +655,7 @@ describe("TerminalPanel agent mark", () => {
   it("names Claude on the left of the screen | raw line", () => {
     const tree = render({
       live: true,
+      agent: "claude",
       sessionStatus: { kind: "idle", call: "", agent: "claude" },
     });
     const m = mark(tree);
@@ -648,6 +677,7 @@ describe("TerminalPanel agent mark", () => {
   it("names Codex for a Codex session", () => {
     const tree = render({
       live: true,
+      agent: "codex",
       sessionStatus: { kind: "idle", call: "", agent: "codex" },
     });
     expect(text(mark(tree))).toBe("Codex");
@@ -656,6 +686,7 @@ describe("TerminalPanel agent mark", () => {
   it("names Antigravity for an Antigravity session", () => {
     const tree = render({
       live: true,
+      agent: "antigravity",
       sessionStatus: { kind: "idle", call: "", agent: "antigravity" },
     });
     expect(text(mark(tree))).toBe("Antigravity");
