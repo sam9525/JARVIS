@@ -72,6 +72,29 @@ export function worktreePath(root: string, label: string): string {
   return path.join(root, WORKTREES_DIR, label);
 }
 
+function samePath(a: string, b: string): boolean {
+  return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+}
+
+/** Whether git still has the folder registered as a worktree of `root`. */
+export async function isWorktreeListed(
+  root: string,
+  wtPath: string,
+): Promise<boolean> {
+  try {
+    const out = await git(root, ["worktree", "list", "--porcelain"]);
+    return out
+      .split(/\r?\n/)
+      .some(
+        (line) =>
+          line.startsWith("worktree ") &&
+          samePath(line.slice("worktree ".length), wtPath),
+      );
+  } catch {
+    return true;
+  }
+}
+
 export async function existingWorktreeFolders(root: string): Promise<string[]> {
   try {
     const entries = await fs.readdir(path.join(root, WORKTREES_DIR), {
@@ -292,6 +315,9 @@ const defaultWait = (ms: number): Promise<void> =>
 
 export interface RemoveDeps {
   wait?(ms: number): Promise<void>;
+  /** Asked right before git is run, so a session that opened the folder
+   *  while the check ran keeps it. */
+  isInUse?(): boolean;
   run?(cwd: string, args: string[]): Promise<void>;
 }
 
@@ -320,6 +346,7 @@ export async function removeWorktreeIfDone(
   // --force is safe here: worktreeCheck passed and the links are gone, so git
   // deletes only the worktree's own files (leftovers, rebuildable output and
   // line-ending noise that a plain remove would refuse)
+  if (deps.isInUse?.()) return { removed: false, reason: "in use" };
   // A tool or indexer can hold a file open for a moment, so a failed remove
   // is tried again before giving up
   const run = deps.run ?? (async (cwd, args) => void (await git(cwd, args)));
@@ -329,6 +356,22 @@ export async function removeWorktreeIfDone(
       await run(root, ["worktree", "remove", "--force", wtPath]);
       break;
     } catch (err) {
+      // On Windows a locked file makes git delete the rest, drop its record of
+      // the worktree and then fail; a second git call would only say "not a
+      // working tree", so the leftover folder is deleted directly
+      if (!(await isWorktreeListed(root, wtPath))) {
+        try {
+          await fs.rm(wtPath, {
+            recursive: true,
+            force: true,
+            maxRetries: REMOVE_ATTEMPTS,
+            retryDelay: REMOVE_RETRY_MS,
+          });
+          break;
+        } catch (rmErr) {
+          return { removed: false, reason: (rmErr as Error).message };
+        }
+      }
       if (attempt >= REMOVE_ATTEMPTS)
         return { removed: false, reason: (err as Error).message };
       await wait(REMOVE_RETRY_MS);

@@ -1510,12 +1510,22 @@ app.whenReady().then(async () => {
   // restoring and live sessions are kept
   for (const ws of workspaces) {
     if (ws.isSelf || ws.kind !== "code") continue;
-    const inUse = new Set<string>([
-      ...Object.values(toResume).map((saved) => normalizeId(saved.cwd)),
-      ...sessions.forWorkspace(ws.id).map((info) => normalizeId(info.cwd)),
-    ]);
+    const restoring = new Set(
+      Object.values(toResume).map((saved) => normalizeId(saved.cwd)),
+    );
+    // read at each removal, so a session opened during the sweep keeps its folder
+    const isInUse = (folder: string) => {
+      const id = normalizeId(folder);
+      return (
+        restoring.has(id) ||
+        sessions.forWorkspace(ws.id).some((s) => normalizeId(s.cwd) === id) ||
+        sessions
+          .reserved(ws.id)
+          .some((r) => normalizeId(worktreePath(ws.rootPath, r.label)) === id)
+      );
+    };
     void isGitRepo(ws.rootPath)
-      .then((isRepo) => (isRepo ? sweepWorktrees(ws.rootPath, inUse) : null))
+      .then((isRepo) => (isRepo ? sweepWorktrees(ws.rootPath, isInUse) : null))
       .then((swept) => {
         for (const folder of swept?.removed ?? [])
           console.log("[jarvis] swept worktree", folder);

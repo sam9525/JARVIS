@@ -1,68 +1,56 @@
-import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import {
   existingWorktreeFolders,
+  isWorktreeListed,
   removeWorktreeIfDone,
   worktreePath,
 } from "./worktrees";
-import { normalizeId } from "./workspaces";
 
 export interface SweepResult {
   removed: string[];
   kept: { path: string; reason: string }[];
 }
 
-function listedWorktrees(root: string): Promise<Set<string>> {
-  return new Promise((resolve) => {
-    execFile(
-      "git",
-      ["worktree", "list", "--porcelain"],
-      { cwd: root, windowsHide: true },
-      (err, stdout) => {
-        const listed = new Set<string>();
-        if (!err)
-          for (const line of stdout.split(/\r?\n/))
-            if (line.startsWith("worktree "))
-              listed.add(normalizeId(line.slice("worktree ".length)));
-        resolve(listed);
-      },
-    );
+async function sweepFolder(
+  root: string,
+  folder: string,
+  isInUse: (absPath: string) => boolean,
+  deps: { wait?(ms: number): Promise<void> },
+): Promise<{ removed: true } | { removed: false; reason: string }> {
+  if (isInUse(folder)) return { removed: false, reason: "in use" };
+  if (!(await isWorktreeListed(root, folder))) {
+    const entries = await fs.readdir(folder);
+    if (entries.length > 0) return { removed: false, reason: "not a worktree" };
+    // asked again after the awaits above: a session may have just reopened it
+    if (isInUse(folder)) return { removed: false, reason: "in use" };
+    await fs.rmdir(folder);
+    return { removed: true };
+  }
+  return removeWorktreeIfDone(root, folder, {
+    ...deps,
+    isInUse: () => isInUse(folder),
   });
 }
 
 /** Removes leftover session worktrees under `root/.worktrees` that no live or
- *  restoring session uses and that hold nothing a person could lose. */
+ *  restoring session uses and that hold nothing a person could lose.
+ *  `isInUse` is asked again right before each removal, because a session can
+ *  open a folder while the sweep runs. */
 export async function sweepWorktrees(
   root: string,
-  inUse: Set<string>,
+  isInUse: (absPath: string) => boolean,
   deps: { wait?(ms: number): Promise<void> } = {},
 ): Promise<SweepResult> {
   const result: SweepResult = { removed: [], kept: [] };
-  const listed = await listedWorktrees(root);
   for (const label of await existingWorktreeFolders(root)) {
     const folder = worktreePath(root, label);
-    const id = normalizeId(folder);
-    if (inUse.has(id)) {
-      result.kept.push({ path: folder, reason: "in use" });
-      continue;
+    try {
+      const outcome = await sweepFolder(root, folder, isInUse, deps);
+      if (outcome.removed) result.removed.push(folder);
+      else result.kept.push({ path: folder, reason: outcome.reason });
+    } catch (err) {
+      result.kept.push({ path: folder, reason: (err as Error).message });
     }
-    if (!listed.has(id)) {
-      const isEmpty =
-        (await fs.readdir(folder).catch(() => ["?"])).length === 0;
-      if (
-        isEmpty &&
-        (await fs.rmdir(folder).then(
-          () => true,
-          () => false,
-        ))
-      )
-        result.removed.push(folder);
-      else result.kept.push({ path: folder, reason: "not a worktree" });
-      continue;
-    }
-    const outcome = await removeWorktreeIfDone(root, folder, deps);
-    if (outcome.removed) result.removed.push(folder);
-    else result.kept.push({ path: folder, reason: outcome.reason });
   }
   return result;
 }

@@ -168,6 +168,36 @@ describe("removeWorktreeIfDone retry", () => {
   });
 });
 
+describe("removeWorktreeIfDone after a half-done remove", () => {
+  it("deletes the leftover folder when git already dropped the worktree", async () => {
+    const wt = await createWorktree(root, "1");
+    await fs.mkdir(path.join(wt, ".claude"));
+    await fs.writeFile(path.join(wt, ".claude", "settings.local.json"), "{}");
+    let calls = 0;
+    const result = await removeWorktreeIfDone(root, wt, {
+      wait: () => Promise.resolve(),
+      run: async (cwd) => {
+        calls += 1;
+        await fs.rm(path.join(wt, ".git"));
+        git(cwd, "worktree", "prune");
+        throw new Error("Permission denied");
+      },
+    });
+    expect(result).toEqual({ removed: true });
+    expect(calls).toBe(1);
+    await expect(fs.stat(wt)).rejects.toThrow();
+  });
+
+  it("keeps a folder that is in use right before the remove", async () => {
+    const wt = await createWorktree(root, "1");
+    const result = await removeWorktreeIfDone(root, wt, {
+      isInUse: () => true,
+    });
+    expect(result).toEqual({ removed: false, reason: "in use" });
+    await expect(fs.stat(wt)).resolves.toBeDefined();
+  });
+});
+
 describe("removeWorktreeIfDone on a missing folder", () => {
   it("reports the folder as missing instead of throwing", async () => {
     const result = await removeWorktreeIfDone(root, worktreePath(root, "9"));
