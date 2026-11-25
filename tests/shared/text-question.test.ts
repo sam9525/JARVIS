@@ -212,6 +212,30 @@ describe("parseTextQuestion: real questions", () => {
       parseTextQuestion("```\nok?\n```\n\nFor example, run it twice."),
     ).toBeNull();
   });
+
+  it("a question-and-answer list is a report, not a question", () => {
+    expect(
+      parseTextQuestion(
+        "**What I found**\n- Why does it fail? Because the cache is stale.\n- Does it retry? Yes, twice, and each retry waits longer than the one before it did, up to a limit.",
+      ),
+    ).toBeNull();
+  });
+
+  it("a rhetorical question before a colon and a file list stays closed", () => {
+    expect(
+      parseTextQuestion(
+        "Does the build work? Yes. Files changed:\n- a.ts\n- b.ts",
+      ),
+    ).toBeNull();
+  });
+
+  it("an explanatory question followed by an example stays closed", () => {
+    expect(
+      parseTextQuestion(
+        "Why does this matter? For example, when the cache fills, every read falls back to disk and the page slows down for everyone.",
+      ),
+    ).toBeNull();
+  });
 });
 
 type RealCase = {

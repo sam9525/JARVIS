@@ -95,9 +95,13 @@ function joinLooseLists(paragraphs: string[][]): string[][] {
 }
 
 // A tail that opens with a follow-up phrase belongs to the question, however long.
+// "My suggestion" and "Or" offer an alternative to the question. The example and
+// condition openers also follow explanatory "?" sentences, so they count only when
+// the question speaks to the reader.
 // ponytail: fixed follow-up phrases from real replies; add one when a real miss shows a new opener.
-const FOLLOW_UP =
-  /^(for example|for instance|my suggestion|if so|if not|or\b)/i;
+const OFFER_TAIL = /^(my suggestion|or\b)/i;
+const ELABORATION_TAIL = /^(for example|for instance|if so|if not)/i;
+const ADDRESSES_READER = /\b(you|your|I|we|me)\b/;
 
 // "?" ends the text, or one short sentence on the same line follows the last
 // "?". A sentence-ending "?" touches a word and is followed by a space, a closer
@@ -107,10 +111,16 @@ function endsOnQuestion(text: string): boolean {
   const mark = [...text.matchAll(/\S\?(?=[\s)\]"'*_`]|$)/g)].pop();
   if (!mark) return false;
   const tail = text.slice(mark.index + 2).trimEnd();
-  return (
-    /^[^\S\n]*\S[^?\n]{0,79}$/.test(tail) ||
-    FOLLOW_UP.test(tail.replace(/^[*_`)\]"'\s]+/, ""))
-  );
+  if (/^[^\S\n]*\S[^?\n]{0,79}$/.test(tail)) return true;
+  const opener = tail.replace(/^[*_`)\]"'\s]+/, "");
+  if (OFFER_TAIL.test(opener)) return true;
+  const askedLine =
+    text
+      .slice(0, mark.index + 2)
+      .split("\n")
+      .pop() ?? "";
+  const question = sentencesOf(askedLine).at(-1) ?? "";
+  return ELABORATION_TAIL.test(opener) && ADDRESSES_READER.test(question);
 }
 
 // ponytail: a statement naming "A or B" reads as a question; tighten to a request verb if that shows up live.
@@ -199,11 +209,20 @@ function askingText(asking: string): string {
   return kept.length > 0 ? kept.join("\n") : (lines.at(-1) ?? []).join(" ");
 }
 
-const hasAskingSentence = (text: string): boolean =>
-  text
-    .split("\n")
-    .flatMap(sentencesOf)
-    .some((s) => ASKS.test(s));
+// The "?" sentence closes the last line, with at most the sentence that
+// introduces the list (such as "You have three options:") after it.
+const asksBeforeColon = (text: string): boolean => {
+  const sentences = sentencesOf(text.split("\n").pop() ?? "");
+  const lastAsk = sentences.findLastIndex((s) => ASKS.test(s));
+  return lastAsk >= 0 && sentences.length - 1 - lastAsk <= 1;
+};
+
+// An item that opens by asking the reader something, as in "Should I commit
+// this?", rather than a question-and-answer line such as "Why X? Because Y."
+const asksReaderFirst = (item: TextOption): boolean => {
+  const first = sentencesOf(`${item.label} ${item.description}`)[0] ?? "";
+  return ASKS.test(first) && ADDRESSES_READER.test(first);
+};
 
 // A closing marker such as INGEST_COMPLETE is machine output, not part of the reply.
 const TRAILING_MARKER = /\n\s*[A-Z][A-Z0-9_]{2,}\s*$/;
@@ -232,7 +251,7 @@ export function parseTextQuestion(text: string): TextQuestion | null {
     const questionLine = question.split("\n").pop() ?? "";
     const introducesList =
       endsWith(question, /[:*_\s]+$/) ||
-      (/:[*_\s]*$/.test(question) && hasAskingSentence(question));
+      (/:[*_\s]*$/.test(question) && asksBeforeColon(question));
     if (
       !HEADING.test(questionLine) &&
       !BOLD_ONLY.test(questionLine) &&
@@ -243,12 +262,8 @@ export function parseTextQuestion(text: string): TextQuestion | null {
         options: capOptions(list.items),
       };
     }
-    // A list whose items each ask something is the question, under any label.
-    if (
-      list.items.every((item) =>
-        hasAskingSentence(`${item.label} ${item.description}`),
-      )
-    ) {
+    // A list whose items each open by asking the reader is the question, under any label.
+    if (list.items.every(asksReaderFirst)) {
       return {
         question: askingText(last.slice(list.start).join("\n")),
         options: [],
