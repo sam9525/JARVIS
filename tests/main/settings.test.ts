@@ -385,6 +385,19 @@ describe("settings", () => {
     expect((await loadSettings(bad)).panelViewport).toBeUndefined();
   });
 
+  it("keeps the task view width a valid number", async () => {
+    expect(
+      (await loadSettings(await writeSettings({ viewWidth: 500 }))).viewWidth,
+    ).toBe(500);
+  });
+
+  it("drops a junk task view width", async () => {
+    for (const viewWidth of ["500", -5, 0, null]) {
+      const f = await writeSettings({ viewWidth });
+      expect((await loadSettings(f)).viewWidth).toBeUndefined();
+    }
+  });
+
   it("drops a panel with a non-finite coordinate", async () => {
     const f = await writeSettings({
       panels: {
