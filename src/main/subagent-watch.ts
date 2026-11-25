@@ -60,82 +60,146 @@ function lastToolCall(text: string): string {
   return "";
 }
 
-async function activityOf(file: string): Promise<string> {
-  try {
-    return lastToolCall(await readTail(file));
-  } catch {
-    return "";
-  }
+interface Io {
+  readdir(dir: string): Promise<string[]>;
+  stat(file: string): Promise<{ mtimeMs: number; size: number }>;
+  readFile(file: string): Promise<string>;
+  readTail(file: string): Promise<string>;
 }
 
-async function readOne(
-  dir: string,
-  name: string,
-  id: string,
-): Promise<{ mtime: number; agent: RunningSubagent } | null> {
-  try {
-    const file = path.join(dir, name);
-    const meta = JSON.parse(await fs.readFile(file, "utf8")) as Record<
-      string,
-      unknown
-    > | null;
-    if (typeof meta !== "object" || meta === null || meta.finished === true)
-      return null;
-    const text = (v: unknown) => (typeof v === "string" && v ? v : null);
-    return {
-      mtime: (await fs.stat(file)).mtimeMs,
-      agent: {
-        id,
+const realIo: Io = {
+  readdir: (dir) => fs.readdir(dir),
+  stat: (file) => fs.stat(file),
+  readFile: (file) => fs.readFile(file, "utf8"),
+  readTail,
+};
+
+interface Cached {
+  metaKey: string;
+  mtime: number;
+  description: string;
+  finished: boolean;
+  jsonlKey: string;
+  activity: string;
+}
+
+const keyOf = (s: { mtimeMs: number; size: number }) =>
+  `${s.mtimeMs}:${s.size}`;
+const text = (v: unknown) => (typeof v === "string" && v ? v : null);
+
+/** A reader remembers each agent, so a refresh re-reads only the files that changed. */
+function createReader(io: Io) {
+  const cache = new Map<string, Cached>();
+
+  async function readMeta(
+    dir: string,
+    name: string,
+    id: string,
+  ): Promise<Cached | null> {
+    // A finished agent never comes back, so its files are not touched again.
+    const known = cache.get(id);
+    if (known?.finished) return null;
+    try {
+      const file = path.join(dir, name);
+      const stat = await io.stat(file);
+      if (known && known.metaKey === keyOf(stat)) return known;
+      const meta = JSON.parse(await io.readFile(file)) as Record<
+        string,
+        unknown
+      > | null;
+      if (typeof meta !== "object" || meta === null) {
+        cache.delete(id);
+        return null;
+      }
+      const entry: Cached = {
+        metaKey: keyOf(stat),
+        mtime: stat.mtimeMs,
         description: text(meta.description) ?? text(meta.agentType) ?? id,
-        activity: await activityOf(path.join(dir, `agent-${id}.jsonl`)),
-      },
-    };
-  } catch {
-    return null;
+        finished: meta.finished === true,
+        jsonlKey: known?.jsonlKey ?? "",
+        activity: known?.activity ?? "",
+      };
+      cache.set(id, entry);
+      return entry;
+    } catch {
+      cache.delete(id);
+      return null;
+    }
   }
+
+  async function readActivity(dir: string, id: string, entry: Cached) {
+    const jsonl = path.join(dir, `agent-${id}.jsonl`);
+    try {
+      const key = keyOf(await io.stat(jsonl));
+      if (key === entry.jsonlKey) return;
+      entry.activity = lastToolCall(await io.readTail(jsonl));
+      entry.jsonlKey = key;
+    } catch {
+      entry.activity = "";
+      entry.jsonlKey = "";
+    }
+  }
+
+  return async (dir: string): Promise<RunningSubagent[]> => {
+    let names: string[];
+    try {
+      names = await io.readdir(dir);
+    } catch {
+      cache.clear();
+      return [];
+    }
+    const found: { mtime: number; agent: RunningSubagent }[] = [];
+    for (const name of names) {
+      const id = META.exec(name)?.[1];
+      if (!id) continue;
+      const entry = await readMeta(dir, name, id);
+      if (!entry || entry.finished) continue;
+      await readActivity(dir, id, entry);
+      found.push({
+        mtime: entry.mtime,
+        agent: {
+          id,
+          description: entry.description,
+          activity: entry.activity,
+        },
+      });
+    }
+    return found.sort((a, b) => a.mtime - b.mtime).map((f) => f.agent);
+  };
 }
 
 /** dir is `<transcriptDir>/<sessionId>/subagents`; a missing dir reads as no agents. */
-export async function readRunningSubagents(
-  dir: string,
-): Promise<RunningSubagent[]> {
-  let names: string[];
-  try {
-    names = await fs.readdir(dir);
-  } catch {
-    return [];
-  }
-  const found = await Promise.all(
-    names.flatMap((name) => {
-      const id = META.exec(name)?.[1];
-      return id ? [readOne(dir, name, id)] : [];
-    }),
-  );
-  return found
-    .filter((f): f is NonNullable<typeof f> => f !== null)
-    .sort((a, b) => a.mtime - b.mtime)
-    .map((f) => f.agent);
+export function readRunningSubagents(dir: string): Promise<RunningSubagent[]> {
+  return createReader(realIo)(dir);
 }
 
 interface Closable {
   close(): void;
 }
 interface WatchDeps {
-  watch?: (dir: string, onChange: () => void) => Closable;
+  watch?: (dir: string, onChange: () => void, onError: () => void) => Closable;
   now?: () => number;
+  io?: Io;
 }
 
-function defaultWatch(dir: string, onChange: () => void): Closable {
+function defaultWatch(
+  dir: string,
+  onChange: () => void,
+  onError: () => void,
+): Closable {
   const watcher = fsWatch(dir, () => onChange());
-  watcher.on("error", () => undefined);
+  watcher.on("error", onError);
   return watcher;
 }
 
 interface Follow {
   dir: string;
+  read: (dir: string) => Promise<RunningSubagent[]>;
   watcher: Closable | null;
   onParent: boolean;
   timer: ReturnType<typeof setTimeout> | null;
+  running: boolean;
+  dirty: boolean;
   lastEmit: number;
   lastJson: string;
   stopped: boolean;
@@ -147,21 +211,34 @@ export function createSubagentWatch(
 ) {
   const watchDir = deps.watch ?? defaultWatch;
   const now = deps.now ?? Date.now;
+  const io = deps.io ?? realIo;
   const follows = new Map<string, Follow>();
 
   async function refresh(key: string, f: Follow) {
     f.timer = null;
-    const list = await readRunningSubagents(f.dir);
-    if (f.stopped) return;
+    f.running = true;
     f.lastEmit = now();
+    const list = await f.read(f.dir);
+    f.running = false;
+    if (f.stopped) return;
     const json = JSON.stringify(list);
-    if (json === f.lastJson) return;
-    f.lastJson = json;
-    emit(key, list);
+    if (json !== f.lastJson) {
+      f.lastJson = json;
+      emit(key, list);
+    }
+    if (f.dirty) {
+      f.dirty = false;
+      schedule(key, f);
+    }
   }
 
   function schedule(key: string, f: Follow) {
-    if (f.timer || f.stopped) return;
+    if (f.stopped) return;
+    if (f.running) {
+      f.dirty = true;
+      return;
+    }
+    if (f.timer) return;
     const wait = Math.max(0, f.lastEmit + SUBAGENT_PUSH_MS - now());
     f.timer = setTimeout(() => void refresh(key, f), wait);
   }
@@ -174,7 +251,13 @@ export function createSubagentWatch(
     };
     const open = (target: string, onParent: boolean) => {
       try {
-        const next = watchDir(target, onChange);
+        const next: Closable = watchDir(target, onChange, () => {
+          if (f.watcher !== next) return;
+          next.close();
+          f.watcher = null;
+          attach(key, f);
+          schedule(key, f);
+        });
         f.watcher?.close();
         f.watcher = next;
         f.onParent = onParent;
@@ -186,35 +269,42 @@ export function createSubagentWatch(
     if (!open(f.dir, false)) open(path.dirname(f.dir), true);
   }
 
-  return {
-    follow(sessionKey: string, dir: string) {
-      const existing = follows.get(sessionKey);
-      if (existing?.dir === dir) {
-        if (!existing.watcher) attach(sessionKey, existing);
-        return;
+  function stop(sessionKey: string) {
+    const f = follows.get(sessionKey);
+    if (!f) return;
+    f.stopped = true;
+    if (f.timer) clearTimeout(f.timer);
+    f.watcher?.close();
+    follows.delete(sessionKey);
+    if (f.lastJson !== "[]") emit(sessionKey, []);
+  }
+
+  function follow(sessionKey: string, dir: string) {
+    const existing = follows.get(sessionKey);
+    if (existing?.dir === dir) {
+      if (!existing.watcher) {
+        attach(sessionKey, existing);
+        schedule(sessionKey, existing);
       }
-      if (existing) this.stop(sessionKey);
-      const f: Follow = {
-        dir,
-        watcher: null,
-        onParent: false,
-        timer: null,
-        lastEmit: 0,
-        lastJson: "[]",
-        stopped: false,
-      };
-      follows.set(sessionKey, f);
-      attach(sessionKey, f);
-      schedule(sessionKey, f);
-    },
-    stop(sessionKey: string) {
-      const f = follows.get(sessionKey);
-      if (!f) return;
-      f.stopped = true;
-      if (f.timer) clearTimeout(f.timer);
-      f.watcher?.close();
-      follows.delete(sessionKey);
-      emit(sessionKey, []);
-    },
-  };
+      return;
+    }
+    if (existing) stop(sessionKey);
+    const f: Follow = {
+      dir,
+      read: createReader(io),
+      watcher: null,
+      onParent: false,
+      timer: null,
+      running: false,
+      dirty: false,
+      lastEmit: 0,
+      lastJson: "[]",
+      stopped: false,
+    };
+    follows.set(sessionKey, f);
+    attach(sessionKey, f);
+    schedule(sessionKey, f);
+  }
+
+  return { follow, stop };
 }

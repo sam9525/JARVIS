@@ -131,3 +131,95 @@ describe("createSubagentWatch", () => {
     expect(s.closed()).toBe(1);
   });
 });
+
+describe("createSubagentWatch reads", () => {
+  const countingIo = (
+    onRead: (file: string) => void,
+    gate?: () => Promise<void>,
+  ) => ({
+    readdir: async (d: string) => {
+      await gate?.();
+      return fs.readdir(d);
+    },
+    stat: (f: string) => fs.stat(f),
+    readFile: async (f: string) => {
+      onRead(f);
+      return fs.readFile(f, "utf8");
+    },
+    readTail: async (f: string) => {
+      onRead(f);
+      return fs.readFile(f, "utf8");
+    },
+  });
+
+  it("does not re-read files that did not change", async () => {
+    await writeMeta("a", { description: "one" });
+    await fs.writeFile(path.join(dir, "agent-a.jsonl"), "{}\n");
+    const reads: string[] = [];
+    let fire: () => void = () => undefined;
+    const w = createSubagentWatch(() => undefined, {
+      io: countingIo((f) => reads.push(f)),
+      watch: (_d, onChange) => {
+        fire = onChange;
+        return { close: () => undefined };
+      },
+    });
+    w.follow("k", dir);
+    await sleep(50);
+    expect(reads).toHaveLength(2);
+    await sleep(500);
+    fire();
+    await sleep(100);
+    expect(reads).toHaveLength(2);
+    w.stop("k");
+  });
+
+  it("a change during a slow read gives one more read, not a concurrent one", async () => {
+    await writeMeta("a", { description: "one" });
+    let release: () => void = () => undefined;
+    let slow = true;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const emits: RunningSubagent[][] = [];
+    let fire: () => void = () => undefined;
+    const w = createSubagentWatch((_k, l) => emits.push(l), {
+      io: countingIo(
+        () => undefined,
+        async () => {
+          inFlight++;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          if (slow) {
+            slow = false;
+            await new Promise<void>((r) => (release = r));
+          }
+          inFlight--;
+        },
+      ),
+      watch: (_d, onChange) => {
+        fire = onChange;
+        return { close: () => undefined };
+      },
+    });
+    w.follow("k", dir);
+    await sleep(50);
+    await writeMeta("b", { description: "two" });
+    fire();
+    fire();
+    release();
+    await sleep(700);
+    expect(maxInFlight).toBe(1);
+    expect(emits.map((l) => l.length)).toEqual([2]);
+    w.stop("k");
+  });
+
+  it("stop emits nothing when the last list was empty", async () => {
+    const emits: RunningSubagent[][] = [];
+    const w = createSubagentWatch((_k, l) => emits.push(l), {
+      watch: () => ({ close: () => undefined }),
+    });
+    w.follow("k", dir);
+    await sleep(50);
+    w.stop("k");
+    expect(emits).toEqual([]);
+  });
+});
