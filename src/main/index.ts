@@ -57,6 +57,7 @@ import { listSlashCommands } from "./slash-commands";
 import { createSubagentWatch } from "./subagent-watch";
 import { listTranscripts } from "./transcript-list";
 import { savePastedImage } from "./pasted-images";
+import { gitLog, gitShow, gitWorkingDiff } from "./git-history";
 import {
   BRIEF_AFTER_HOUR,
   finishNudge,
@@ -1362,6 +1363,36 @@ app.whenReady().then(async () => {
         ? mainAgent.rootPath
         : sessions.get(String(key))?.cwd;
     return cwd ? listSlashCommands(cwd, os.homedir()) : Promise.resolve([]);
+  });
+  // the renderer names a workspace id or session key, never a path
+  const gitCwd = (key: string): string | undefined =>
+    String(key) === mainAgent.id
+      ? mainAgent.rootPath
+      : (workspaces.find((w) => w.id === String(key))?.rootPath ??
+        sessions.get(String(key))?.cwd);
+  const noFolder = { ok: false, error: "unknown workspace" };
+  ipcMain.handle(
+    "git-log",
+    (_e, key: string, opts: { limit: number; since?: number }) => {
+      const cwd = gitCwd(key);
+      const limit = Math.min(Math.max(Number(opts?.limit) || 50, 1), 500);
+      const since = Number.isFinite(opts?.since) ? opts.since : undefined;
+      return cwd
+        ? gitLog(cwd, { limit, since })
+        : { ...noFolder, value: { branch: "", commits: [] } };
+    },
+  );
+  ipcMain.handle("git-show", (_e, key: string, hash: string) => {
+    const cwd = gitCwd(key);
+    return cwd
+      ? gitShow(cwd, String(hash))
+      : { ...noFolder, value: { subject: "", body: "", diff: "" } };
+  });
+  ipcMain.handle("git-working", (_e, key: string) => {
+    const cwd = gitCwd(key);
+    return cwd
+      ? gitWorkingDiff(cwd)
+      : { ...noFolder, value: { diff: "", untracked: [], files: 0 } };
   });
   ipcMain.handle("save-pasted-image", (_e, bytes: Uint8Array, ext: string) => {
     if (!["png", "jpg", "gif", "webp"].includes(ext))

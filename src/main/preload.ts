@@ -19,6 +19,7 @@ import type { TtsOption } from "./tts";
 import type { SlashCommand } from "./slash-commands";
 import type { TranscriptSummary } from "./transcript-list";
 import type { RunningSubagent } from "./subagent-watch";
+import type { CommitSummary, GitResult } from "./git-history";
 
 // Every subscription hands back its own disposer. Without one, a second mount
 // (StrictMode, or any remount) silently doubles the listener.
@@ -183,6 +184,20 @@ const api = {
     ipcRenderer.invoke("list-transcripts", key),
   listCommands: (key: string): Promise<SlashCommand[]> =>
     ipcRenderer.invoke("list-commands", key),
+  gitLog: (
+    key: string,
+    opts: { limit: number; since?: number },
+  ): Promise<GitResult<{ branch: string; commits: CommitSummary[] }>> =>
+    ipcRenderer.invoke("git-log", key, opts),
+  gitShow: (
+    key: string,
+    hash: string,
+  ): Promise<GitResult<{ subject: string; body: string; diff: string }>> =>
+    ipcRenderer.invoke("git-show", key, hash),
+  gitWorking: (
+    key: string,
+  ): Promise<GitResult<{ diff: string; untracked: string[]; files: number }>> =>
+    ipcRenderer.invoke("git-working", key),
   savePastedImage: (
     bytes: Uint8Array,
     ext: "png" | "jpg" | "gif" | "webp",

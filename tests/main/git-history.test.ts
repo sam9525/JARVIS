@@ -1,0 +1,124 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { gitLog, gitShow, gitWorkingDiff } from "../../src/main/git-history";
+
+const IDENTITY = ["-c", "user.name=T", "-c", "user.email=t@t"];
+let root: string;
+
+function git(cwd: string, env: Record<string, string>, ...args: string[]) {
+  return execFileSync("git", [...IDENTITY, ...args], {
+    cwd,
+    env: { ...process.env, ...env },
+    encoding: "utf8",
+  });
+}
+
+function commit(subject: string, isoDate: string): void {
+  const env = { GIT_AUTHOR_DATE: isoDate, GIT_COMMITTER_DATE: isoDate };
+  git(root, env, "add", "-A");
+  git(root, env, "commit", "-m", subject);
+}
+
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-gh-"));
+  git(root, {}, "init", "-b", "main");
+  await fs.writeFile(path.join(root, "a.txt"), "one\n");
+  commit("first", "2024-01-01T00:00:00Z");
+  await fs.writeFile(path.join(root, "a.txt"), "one\ntwo\nthree\n");
+  commit("second", "2024-06-01T00:00:00Z");
+});
+
+afterEach(async () => {
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+});
+
+describe("gitLog", () => {
+  it("lists commits newest first with line counts and the branch", async () => {
+    const r = await gitLog(root, { limit: 10 });
+    expect(r.ok).toBe(true);
+    expect(r.value.branch).toBe("main");
+    expect(r.value.commits.map((c) => c.subject)).toEqual(["second", "first"]);
+    const [newest, oldest] = r.value.commits;
+    expect(newest).toMatchObject({ added: 2, removed: 0, author: "T" });
+    expect(newest.hash).toMatch(/^[0-9a-f]{40}$/);
+    expect(newest.short).toBe(newest.hash.slice(0, newest.short.length));
+    expect(newest.at).toBe(Date.parse("2024-06-01T00:00:00Z"));
+    expect(oldest).toMatchObject({ added: 1, removed: 0 });
+  });
+
+  it("honours limit and since", async () => {
+    const limited = await gitLog(root, { limit: 1 });
+    expect(limited.value.commits).toHaveLength(1);
+    const since = await gitLog(root, {
+      limit: 10,
+      since: Date.parse("2024-03-01T00:00:00Z"),
+    });
+    expect(since.value.commits.map((c) => c.subject)).toEqual(["second"]);
+  });
+
+  it("counts a binary file as zero lines", async () => {
+    await fs.writeFile(
+      path.join(root, "b.bin"),
+      Buffer.from([0, 1, 2, 0, 255]),
+    );
+    commit("binary", "2024-07-01T00:00:00Z");
+    const r = await gitLog(root, { limit: 1 });
+    expect(r.value.commits[0]).toMatchObject({ added: 0, removed: 0 });
+  });
+
+  it("fails with an error outside a repo", async () => {
+    const plain = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-plain-"));
+    try {
+      const r = await gitLog(plain, { limit: 5 });
+      expect(r.ok).toBe(false);
+      expect(r.value).toEqual({ branch: "", commits: [] });
+      expect(r.error).toBeTruthy();
+    } finally {
+      await fs.rm(plain, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
+
+describe("gitShow", () => {
+  it("returns the subject, body and diff of a commit", async () => {
+    const hash = git(root, {}, "rev-parse", "HEAD").trim();
+    const r = await gitShow(root, hash);
+    expect(r.ok).toBe(true);
+    expect(r.value.subject).toBe("second");
+    expect(r.value.diff).toContain("+three");
+  });
+
+  it("rejects an invalid hash", async () => {
+    for (const bad of ["", "xyz", "--output=x", "HEAD", "abc123;ls"]) {
+      const r = await gitShow(root, bad);
+      expect(r.ok).toBe(false);
+      expect(r.value).toEqual({ subject: "", body: "", diff: "" });
+    }
+  });
+});
+
+describe("gitWorkingDiff", () => {
+  it("returns the diff, untracked names and file count of a dirty tree", async () => {
+    await fs.writeFile(path.join(root, "a.txt"), "changed\n");
+    await fs.writeFile(path.join(root, "new.txt"), "x\n");
+    const r = await gitWorkingDiff(root);
+    expect(r.ok).toBe(true);
+    expect(r.value.diff).toContain("+changed");
+    expect(r.value.untracked).toEqual(["new.txt"]);
+    expect(r.value.files).toBe(2);
+  });
+
+  it("fails with an error outside a repo", async () => {
+    const plain = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-plain-"));
+    try {
+      const r = await gitWorkingDiff(plain);
+      expect(r.ok).toBe(false);
+      expect(r.error).toBeTruthy();
+    } finally {
+      await fs.rm(plain, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
