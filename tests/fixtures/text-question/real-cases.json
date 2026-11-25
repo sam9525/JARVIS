@@ -305,5 +305,17 @@
         "(b) `jarvis_send` to session `main` starts the tab on its own when it isn't live."
       ]
     }
+  },
+  {
+    "name": "closed: probe rhetorical question then colon intro and list",
+    "source": "JARVIS 2026-11-25",
+    "message": "Fixed the flaky test.\n\nWhat went wrong? Three things:\n\n- The cache key ignored the locale.\n- The retry loop swallowed errors.\n- The fixture date was off by one.",
+    "expect": null
+  },
+  {
+    "name": "closed: probe rhetorical why then here is what I found",
+    "source": "JARVIS 2026-11-25",
+    "message": "So why did it pass locally? Here's what I found:\n- Node 20 sorts differently\n- The CI cache was stale",
+    "expect": null
   }
 ]

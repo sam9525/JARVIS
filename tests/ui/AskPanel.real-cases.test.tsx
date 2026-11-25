@@ -62,6 +62,9 @@ describe("real plain-text replies through the mapper and the panel", () => {
       expect(question?.textContent).toBe(
         want.question.replace(/\*\*|`|\n/g, ""),
       );
+      expect(
+        container.querySelectorAll('[data-testid^="ask-option-"]').length,
+      ).toBe(want.options.length);
       want.options.forEach((label, i) => {
         const option = container.querySelector(
           `[data-testid="ask-option-${i}"]`,

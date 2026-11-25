@@ -254,6 +254,27 @@ describe("parseTextQuestion: real questions", () => {
       ),
     ).toBeNull();
   });
+
+  it("keeps a literal {{1}} in the question", () => {
+    expect(
+      parseTextQuestion("Should the template render {{1}} here?")?.question,
+    ).toBe("Should the template render {{1}} here?");
+  });
+
+  it("an Or tail that explains instead of offering an alternative stays closed", () => {
+    expect(
+      parseTextQuestion(
+        "The fix is in.\n\nWhy did it break? Or rather, why did it ever work: the old loader read the file twice, and the second read masked the first.",
+      ),
+    ).toBeNull();
+  });
+
+  it("parses a huge input of closing parentheses quickly", () => {
+    const started = performance.now();
+    parseTextQuestion(")".repeat(100_000));
+    parseTextQuestion(`${"\n".repeat(100_000)}x`);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
 });
 
 type RealCase = {

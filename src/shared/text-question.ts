@@ -95,11 +95,12 @@ function joinLooseLists(paragraphs: string[][]): string[][] {
 }
 
 // A tail that opens with a follow-up phrase belongs to the question, however long.
-// "My suggestion" and "Or" offer an alternative to the question. The example and
+// "My suggestion" offers an alternative to the question. The "Or", example and
 // condition openers also follow explanatory "?" sentences, so they count only when
 // the question speaks to the reader.
 // ponytail: fixed follow-up phrases from real replies; add one when a real miss shows a new opener.
-const OFFER_TAIL = /^(my suggestion|or\b)/i;
+const OFFER_TAIL = /^my suggestion/i;
+const OR_TAIL = /^or\b/i;
 const ELABORATION_TAIL = /^(for example|for instance|if so|if not)/i;
 const ADDRESSES_READER = /\b(you|your|I|we|me)\b/;
 
@@ -120,7 +121,10 @@ function endsOnQuestion(text: string): boolean {
       .split("\n")
       .pop() ?? "";
   const question = sentencesOf(askedLine).at(-1) ?? "";
-  return ELABORATION_TAIL.test(opener) && ADDRESSES_READER.test(question);
+  return (
+    (OR_TAIL.test(opener) || ELABORATION_TAIL.test(opener)) &&
+    ADDRESSES_READER.test(question)
+  );
 }
 
 // ponytail: a statement naming "A or B" reads as a question; tighten to a request verb if that shows up live.
@@ -162,13 +166,19 @@ const SENTENCE_BREAK = /(?<=[.!?][*_`)]*)\s+/;
 const ABBREVIATION_END = /\b(?:e\.g|i\.e|vs)\.$/;
 const ASKS = /\?[*_`)\]"']*$/;
 
+// Private-use characters never occur in prose, so a span's slot cannot be
+// mistaken for the text itself.
+const SPAN_OPEN = "\uE000";
+const SPAN_CLOSE = "\uE001";
+const SPAN_SLOT = /(\d+)/g;
+
 // Splits one line at ". ", "! " and "? ". A "?" inside an inline code span and an
 // abbreviation such as "e.g." never end a sentence.
 function sentencesOf(line: string): string[] {
   const spans: string[] = [];
   const masked = line.replace(
     /`[^`\n]*`/g,
-    (span) => `{{${spans.push(span) - 1}}}`,
+    (span) => `${SPAN_OPEN}${spans.push(span) - 1}${SPAN_CLOSE}`,
   );
   const sentences: string[] = [];
   for (const piece of masked.split(SENTENCE_BREAK)) {
@@ -179,9 +189,7 @@ function sentencesOf(line: string): string[] {
       sentences.push(piece);
     }
   }
-  return sentences.map((s) =>
-    s.replace(/\{\{(\d+)\}\}/g, (_, i) => spans[Number(i)]),
-  );
+  return sentences.map((s) => s.replace(SPAN_SLOT, (_, i) => spans[Number(i)]));
 }
 
 // The part of a question block that asks: the sentences ending in "?", plus the
@@ -211,10 +219,18 @@ function askingText(asking: string): string {
 
 // The "?" sentence closes the last line, with at most the sentence that
 // introduces the list (such as "You have three options:") after it.
+// A rhetorical "?" followed by "Here's what I found:" is a report, so the intro
+// counts only when it offers the reader choices.
+const OFFERS_CHOICES = /\b(you|your|options?|choices|ways)\b/i;
 const asksBeforeColon = (text: string): boolean => {
   const sentences = sentencesOf(text.split("\n").pop() ?? "");
   const lastAsk = sentences.findLastIndex((s) => ASKS.test(s));
-  return lastAsk >= 0 && sentences.length - 1 - lastAsk <= 1;
+  if (lastAsk < 0) return false;
+  const trailing = sentences.length - 1 - lastAsk;
+  return (
+    trailing === 0 ||
+    (trailing === 1 && OFFERS_CHOICES.test(sentences[lastAsk + 1]))
+  );
 };
 
 // An item that opens by asking the reader something, as in "Should I commit
@@ -230,12 +246,22 @@ const TRAILING_MARKER = /\n\s*[A-Z][A-Z0-9_]{2,}\s*$/;
 const CHOOSING =
   /\b(which|one of|pick|choose|these|those)\b|\bonly\b[^?]*\bor\b/i;
 
+// The question sits at the end of the turn, so only its last stretch is parsed;
+// this bounds the regex passes on pathological input.
+const MAX_PARSE_CHARS = 8000;
+function lastParagraphsOf(text: string): string {
+  if (text.length <= MAX_PARSE_CHARS) return text;
+  const window = text.slice(-MAX_PARSE_CHARS);
+  const gap = /\n\s*\n/.exec(window);
+  return gap ? window.slice(gap.index + gap[0].length) : window;
+}
+
 // A turn that stops on a plain-text question either ends its last paragraph with
 // "?", or ends on a list introduced by a "?" line. Options come from the list
 // after the question, else from a list directly before the question paragraph.
 export function parseTextQuestion(text: string): TextQuestion | null {
   const paragraphs = joinLooseLists(
-    withoutCodeAndQuotes(text)
+    withoutCodeAndQuotes(lastParagraphsOf(text))
       .replace(TRAILING_MARKER, "")
       .split(/\n\s*\n/)
       .map((p) => p.split("\n").filter((l) => l.trim() !== ""))
