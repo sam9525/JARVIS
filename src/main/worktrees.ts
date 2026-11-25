@@ -323,8 +323,8 @@ const defaultWait = (ms: number): Promise<void> =>
 
 export interface RemoveDeps {
   wait?(ms: number): Promise<void>;
-  /** Asked right before git is run, so a session that opened the folder
-   *  while the check ran keeps it. */
+  /** Asked before the links are touched, before every git attempt and before
+   *  a direct delete, so a session that opened the folder meanwhile keeps it. */
   isInUse?(): boolean;
   run?(cwd: string, args: string[]): Promise<void>;
 }
@@ -345,6 +345,7 @@ export async function removeWorktreeIfDone(
   }
   const check = await worktreeCheck(root, wtPath);
   if (!check.clean) return { removed: false, reason: check.reason };
+  if (deps.isInUse?.()) return { removed: false, reason: "in use" };
   // git for Windows follows a junction and deletes the files behind it, so
   // links go first, as links
   const links = await findLinks(wtPath);
@@ -354,12 +355,12 @@ export async function removeWorktreeIfDone(
   // --force is safe here: worktreeCheck passed and the links are gone, so git
   // deletes only the worktree's own files (leftovers, rebuildable output and
   // line-ending noise that a plain remove would refuse)
-  if (deps.isInUse?.()) return { removed: false, reason: "in use" };
   // A tool or indexer can hold a file open for a moment, so a failed remove
   // is tried again before giving up
   const run = deps.run ?? (async (cwd, args) => void (await git(cwd, args)));
   const wait = deps.wait ?? defaultWait;
   for (let attempt = 1; ; attempt += 1) {
+    if (deps.isInUse?.()) return { removed: false, reason: "in use" };
     try {
       await run(root, ["worktree", "remove", "--force", wtPath]);
       break;
@@ -368,6 +369,7 @@ export async function removeWorktreeIfDone(
       // the worktree and then fail; a second git call would only say "not a
       // working tree", so the leftover folder is deleted directly
       if (!(await isWorktreeListed(root, wtPath))) {
+        if (deps.isInUse?.()) return { removed: false, reason: "in use" };
         try {
           await fs.rm(wtPath, {
             recursive: true,

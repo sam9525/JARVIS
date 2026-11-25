@@ -196,6 +196,41 @@ describe("removeWorktreeIfDone after a half-done remove", () => {
     expect(result).toEqual({ removed: false, reason: "in use" });
     await expect(fs.stat(wt)).resolves.toBeDefined();
   });
+
+  it("makes no further attempt once the folder comes into use", async () => {
+    const wt = await createWorktree(root, "1");
+    let inUse = false;
+    let calls = 0;
+    const result = await removeWorktreeIfDone(root, wt, {
+      wait: () => Promise.resolve(),
+      isInUse: () => inUse,
+      run: async () => {
+        calls += 1;
+        inUse = true;
+        throw new Error("file in use");
+      },
+    });
+    expect(result).toEqual({ removed: false, reason: "in use" });
+    expect(calls).toBe(1);
+    await expect(fs.stat(wt)).resolves.toBeDefined();
+  });
+
+  it("keeps the leftover folder when it comes into use before the direct delete", async () => {
+    const wt = await createWorktree(root, "1");
+    let inUse = false;
+    const result = await removeWorktreeIfDone(root, wt, {
+      wait: () => Promise.resolve(),
+      isInUse: () => inUse,
+      run: async (cwd) => {
+        await fs.rm(path.join(wt, ".git"));
+        git(cwd, "worktree", "prune");
+        inUse = true;
+        throw new Error("Permission denied");
+      },
+    });
+    expect(result).toEqual({ removed: false, reason: "in use" });
+    await expect(fs.stat(path.join(wt, "a.txt"))).resolves.toBeDefined();
+  });
 });
 
 describe("removeWorktreeIfDone on a missing folder", () => {
@@ -521,6 +556,18 @@ describe("removeWorktreeIfDone with links", () => {
       expect("damaged" in result ? result.damaged : undefined).toContain("pkg");
     },
   );
+
+  it("leaves the links alone when the folder is in use from the start", async () => {
+    const wt = await createWorktree(root, "1");
+    const link = path.join(wt, "node_modules");
+    await fs.symlink(shared, link, "junction");
+    const result = await removeWorktreeIfDone(root, wt, {
+      isInUse: () => true,
+    });
+    expect(result.removed).toBe(false);
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    await expectSharedIntact();
+  });
 
   it("keeps the worktree when a link cannot be removed", async () => {
     const wt = await createWorktree(root, "1");

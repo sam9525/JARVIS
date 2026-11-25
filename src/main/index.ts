@@ -1508,11 +1508,11 @@ app.whenReady().then(async () => {
   );
   // Worktrees no session will reopen are removed in the background; folders of
   // restoring and live sessions are kept
+  const restoring = new Set(
+    Object.values(toResume).map((saved) => normalizeId(saved.cwd)),
+  );
   for (const ws of workspaces) {
     if (ws.isSelf || ws.kind !== "code") continue;
-    const restoring = new Set(
-      Object.values(toResume).map((saved) => normalizeId(saved.cwd)),
-    );
     // read at each removal, so a session opened during the sweep keeps its folder
     const isInUse = (folder: string) => {
       const id = normalizeId(folder);
