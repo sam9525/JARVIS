@@ -589,14 +589,20 @@ describe("TerminalPanel on a Codex session", () => {
     noteAgentStatuses([]);
   });
 
-  it("shows the terminal only for an Antigravity session", () => {
+  it("gives an Antigravity session the screen, but no Claude-only parts", () => {
     const tree = render({
       live: true,
       sessionStatus: { kind: "idle", call: "", agent: "antigravity" },
     });
-    expect(viewSwitch(tree)).toBeUndefined();
-    expect(byTestId(tree, "session-screen-layer")).toBeUndefined();
-    expect(find(tree, (n) => n.type === SessionScreen)).toBeUndefined();
+    expect(viewSwitch(tree)).toBeDefined();
+    const screen = find(tree, (n) => n.type === SessionScreen);
+    expect(screen.props.ask).toBeUndefined();
+    expect(screen.props.permissionCard).toBe(false);
+    const footer = screen.props.footer;
+    expect(find(footer, (n) => n.type === Composer).props.slashList).toBe(
+      false,
+    );
+    expect(find(footer, (n) => n.type === StatusLine)).toBeUndefined();
     expect(byTestId(tree, "terminal-host")).toBeDefined();
   });
 

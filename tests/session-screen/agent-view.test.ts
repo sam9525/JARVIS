@@ -61,14 +61,20 @@ describe("agent view", () => {
     expect(getViewMode("av-3")).toBe("raw");
   });
 
-  it("leaves Claude tabs and terminal-only agents alone", () => {
+  it("leaves Claude tabs alone", () => {
     note("av-4", "idle", "claude");
     note("av-4", "blocked", "claude");
     expect(getViewMode("av-4")).toBe("screen");
-    noteAgentStatuses(
-      statuses([{ key: "av-5", kind: "blocked", agent: "antigravity" }]),
-    );
+  });
+
+  it("gives an Antigravity tab the screen after its first hook and raw on a permission prompt", () => {
+    note("av-5", "idle", "antigravity");
+    expect(getViewMode("av-5")).toBe("raw");
+    note("av-5", "working", "antigravity");
     expect(getViewMode("av-5")).toBe("screen");
+    // agy's "needs" notification code maps to a permission_prompt, read as blocked
+    note("av-5", "blocked", "antigravity");
+    expect(getViewMode("av-5")).toBe("raw");
   });
 
   it("a key that closes and comes back starts unheard again", () => {

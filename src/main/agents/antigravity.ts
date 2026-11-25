@@ -83,6 +83,9 @@ function normalizeAntigravity(raw: Record<string, unknown>): RawHookEvent[] {
     if (raw[field] !== undefined) base[field] = raw[field];
   const cwd = projectCwd(raw);
   if (cwd !== undefined) base.cwd = cwd;
+  // main follows it for the session screen, and only inside the brain folder
+  if (typeof raw.transcriptPath === "string")
+    base.transcript_path = raw.transcriptPath;
   const payload = (fields: Record<string, unknown>) =>
     ({ ...base, hook_event_name: event, ...fields }) as RawHookEvent;
 

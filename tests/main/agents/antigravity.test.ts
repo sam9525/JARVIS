@@ -34,7 +34,7 @@ const adapter = createAntigravityAdapter({
 const normalizeBody = (body: Record<string, unknown>) => {
   const out = adapter.normalize({ ...body, ...JARVIS_FIELDS });
   for (const payload of out) {
-    expect(payload).not.toHaveProperty("transcript_path");
+    expect(payload.transcript_path).toBe(body.transcriptPath);
     expect(payload).not.toHaveProperty("transcriptPath");
     expect(payload.session_id).toBe(body.conversationId);
     expect(payload.cwd).toBe("C:\\work\\demo");

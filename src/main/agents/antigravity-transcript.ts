@@ -12,7 +12,7 @@ const isNormalStop = (raw: Record<string, unknown>) =>
   raw.terminationReason === "NO_TOOL_CALL" &&
   (raw.error === undefined || raw.error === "");
 
-function insideBrain(home: string, transcriptPath: string): boolean {
+export function insideBrain(home: string, transcriptPath: string): boolean {
   const brain = comparable(
     path.resolve(home, ".gemini", "antigravity-cli", "brain"),
   );

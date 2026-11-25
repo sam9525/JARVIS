@@ -52,6 +52,7 @@ import { findCodexRollout, parseCodexLine } from "./agents/codex-transcript";
 import { createTranscriptFeed, newestTranscript } from "./transcript-feed";
 import { gitHead, toStatusLineView, userStatusLine } from "./status-line";
 import { feedStatusEvent } from "./feed-follow";
+import { followAntigravity } from "./agents/antigravity-follow";
 import { listSlashCommands } from "./slash-commands";
 import { createSubagentWatch } from "./subagent-watch";
 import { listTranscripts } from "./transcript-list";
@@ -934,9 +935,12 @@ app.whenReady().then(async () => {
         commandWait.ran(s.sessionKey);
       pushStatus(status.applyStatus(s));
       followSubagents(s.sessionKey);
-      if (agentById(sessions.get(s.sessionKey)?.agent).id === "codex")
+      const agentId = agentById(sessions.get(s.sessionKey)?.agent).id;
+      if (agentId === "codex")
         followCodex(s.sessionKey, status.sessionId(s.sessionKey));
-      feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
+      if (agentId === "antigravity")
+        followAntigravity(feed, os.homedir(), s, ptyManager.has(s.sessionKey));
+      else feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
       if (s.prompt !== undefined) send("prompt-submitted", s.sessionKey);
       // A finish is a Stop, and only a Stop carries a message. Read from the
       // event, not the snapshot: the workspace row is an aggregate, so it can
