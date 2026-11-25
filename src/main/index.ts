@@ -751,7 +751,7 @@ app.whenReady().then(async () => {
   function followSubagents(key: string): void {
     const info = sessions.get(key);
     const sessionId = status.sessionId(key);
-    if (!info || !sessionId) return;
+    if (!info || !sessionId || !ptyManager.has(key)) return;
     if (agentById(info.agent).id !== "claude") return;
     subagentWatch.follow(
       key,

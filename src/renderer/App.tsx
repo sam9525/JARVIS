@@ -1024,12 +1024,17 @@ export default function App() {
     return storeFor(cardTab(tabs, selectedTabs.get(ws.id)?.key).key);
   };
 
-  // the agent of the session a card shows, the same one selectedStoreOf draws
-  const cardAgentOf = (workspaceId: string): AgentId | undefined => {
-    const ws = workspaces.find((w) => w.id === workspaceId);
-    if (!ws) return undefined;
-    const { tabs } = shownTabs(ws, false);
-    return cardTab(tabs, selectedTabs.get(ws.id)?.key).agent;
+  // live sessions per agent, for the counter line on each card
+  const agentCountsOf = (workspaceId: string): Record<AgentId, number> => {
+    const counts: Record<AgentId, number> = {
+      claude: 0,
+      codex: 0,
+      antigravity: 0,
+    };
+    for (const s of statuses.find((x) => x.workspaceId === workspaceId)
+      ?.sessions ?? [])
+      if (s.live) counts[s.agent ?? "claude"]++;
+    return counts;
   };
   // a non-Claude session's questions and permissions are answered in its terminal
   const isOtherAgentSession = (key: string | undefined): boolean =>
@@ -1750,7 +1755,7 @@ export default function App() {
                     statuses={statuses}
                     graphs={cardGraphs}
                     getStore={selectedStoreOf}
-                    cardAgent={cardAgentOf}
+                    agentCounts={agentCountsOf}
                     subagentsOf={subagentsOf}
                     groups={settings.groups}
                     view={settings.views["2d"]}
