@@ -173,24 +173,44 @@ const byNameDesc = async (dir: string): Promise<string[]> => {
   }
 };
 
-/** The live rollout of a Codex session under `~/.codex/sessions/YYYY/MM/DD`,
- * newest day first. A rollout Codex has compressed to `.zst` is not followed. */
+async function rolloutIn(dir: string, suffix: string): Promise<string | null> {
+  const names = await readdir(dir).catch(() => [] as string[]);
+  const hit = names.find(
+    (name) => name.startsWith("rollout-") && name.endsWith(suffix),
+  );
+  return hit ? join(dir, hit) : null;
+}
+
+const pad = (n: number): string => String(n).padStart(2, "0");
+const dayParts = (d: Date): string[] => [
+  String(d.getFullYear()),
+  pad(d.getMonth() + 1),
+  pad(d.getDate()),
+];
+
+/** The live rollout of a Codex session under `~/.codex/sessions/YYYY/MM/DD`.
+ * Today's and yesterday's folders (local time, as Codex names them) are tried
+ * first, since each hook asks until a new session's file exists; then every day
+ * folder, newest first. A rollout Codex has compressed to `.zst` is not followed. */
 export async function findCodexRollout(
   home: string,
   sessionId: string,
+  now: Date = new Date(),
 ): Promise<string | null> {
   if (!isSessionId(sessionId)) return null;
   const root = join(home, ".codex", "sessions");
   const suffix = `-${sessionId}.jsonl`;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  for (const day of [now, yesterday]) {
+    const hit = await rolloutIn(join(root, ...dayParts(day)), suffix);
+    if (hit) return hit;
+  }
   for (const year of await byNameDesc(root))
     for (const month of await byNameDesc(join(root, year)))
       for (const day of await byNameDesc(join(root, year, month))) {
-        const dir = join(root, year, month, day);
-        const names = await readdir(dir).catch(() => [] as string[]);
-        const hit = names.find(
-          (name) => name.startsWith("rollout-") && name.endsWith(suffix),
-        );
-        if (hit) return join(dir, hit);
+        const hit = await rolloutIn(join(root, year, month, day), suffix);
+        if (hit) return hit;
       }
   return null;
 }

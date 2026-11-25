@@ -149,6 +149,7 @@ import {
   setViewMode,
   wasAutoFlipped,
 } from "./session-screen/view-mode";
+import { noteAgentStatuses } from "./session-screen/agent-view";
 import { nextUtterance, speak, stopSpeaking, type Spoken } from "./voice/speak";
 import VoiceToggle from "./voice/VoiceToggle";
 import type { Graph3DHandle } from "./graph/Graph3D";
@@ -816,7 +817,12 @@ export default function App() {
         if (isPreviewEdit(e, previewRef.current)) setPreviewRev((n) => n + 1);
       }),
     );
-    offs.push(window.jarvis.onStatus(setStatuses));
+    offs.push(
+      window.jarvis.onStatus((list) => {
+        setStatuses(list);
+        noteAgentStatuses(list);
+      }),
+    );
     // typing into a session means its answer is being given there; the id is
     // that terminal's session key
     const holds = offeredHoldsRef.current;

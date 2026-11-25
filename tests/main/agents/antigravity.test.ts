@@ -332,7 +332,6 @@ describe("antigravity adapter", () => {
   it("has the id and features of an agent with no panels", () => {
     expect(adapter.id).toBe("antigravity");
     expect(adapter.features).toEqual({
-      transcript: false,
       askPanel: false,
       permissionCard: false,
       statusLine: false,

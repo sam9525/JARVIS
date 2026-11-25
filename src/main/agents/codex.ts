@@ -128,7 +128,6 @@ export function createCodexAdapter(
   return {
     id: "codex",
     features: {
-      transcript: true,
       askPanel: false,
       permissionCard: false,
       statusLine: false,

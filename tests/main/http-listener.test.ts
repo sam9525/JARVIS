@@ -1455,7 +1455,6 @@ describe("startListener with an adapter's optional members", () => {
     const stub: AgentAdapter = {
       id: "antigravity",
       features: {
-        transcript: false,
         askPanel: false,
         permissionCard: false,
         statusLine: false,

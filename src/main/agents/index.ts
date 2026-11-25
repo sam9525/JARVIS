@@ -10,7 +10,6 @@ import { createAntigravityEnrich } from "./antigravity-transcript";
 import { isAntigravityTrusted } from "./antigravity-trust";
 
 export interface AgentFeatures {
-  transcript: boolean;
   askPanel: boolean;
   permissionCard: boolean;
   statusLine: boolean;

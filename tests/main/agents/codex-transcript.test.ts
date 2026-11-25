@@ -7,7 +7,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import * as fsp from "node:fs/promises";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...real, readdir: vi.fn(real.readdir) };
+});
 import {
   findCodexRollout,
   parseCodexLine,
@@ -210,6 +216,26 @@ describe("findCodexRollout", () => {
     writeFileSync(join(dir, name), "");
     return join(dir, name);
   };
+
+  it("looks in today's folder before scanning the rest", async () => {
+    home = mkdtempSync(join(tmpdir(), "codex-home-"));
+    put("2026/11/18", "rollout-a.jsonl");
+    put("2025/01/01", "rollout-b.jsonl");
+    const want = put("2026/11/25", `rollout-2026-11-25T09-00-00-${ID}.jsonl`);
+    const readdir = vi.mocked(fsp.readdir);
+    readdir.mockClear();
+    const now = new Date(2026, 10, 25, 12);
+    expect(await findCodexRollout(home, ID, now)).toBe(want);
+    expect(readdir).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds yesterday's rollout across midnight", async () => {
+    home = mkdtempSync(join(tmpdir(), "codex-home-"));
+    const want = put("2026/11/30", `rollout-2026-11-30T23-59-00-${ID}.jsonl`);
+    expect(await findCodexRollout(home, ID, new Date(2026, 11, 1, 0, 5))).toBe(
+      want,
+    );
+  });
 
   it("finds the rollout by session id across date folders", async () => {
     home = mkdtempSync(join(tmpdir(), "codex-home-"));

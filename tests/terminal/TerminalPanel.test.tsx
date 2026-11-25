@@ -47,15 +47,17 @@ vi.mock("@xterm/addon-fit", () => ({
 import TerminalPanel, {
   detailBox,
 } from "../../src/renderer/terminal/TerminalPanel";
-import type { Workspace } from "../../src/shared/types";
+import type { Workspace, WorkspaceStatus } from "../../src/shared/types";
 import SessionScreen from "../../src/renderer/session-screen/SessionScreen";
 import Composer from "../../src/renderer/session-screen/Composer";
 import StatusLine from "../../src/renderer/session-screen/StatusLine";
 import Segmented from "../../src/renderer/ui/Segmented";
 import {
+  clearViewMode,
   getViewMode,
   setViewMode,
 } from "../../src/renderer/session-screen/view-mode";
+import { noteAgentStatuses } from "../../src/renderer/session-screen/agent-view";
 
 const walk = (n: any): any[] =>
   !n || typeof n !== "object"
@@ -551,6 +553,40 @@ describe("TerminalPanel on a Codex session", () => {
     );
     expect(find(footer, (n) => n.type === StatusLine)).toBeUndefined();
     expect(byTestId(tree, "terminal-host")).toBeDefined();
+  });
+
+  it("shows a new Codex tab's terminal until its first hook", () => {
+    clearViewMode(workspace.id);
+    const sessions = (kind: "idle" | "working"): WorkspaceStatus[] => [
+      {
+        workspaceId: workspace.id,
+        since: 0,
+        reads: 0,
+        edits: 0,
+        kind,
+        call: "",
+        sessions: [
+          {
+            key: workspace.id,
+            label: "",
+            kind,
+            live: true,
+            call: "",
+            since: 0,
+            worktree: false,
+            agent: "codex" as const,
+          },
+        ],
+      },
+    ];
+    noteAgentStatuses(sessions("idle"));
+    let tree = render({ live: true, sessionStatus: codex });
+    expect(byTestId(tree, "session-screen-layer").props.hidden).toBe(true);
+    expect(viewSwitch(tree).props.value).toBe("raw");
+    noteAgentStatuses(sessions("working"));
+    tree = render({ live: true, sessionStatus: { ...codex, kind: "working" } });
+    expect(byTestId(tree, "session-screen-layer").props.hidden).toBe(false);
+    noteAgentStatuses([]);
   });
 
   it("shows the terminal only for an Antigravity session", () => {

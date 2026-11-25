@@ -31,6 +31,7 @@ import type { DocKind } from "../ui/ask-doc";
 import Composer from "../session-screen/Composer";
 import { historyEntries } from "../session-screen/prompt-history";
 import StatusLine from "../session-screen/StatusLine";
+import { hasSessionView } from "../../shared/session-view";
 import {
   getViewMode,
   onViewMode,
@@ -304,12 +305,12 @@ export default function TerminalPanel({
       offMode();
     };
   }, [sessionKey]);
-  // Claude and Codex sessions have a transcript the screen reads; any other
-  // agent shows the terminal only. The ask panel, permission card, status line
-  // and `/` list read Claude's own hooks and files, so only Claude gets them.
+  // An agent without a session view shows the terminal only. The ask panel,
+  // permission card, status line and `/` list read Claude's own hooks and
+  // files, so only Claude gets them.
   const agentId = sessionStatus.agent ?? "claude";
   const claudeTab = agentId === "claude";
-  const hasScreen = claudeTab || agentId === "codex";
+  const hasScreen = hasSessionView(agentId);
   const mode: ViewMode = hasScreen ? getViewMode(sessionKey) : "raw";
   const statusLine = statusLineFor(sessionKey);
 

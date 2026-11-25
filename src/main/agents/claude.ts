@@ -30,7 +30,6 @@ export function claudeCommand(
 export const claudeAdapter: AgentAdapter = {
   id: "claude",
   features: {
-    transcript: true,
     askPanel: true,
     permissionCard: true,
     statusLine: true,

@@ -152,7 +152,6 @@ export function createAntigravityAdapter(deps: {
   return {
     id: "antigravity",
     features: {
-      transcript: false,
       askPanel: false,
       permissionCard: false,
       statusLine: false,
