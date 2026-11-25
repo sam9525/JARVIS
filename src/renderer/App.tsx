@@ -25,6 +25,8 @@ import {
 import MouthPicker from "./voice/MouthPicker";
 import WorkspaceRail, { railSeats } from "./home/WorkspaceRail";
 import MissionControl from "./home/MissionControl";
+import { combineSubagents } from "./home/subagent-lists";
+import type { RunningSubagent } from "../main/subagent-watch";
 import HomeHeader from "./home/HomeHeader";
 import TerminalPanel, {
   disposeTerminal,
@@ -232,6 +234,36 @@ export default function App() {
   // MissionControl is hook-free so it stays testable without a DOM — the
   // clock that keeps its "40s ago" honest therefore lives here.
   const [cardNow, setCardNow] = useState(() => Date.now());
+  // each session's running subagents; main throttles pushes to twice a second
+  const [subagentsBySession, setSubagentsBySession] = useState<
+    Record<string, RunningSubagent[]>
+  >({});
+  useEffect(
+    () =>
+      window.jarvis.onSubagents((key, list) =>
+        setSubagentsBySession((prev) => {
+          if (list.length === 0) {
+            if (!(key in prev)) return prev;
+            const rest = { ...prev };
+            delete rest[key];
+            return rest;
+          }
+          return { ...prev, [key]: list };
+        }),
+      ),
+    [],
+  );
+  const subagentsByWorkspace = useMemo(() => {
+    const ids = workspaces.map((w) => w.id);
+    return combineSubagents(
+      subagentsBySession,
+      (key) => parseSessionKey(key, ids).workspaceId,
+    );
+  }, [subagentsBySession, workspaces]);
+  const subagentsOf = useCallback(
+    (workspaceId: string) => subagentsByWorkspace[workspaceId] ?? [],
+    [subagentsByWorkspace],
+  );
   // the open question per session key. Not a queue: the panel shows the
   // selected tab's question, and another session asking shows up as its rail
   // pip going amber.
@@ -1719,6 +1751,7 @@ export default function App() {
                     graphs={cardGraphs}
                     getStore={selectedStoreOf}
                     cardAgent={cardAgentOf}
+                    subagentsOf={subagentsOf}
                     groups={settings.groups}
                     view={settings.views["2d"]}
                     filters={{

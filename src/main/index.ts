@@ -52,6 +52,7 @@ import { createTranscriptFeed, newestTranscript } from "./transcript-feed";
 import { gitHead, toStatusLineView, userStatusLine } from "./status-line";
 import { feedStatusEvent } from "./feed-follow";
 import { listSlashCommands } from "./slash-commands";
+import { createSubagentWatch } from "./subagent-watch";
 import { listTranscripts } from "./transcript-list";
 import { savePastedImage } from "./pasted-images";
 import {
@@ -742,9 +743,25 @@ app.whenReady().then(async () => {
     commandWait.seen(key, entries, reset);
   });
   const lastStatusLine = new Map<string, StatusLineView>();
+  const subagentWatch = createSubagentWatch((key, list) =>
+    send("subagents", key, list),
+  );
+  // a /clear or resume gives the session a new id, so this runs on every hook
+  // and follow() switches only when the folder differs
+  function followSubagents(key: string): void {
+    const info = sessions.get(key);
+    const sessionId = status.sessionId(key);
+    if (!info || !sessionId) return;
+    if (agentById(info.agent).id !== "claude") return;
+    subagentWatch.follow(
+      key,
+      path.join(transcriptDir(os.homedir(), info.cwd), sessionId, "subagents"),
+    );
+  }
   // the renderer caches per key, so a key that may be reused is cleared there too
   function stopFeed(key: string): void {
     feed.stop(key);
+    subagentWatch.stop(key);
     lastStatusLine.delete(key);
     send("transcript", key, [], true);
     send("statusline", key, null);
@@ -781,6 +798,7 @@ app.whenReady().then(async () => {
         pendingInput.clear(id);
         antigravityTerminal.forget(id);
         commandWait.forget(id);
+        subagentWatch.stop(id);
         orchestrator.resumeMenuEnded(id);
         // read before forget: "starting" means no hook was heard
         const gateState = readyGate.state(id);
@@ -900,6 +918,7 @@ app.whenReady().then(async () => {
       if (s.prompt !== undefined || s.ended !== undefined)
         commandWait.ran(s.sessionKey);
       pushStatus(status.applyStatus(s));
+      followSubagents(s.sessionKey);
       feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
       if (s.prompt !== undefined) send("prompt-submitted", s.sessionKey);
       // A finish is a Stop, and only a Stop carries a message. Read from the

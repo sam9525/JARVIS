@@ -18,6 +18,7 @@ import type { AskPrompt } from "./ask-mapper";
 import type { TtsOption } from "./tts";
 import type { SlashCommand } from "./slash-commands";
 import type { TranscriptSummary } from "./transcript-list";
+import type { RunningSubagent } from "./subagent-watch";
 
 // Every subscription hands back its own disposer. Without one, a second mount
 // (StrictMode, or any remount) silently doubles the listener.
@@ -171,6 +172,9 @@ const api = {
   // null: the session closed or exited, so its status line is gone
   onStatusLine: (cb: (key: string, view: StatusLineView | null) => void) =>
     subscribe<[string, StatusLineView | null]>("statusline", cb),
+  // a session's running subagents; an empty list clears them
+  onSubagents: (cb: (key: string, list: RunningSubagent[]) => void) =>
+    subscribe<[string, RunningSubagent[]]>("subagents", cb),
   onPromptSubmitted: (cb: (key: string) => void) =>
     subscribe<[string]>("prompt-submitted", cb),
   onUserSubmitted: (cb: (key: string) => void) =>

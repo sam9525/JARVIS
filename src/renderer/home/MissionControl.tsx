@@ -8,6 +8,7 @@ import type {
   Workspace,
   WorkspaceStatus,
 } from "../../shared/types";
+import type { RunningSubagent } from "../../main/subagent-watch";
 import type { HighlightState } from "../session/highlight-store";
 import type { GraphFilters } from "../graph/graph-filter";
 import MiniGraph from "../graph/MiniGraph";
@@ -83,6 +84,8 @@ type MissionControlProps = {
   stagger?: boolean;
   // the agent of the session a card shows; absent means Claude
   cardAgent?: (workspaceId: string) => AgentId | undefined;
+  // the subagents a workspace's Claude sessions are running right now
+  subagentsOf?: (workspaceId: string) => RunningSubagent[];
 };
 
 // Every workspace at a glance. Presentation only — the status array arrives

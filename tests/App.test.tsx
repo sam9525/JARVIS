@@ -79,6 +79,7 @@ const walk = (n: any): any[] =>
     onShowTodos: () => () => undefined,
     onPreviewPath: () => () => undefined,
     onUserSubmitted: () => () => undefined,
+    onSubagents: () => () => undefined,
   },
 };
 
@@ -449,7 +450,7 @@ describe("App: Codex sessions", () => {
   });
 
   it("shows no question panel for a Codex session", async () => {
-    const asks = (key: string) => ({ 16: new Map([[key, ask(key)]]) });
+    const asks = (key: string) => ({ 17: new Map([[key, ask(key)]]) });
     const codex = await renderRepo(
       [session("r", "main"), session("r#1", "1", { agent: "codex" })],
       asks("r#1"),

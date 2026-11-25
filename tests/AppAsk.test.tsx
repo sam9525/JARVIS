@@ -131,6 +131,7 @@ beforeEach(async () => {
     },
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
+    onSubagents: () => () => undefined,
   };
   container = document.createElement("div");
   document.body.appendChild(container);
