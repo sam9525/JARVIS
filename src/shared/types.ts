@@ -326,6 +326,8 @@ export interface Settings {
    * is exactly a no-op. Absent on a settings file written before this existed.
    */
   panelViewport?: { width: number; height: number };
+  /** the width the user last gave the task view; its height and place are never stored */
+  viewWidth?: number;
   /**
    * A workspace's main colour, keyed by workspace id: its biggest folder's hue
    * (ties going to the alphabetically first). Fleet paints the project's whole

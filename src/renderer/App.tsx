@@ -67,6 +67,7 @@ import Panel from "./ui/Panel";
 import TodoPanel from "./todos/TodoPanel";
 import TodoComposer, { type ComposeRequest } from "./todos/TodoComposer";
 import TodoToggle from "./todos/TodoToggle";
+import { nextViewState } from "./todos/view-geometry";
 import AutoAnswerToggle from "./ui/AutoAnswerToggle";
 import TodoView from "./todos/TodoView";
 import { todosGrew } from "./todos/todo-growth";
@@ -406,6 +407,32 @@ export default function App() {
   };
   const closeCompose = () => setCompose((c) => ({ ...c, open: false }));
   const viewShown = showTodos && taskView.open;
+  // the text height the open view last reported; a ref because it changes
+  // with every edit and must not re-render the app
+  const viewContentHeight = useRef(0);
+  const refitView = () =>
+    setPanel(
+      "view",
+      fittedView(
+        settings.viewWidth ?? VIEW_W,
+        viewContentHeight.current,
+        viewport,
+        panelState("view").z,
+      ),
+    );
+  const refitViewRef = useRef(refitView);
+  refitViewRef.current = refitView;
+  const onViewContentHeight = (px: number) => {
+    // 1px slack: the rows' integer rounding can come out one short
+    const fitted = px + 1;
+    if (fitted === viewContentHeight.current) return;
+    viewContentHeight.current = fitted;
+    refitViewRef.current();
+  };
+  // a window resize rescales the view's height too; the content decides it
+  useEffect(() => {
+    if (viewShown) refitViewRef.current();
+  }, [viewShown, viewport]);
   // re-centred on every opening, unlike the composer: a view is a glance
   const openView = (todo: Todo, project: string) => {
     setTaskView((v) => ({ open: true, todo, project, seq: v.seq + 1 }));
@@ -414,7 +441,12 @@ export default function App() {
       raise(
         {
           ...panels,
-          view: fittedView(VIEW_W, 0, viewport, panelState("todos").z),
+          view: fittedView(
+            settings.viewWidth ?? VIEW_W,
+            viewContentHeight.current,
+            viewport,
+            panelState("todos").z,
+          ),
         },
         "view",
       ),
@@ -2063,7 +2095,17 @@ export default function App() {
         state={panelState("view")}
         focused={focusedPanel === "view"}
         hidden={deckCleared}
-        onChange={(next) => setPanel("view", next)}
+        onChange={(next) => {
+          const { state, viewWidth } = nextViewState(
+            panelState("view"),
+            next,
+            viewContentHeight.current,
+            viewport,
+          );
+          if (viewWidth !== undefined)
+            setSettings((s) => ({ ...s, viewWidth }));
+          setPanel("view", state);
+        }}
         onFocus={() => focusPanel("view")}
         onClose={closeView}
       >
@@ -2074,6 +2116,7 @@ export default function App() {
             project={taskView.project}
             colors={todoColors}
             onOp={onTodoOp}
+            onContentHeight={onViewContentHeight}
             onEdit={() => {
               const todo = taskView.todo;
               if (!todo) return;
