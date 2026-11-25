@@ -575,6 +575,50 @@ describe("the GitNexus counts line and cherry-picked commits", () => {
     });
   });
 
+  const tail = " Use the GitNexus MCP tools to understand code.";
+
+  async function worktreeWithGuide(text: string): Promise<string> {
+    await fs.writeFile(path.join(root, "CLAUDE.md"), text);
+    git(root, "add", "CLAUDE.md");
+    git(root, "commit", "-m", "guide");
+    return createWorktree(root, "1");
+  }
+
+  it("counts a deleted --- rule next to a counts change as work", async () => {
+    const wt = await worktreeWithGuide(
+      `# Guide\n\n${counts(10)}\n\n---\n\nRules\n`,
+    );
+    await fs.writeFile(
+      path.join(wt, "CLAUDE.md"),
+      `# Guide\n\n${counts(99)}\n\n\nRules\n`,
+    );
+    expect((await worktreeCheck(root, wt)).clean).toBe(false);
+  });
+
+  it("counts a changed word on the counts line itself as work", async () => {
+    const wt = await worktreeWithGuide(`# Guide\n\n${counts(10)}${tail}\n`);
+    await fs.writeFile(
+      path.join(wt, "CLAUDE.md"),
+      `# Guide\n\n${counts(99)}${tail.replace("understand", "rewrite")}\n`,
+    );
+    expect((await worktreeCheck(root, wt)).clean).toBe(false);
+  });
+
+  it("ignores a counts-only change on a line shared with other text", async () => {
+    const wt = await worktreeWithGuide(`# Guide\n\n${counts(10)}${tail}\n`);
+    await fs.writeFile(
+      path.join(wt, "CLAUDE.md"),
+      `# Guide\n\n${counts(99)}${tail}\n`,
+    );
+    expect(await worktreeCheck(root, wt)).toEqual({ clean: true });
+  });
+
+  it("counts a deleted counts line as work", async () => {
+    const wt = await worktreeWithGuide(`# Guide\n\n${counts(10)}\n\nRules\n`);
+    await fs.writeFile(path.join(wt, "CLAUDE.md"), `# Guide\n\n\nRules\n`);
+    expect((await worktreeCheck(root, wt)).clean).toBe(false);
+  });
+
   async function cherryPicked(label: string): Promise<string> {
     const wt = await createWorktree(root, label);
     await fs.writeFile(path.join(wt, `${label}.txt`), label);

@@ -31,9 +31,8 @@ const REBUILDABLE = [
   ".mcp.json",
 ];
 
-// GitNexus rewrites this line in CLAUDE.md and AGENTS.md on every reindex
-const COUNTS_LINE =
-  /indexed by GitNexus as \*\*.+\*\* \(\d+ symbols, \d+ relationships, \d+ execution flows\)/;
+// GitNexus rewrites these counts in CLAUDE.md and AGENTS.md on every reindex
+const COUNTS = /\(\d+ symbols, \d+ relationships, \d+ execution flows\)/;
 const COUNTS_FILES = ["CLAUDE.md", "AGENTS.md"];
 
 function git(cwd: string, args: string[]): Promise<string> {
@@ -159,7 +158,9 @@ async function ignoredWork(wtPath: string): Promise<string[]> {
     .filter((file) => !REBUILDABLE.includes(file));
 }
 
-/** Whether every changed line of the file is the GitNexus counts line. */
+/** Whether the file's only change is the GitNexus counts: each removed line,
+ *  paired in order with an added line, holds the counts and equals its pair
+ *  once the counts are set aside. Any unpaired line is work. */
 async function onlyCountsLineChanged(
   wtPath: string,
   file: string,
@@ -172,15 +173,22 @@ async function onlyCountsLineChanged(
     "--",
     file,
   ]);
-  const changed = diff
-    .split("\n")
-    .filter(
-      (line) =>
-        /^[+-]/.test(line) &&
-        !line.startsWith("+++") &&
-        !line.startsWith("---"),
-    );
-  return changed.length > 0 && changed.every((line) => COUNTS_LINE.test(line));
+  const lines = diff.split("\n").map((line) => line.replace(/\r$/, ""));
+  const firstHunk = lines.findIndex((line) => line.startsWith("@@"));
+  if (firstHunk === -1) return false;
+  // -U0 hunk bodies hold only - and + lines (and "\ No newline" markers), so
+  // the header's ---/+++ lines are never read as content
+  const body = lines.slice(firstHunk).filter((line) => !line.startsWith("@@"));
+  const removed = body.filter((line) => line.startsWith("-"));
+  const added = body.filter((line) => line.startsWith("+"));
+  const setAside = (line: string) => line.slice(1).replace(COUNTS, "()");
+  return (
+    removed.length > 0 &&
+    removed.length === added.length &&
+    removed.every(
+      (line, i) => COUNTS.test(line) && setAside(line) === setAside(added[i]),
+    )
+  );
 }
 
 /** Whether every commit of HEAD beyond the start point has an equivalent patch
