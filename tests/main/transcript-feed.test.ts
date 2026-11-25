@@ -206,6 +206,24 @@ describe("createTranscriptFeed", () => {
     feed.stopAll();
   });
 
+  it("parses lines with the parser follow was given", async () => {
+    const file = fakeFile("one\ntwo\n");
+    const emit = vi.fn();
+    const feed = createTranscriptFeed(emit, file.readFrom);
+    const parse = (line: string) => [
+      { kind: "notice" as const, id: line, text: line.toUpperCase() },
+    ];
+    await feed.follow("k", "/r.jsonl", parse);
+    expect(emit.mock.calls[0][1]).toEqual([
+      { kind: "notice", id: "one", text: "ONE" },
+      { kind: "notice", id: "two", text: "TWO" },
+    ]);
+    file.append("three\n");
+    await feed.poke("k");
+    expect(ids(feed.snapshot("k"))).toEqual(["one", "two", "three"]);
+    feed.stopAll();
+  });
+
   it("a missing file emits nothing and does not throw", async () => {
     const emit = vi.fn();
     const feed = createTranscriptFeed(emit);

@@ -304,9 +304,13 @@ export default function TerminalPanel({
       offMode();
     };
   }, [sessionKey]);
-  // only a Claude session has a transcript; any other agent shows the terminal only
-  const otherAgent = (sessionStatus.agent ?? "claude") !== "claude";
-  const mode: ViewMode = otherAgent ? "raw" : getViewMode(sessionKey);
+  // Claude and Codex sessions have a transcript the screen reads; any other
+  // agent shows the terminal only. The ask panel, permission card, status line
+  // and `/` list read Claude's own hooks and files, so only Claude gets them.
+  const agentId = sessionStatus.agent ?? "claude";
+  const claudeTab = agentId === "claude";
+  const hasScreen = claudeTab || agentId === "codex";
+  const mode: ViewMode = hasScreen ? getViewMode(sessionKey) : "raw";
   const statusLine = statusLineFor(sessionKey);
 
   // Separate from the mount effect above, and keyed on visibility: the boot
@@ -482,7 +486,7 @@ export default function TerminalPanel({
               index stale
             </button>
           )}
-          {!otherAgent && (
+          {hasScreen && (
             <Segmented
               options={VIEW_OPTIONS}
               value={mode}
@@ -496,7 +500,7 @@ export default function TerminalPanel({
             disk. Close the tab when you are done with it.
           </div>
         )}
-        {!otherAgent && mode === "raw" && wasAutoFlipped(sessionKey) && (
+        {hasScreen && mode === "raw" && wasAutoFlipped(sessionKey) && (
           <div className="mx-3 mt-2 flex-none border-l-2 border-warm pl-2 text-[12px] text-ink-muted">
             Close it here, then switch back to screen. Your next prompt also
             switches back.
@@ -510,7 +514,7 @@ export default function TerminalPanel({
             className="h-full w-full"
             data-testid="terminal-host"
           />
-          {!otherAgent && (
+          {hasScreen && (
             <div
               ref={screenRef}
               className="absolute inset-0 bg-panel"
@@ -521,7 +525,8 @@ export default function TerminalPanel({
                 sessionKey={sessionKey}
                 items={itemsFor(sessionKey)}
                 status={sessionStatus}
-                ask={ask}
+                ask={claudeTab ? ask : undefined}
+                permissionCard={claudeTab}
                 onAskAnswer={(writes) => {
                   const written = onAskAnswer?.(writes);
                   // a text reply that is refused stays in the caller's hands
@@ -546,8 +551,11 @@ export default function TerminalPanel({
                         sessionStatus.kind === "asking"
                       }
                       onError={setComposerError}
+                      slashList={claudeTab}
                     />
-                    <StatusLine view={statusLine} now={Date.now()} />
+                    {claudeTab && (
+                      <StatusLine view={statusLine} now={Date.now()} />
+                    )}
                   </>
                 }
               />

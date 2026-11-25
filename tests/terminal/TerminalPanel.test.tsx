@@ -49,6 +49,8 @@ import TerminalPanel, {
 } from "../../src/renderer/terminal/TerminalPanel";
 import type { Workspace } from "../../src/shared/types";
 import SessionScreen from "../../src/renderer/session-screen/SessionScreen";
+import Composer from "../../src/renderer/session-screen/Composer";
+import StatusLine from "../../src/renderer/session-screen/StatusLine";
 import Segmented from "../../src/renderer/ui/Segmented";
 import {
   getViewMode,
@@ -535,11 +537,19 @@ describe("TerminalPanel on a Codex session", () => {
 
   beforeEach(() => setViewMode(workspace.id, "screen"));
 
-  it("shows the terminal only: no view switch and no session screen", () => {
+  it("gets the view switch, screen and composer, but no Claude-only parts", () => {
     const tree = render({ live: true, sessionStatus: codex });
-    expect(viewSwitch(tree)).toBeUndefined();
-    expect(byTestId(tree, "session-screen-layer")).toBeUndefined();
-    expect(find(tree, (n) => n.type === SessionScreen)).toBeUndefined();
+    expect(viewSwitch(tree)).toBeDefined();
+    const screen = find(tree, (n) => n.type === SessionScreen);
+    expect(screen).toBeDefined();
+    expect(screen.props.ask).toBeUndefined();
+    expect(screen.props.permissionCard).toBe(false);
+    // the composer and status line ride in the screen's footer
+    const footer = screen.props.footer;
+    expect(find(footer, (n) => n.type === Composer).props.slashList).toBe(
+      false,
+    );
+    expect(find(footer, (n) => n.type === StatusLine)).toBeUndefined();
     expect(byTestId(tree, "terminal-host")).toBeDefined();
   });
 
@@ -560,7 +570,11 @@ describe("TerminalPanel on a Codex session", () => {
       sessionStatus: { kind: "idle", call: "", agent: "claude" },
     });
     expect(viewSwitch(tree)).toBeDefined();
-    expect(find(tree, (n) => n.type === SessionScreen)).toBeDefined();
+    const screen = find(tree, (n) => n.type === SessionScreen);
+    expect(screen.props.permissionCard).toBe(true);
+    const footer = screen.props.footer;
+    expect(find(footer, (n) => n.type === Composer).props.slashList).toBe(true);
+    expect(find(footer, (n) => n.type === StatusLine)).toBeDefined();
   });
 });
 

@@ -64,6 +64,23 @@ describe("SessionScreen", () => {
     expect(html).toContain("waiting on you · Bash(npm test)");
   });
 
+  it("leaves the permission card out when the agent has none", () => {
+    const html = renderToStaticMarkup(
+      <SessionScreen
+        sessionKey="s"
+        items={[]}
+        status={{ kind: "blocked", call: "" }}
+        permissionCard={false}
+        onAskAnswer={noop}
+        onWrite={noop}
+        onShowRaw={noop}
+        footer={<div>FOOTER</div>}
+      />,
+    );
+    expect(html).not.toContain(">Yes<");
+    expect(html).toContain("waiting on you");
+  });
+
   // a Notification can move the status off "asking" while the question is
   // still open; the hook clears the ask itself when the tool ends
   it("shows the question card whenever an ask is open", () => {

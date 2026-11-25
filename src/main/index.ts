@@ -48,6 +48,7 @@ import { createSettle } from "./settle";
 import { deliverBriefing } from "./brief-delivery";
 import { isTrusted } from "./folder-trust";
 import { createPtyManager, type SpawnFn } from "./pty-manager";
+import { findCodexRollout, parseCodexLine } from "./agents/codex-transcript";
 import { createTranscriptFeed, newestTranscript } from "./transcript-feed";
 import { gitHead, toStatusLineView, userStatusLine } from "./status-line";
 import { feedStatusEvent } from "./feed-follow";
@@ -758,9 +759,23 @@ app.whenReady().then(async () => {
       path.join(transcriptDir(os.homedir(), info.cwd), sessionId, "subagents"),
     );
   }
+  // Codex hooks carry no transcript path, so the rollout is found by session
+  // id. The id is noted before the scan so hooks arriving meanwhile do not scan
+  // again, and forgotten when no file is there yet so the next hook retries.
+  const codexFollowed = new Map<string, string>();
+  function followCodex(key: string, sessionId: string): void {
+    if (!sessionId || codexFollowed.get(key) === sessionId) return;
+    codexFollowed.set(key, sessionId);
+    void findCodexRollout(os.homedir(), sessionId).then((file) => {
+      if (codexFollowed.get(key) !== sessionId || !ptyManager.has(key)) return;
+      if (file) void feed.follow(key, file, parseCodexLine);
+      else codexFollowed.delete(key);
+    });
+  }
   // the renderer caches per key, so a key that may be reused is cleared there too
   function stopFeed(key: string): void {
     feed.stop(key);
+    codexFollowed.delete(key);
     subagentWatch.stop(key);
     lastStatusLine.delete(key);
     send("transcript", key, [], true);
@@ -919,6 +934,8 @@ app.whenReady().then(async () => {
         commandWait.ran(s.sessionKey);
       pushStatus(status.applyStatus(s));
       followSubagents(s.sessionKey);
+      if (agentById(sessions.get(s.sessionKey)?.agent).id === "codex")
+        followCodex(s.sessionKey, status.sessionId(s.sessionKey));
       feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
       if (s.prompt !== undefined) send("prompt-submitted", s.sessionKey);
       // A finish is a Stop, and only a Stop carries a message. Read from the
@@ -1173,7 +1190,9 @@ app.whenReady().then(async () => {
       if (adapter.id !== "claude") readyGate.open(key);
       pendingInput.clear(key);
       if (ws.isSelf && resume === true) void followNewest(key, cwd);
-      if (opts.resumeId && adapter.features.transcript)
+      if (opts.resumeId && adapter.id === "codex")
+        followCodex(key, opts.resumeId);
+      if (opts.resumeId && adapter.id === "claude")
         void feed.follow(
           key,
           path.join(transcriptDir(os.homedir(), cwd), `${opts.resumeId}.jsonl`),
@@ -1210,7 +1229,7 @@ app.whenReady().then(async () => {
   function rememberClosed(key: string): void {
     const info = sessions.get(key);
     // ponytail: a closed Codex tab is not offered for resume; add agent to ClosedSession when that is wanted
-    if (info && !agentById(info.agent).features.transcript) return;
+    if (info && agentById(info.agent).id !== "claude") return;
     const sessionId = status.sessionId(key) || resumedWith.get(key);
     if (!info || !sessionId) return;
     const topic =
@@ -1583,7 +1602,7 @@ app.whenReady().then(async () => {
     // transcripts are filed by folder, so a worktree session's is its own
     const dir = transcriptDir(os.homedir(), saved.cwd);
     if (
-      adapter.features.transcript &&
+      adapter.id === "claude" &&
       !(await hasSessionTranscript(dir, saved.sessionId))
     )
       continue;

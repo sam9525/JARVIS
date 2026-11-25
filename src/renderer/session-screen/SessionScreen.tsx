@@ -99,6 +99,8 @@ type SessionScreenProps = {
   items: ScreenItem[];
   status: { kind: StatusKind; call: string; ended?: TurnEnd };
   ask?: AskPrompt;
+  // false for an agent whose permission prompt has no card; it is answered in the terminal
+  permissionCard?: boolean;
   onAskAnswer: (writes: string[]) => void | Promise<boolean | ReplyResult>;
   onOpenDoc?: (id: string, kind: DocKind) => void;
   onWrite: (data: string) => void;
@@ -111,6 +113,7 @@ export default function SessionScreen({
   items,
   status,
   ask,
+  permissionCard = true,
   onAskAnswer,
   onOpenDoc,
   onWrite,
@@ -202,7 +205,7 @@ export default function SessionScreen({
               />
             </div>
           )}
-          {status.kind === "blocked" && (
+          {permissionCard && status.kind === "blocked" && (
             <PermissionCard
               calls={openCalls(items)}
               onWrite={onWrite}

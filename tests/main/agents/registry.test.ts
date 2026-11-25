@@ -31,12 +31,12 @@ describe("agent registry", () => {
     expect(agentById("antigravity").id).toBe("antigravity");
   });
 
-  it("finds codex, which supports only resume", () => {
+  it("finds codex, which supports only the session view and resume", () => {
     const codex = agentById("codex");
     expect(codex.id).toBe("codex");
     const enabled = Object.entries(codex.features)
       .filter(([, on]) => on)
       .map(([name]) => name);
-    expect(enabled).toEqual(["resume"]);
+    expect(enabled).toEqual(["transcript", "resume"]);
   });
 });

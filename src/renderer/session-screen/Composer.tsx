@@ -38,6 +38,8 @@ type ComposerProps = {
   // a permission prompt or question is open, where Enter picks an option
   awaitingAnswer?: boolean;
   onError: (msg: string | null) => void;
+  // false for an agent whose commands and pickers are not Claude Code's
+  slashList?: boolean;
 };
 
 const IMAGE_EXT: Record<string, "png" | "jpg" | "gif" | "webp"> = {
@@ -68,6 +70,7 @@ export default function Composer({
   history = [],
   awaitingAnswer = false,
   onError,
+  slashList = true,
 }: ComposerProps) {
   const [text, setText] = useState(() => getDraft(sessionKey));
   const [caret, setCaret] = useState(text.length);
@@ -103,7 +106,7 @@ export default function Composer({
     setCaret(to);
   }, [text]);
 
-  const picker = closedFor === text ? null : pickerFor(text);
+  const picker = !slashList || closedFor === text ? null : pickerFor(text);
   useEffect(() => {
     if (picker !== "resume") return;
     let live = true;
@@ -118,7 +121,7 @@ export default function Composer({
     };
   }, [picker, sessionKey]);
 
-  const slashing = text.startsWith("/");
+  const slashing = slashList && text.startsWith("/");
   useEffect(() => {
     setCommands([]);
     if (!slashing) return;

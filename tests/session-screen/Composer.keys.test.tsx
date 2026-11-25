@@ -22,6 +22,7 @@ let onError: ReturnType<typeof vi.fn<(msg: string | null) => void>>;
 async function mount(
   currentModel = "",
   history: string[] = [],
+  slashList = true,
 ): Promise<HTMLTextAreaElement> {
   await act(async () => {
     root.render(
@@ -31,6 +32,7 @@ async function mount(
         currentModel={currentModel}
         onError={onError}
         history={history}
+        slashList={slashList}
       />,
     );
   });
@@ -226,6 +228,18 @@ describe("Composer keys", () => {
 });
 
 describe("Composer slash list", () => {
+  it("lists nothing and opens no picker when the agent has no / list", async () => {
+    const box = await mount("opus", [], false);
+    await type(box, "/wri");
+    await settle();
+    expect(listCommands).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain("/write-plan");
+    await type(box, "/model");
+    await press(box, "Enter");
+    await settle();
+    expect(ptyInput).toHaveBeenCalledWith(KEY, "/model");
+  });
+
   it("opens on / and Enter inserts the name without sending", async () => {
     const box = await mount();
     await type(box, "/wri");
