@@ -101,6 +101,7 @@ import {
 } from "../shared/session-key";
 import { readAiTitle, topicWord } from "./transcript-title";
 import { readsTopic } from "./topic-read";
+import { followsSubagents } from "./subagent-follow";
 import { createTts } from "./tts";
 import { MsEdgeTTS } from "msedge-tts";
 import { createEdgeTts } from "./edge-tts";
@@ -755,7 +756,8 @@ app.whenReady().then(async () => {
     const info = sessions.get(key);
     const sessionId = status.sessionId(key);
     if (!info || !sessionId || !ptyManager.has(key)) return;
-    if (agentById(info.agent).id !== "claude") return;
+    const ws = workspaces.find((w) => w.id === info.workspaceId);
+    if (!followsSubagents({ ws, agent: info.agent })) return;
     subagentWatch.follow(
       key,
       path.join(transcriptDir(os.homedir(), info.cwd), sessionId, "subagents"),
