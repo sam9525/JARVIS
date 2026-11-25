@@ -1,4 +1,5 @@
 ﻿import React, { useRef, useState } from "react";
+import { Marked } from "marked";
 import type { AskPrompt } from "../../main/ask-mapper";
 import { LBL_CY, LBL_DIM } from "./hud";
 import { docKindOf, type DocKind } from "./ask-doc";
@@ -44,6 +45,27 @@ export function pickAsk(
     group.find((a) => a.sessionKey === ownKey) ??
     group.sort((a, b) => b.ts - a.ts)[0];
   return pickFrom(open.filter((a) => a.source !== "text")) ?? pickFrom(open);
+}
+
+// raw HTML in a question is shown as text, never parsed into the panel
+const inlineMarked = new Marked({
+  async: false,
+  renderer: {
+    html: ({ text }) =>
+      text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;"),
+  },
+});
+
+// inline markdown only (bold, code, links); a newline becomes a line break
+function inlineHtml(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => inlineMarked.parseInline(line) as string)
+    .join("<br>");
 }
 
 // Claude Code appends this itself, and it needs typed prose rather than a
@@ -139,15 +161,14 @@ export default function AskPanel({
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-4">
       <div className={LBL_DIM}>{q.header || workspaceName}</div>
-      <p
+      <div
         data-testid="ask-question"
         className={
-          "m-0 text-[14px] leading-snug text-ink" +
+          "m-0 max-h-[40vh] overflow-y-auto text-[14px] leading-snug text-ink [&_code]:text-accent-soft" +
           (docKind === "release" ? " whitespace-pre-wrap" : "")
         }
-      >
-        {q.question}
-      </p>
+        dangerouslySetInnerHTML={{ __html: inlineHtml(q.question) }}
+      />
       <div className="flex flex-col gap-1.5">
         {q.options.map((o, i) => (
           <div
@@ -162,11 +183,15 @@ export default function AskPanel({
                 : "cursor-pointer transition-colors hover:border-accent")
             }
           >
-            <div className="text-[13px] text-ink">{o.label}</div>
+            <div
+              className="text-[13px] text-ink [&_code]:text-accent-soft"
+              dangerouslySetInnerHTML={{ __html: inlineHtml(o.label) }}
+            />
             {o.description && (
-              <div className="mt-0.5 text-[11px] text-ink-dim">
-                {o.description}
-              </div>
+              <div
+                className="mt-0.5 text-[11px] text-ink-dim [&_code]:text-accent-soft"
+                dangerouslySetInnerHTML={{ __html: inlineHtml(o.description) }}
+              />
             )}
           </div>
         ))}
