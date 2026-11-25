@@ -122,3 +122,52 @@ describe("gitWorkingDiff", () => {
     }
   });
 });
+
+describe("fresh repo, odd names, big diffs", () => {
+  async function freshRepo(): Promise<string> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-fresh-"));
+    git(dir, {}, "init", "-b", "trunk");
+    return dir;
+  }
+  const drop = (dir: string) =>
+    fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });
+
+  it("gitLog on a repo with no commits is ok and empty", async () => {
+    const dir = await freshRepo();
+    try {
+      const r = await gitLog(dir, { limit: 5 });
+      expect(r).toEqual({ ok: true, value: { branch: "trunk", commits: [] } });
+    } finally {
+      await drop(dir);
+    }
+  });
+
+  it("gitWorkingDiff on a repo with no commits lists untracked and staged files", async () => {
+    const dir = await freshRepo();
+    try {
+      await fs.writeFile(path.join(dir, "staged.txt"), "s\n");
+      git(dir, {}, "add", "staged.txt");
+      await fs.writeFile(path.join(dir, "loose.txt"), "l\n");
+      const r = await gitWorkingDiff(dir);
+      expect(r.ok).toBe(true);
+      expect(r.value.untracked).toEqual(["loose.txt"]);
+      expect(r.value.diff).toContain("+s");
+      expect(r.value.files).toBe(2);
+    } finally {
+      await drop(dir);
+    }
+  });
+
+  it("returns non-ASCII file names unquoted", async () => {
+    await fs.writeFile(path.join(root, "\u00e9.txt"), "x\n");
+    const r = await gitWorkingDiff(root);
+    expect(r.value.untracked).toEqual(["\u00e9.txt"]);
+  });
+
+  it("names an oversized diff in plain words", async () => {
+    await fs.writeFile(path.join(root, "a.txt"), "x".repeat(17 << 20) + "\n");
+    const r = await gitWorkingDiff(root);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe("diff too large to show");
+  });
+});

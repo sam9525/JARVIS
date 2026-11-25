@@ -21,16 +21,43 @@ const HASH = /^[0-9a-f]{7,40}$/;
 const RECORD = "\x1e";
 const FIELD = "\x1f";
 
+function failure(
+  err: { code?: string | number; killed?: boolean; message: string },
+  stderr: string,
+): Error {
+  if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+    return new Error("diff too large to show");
+  if (err.killed) return new Error("git took too long");
+  return new Error(stderr.trim() || err.message);
+}
+
+// quotepath off keeps non-ASCII names literal; no optional locks so a read
+// never writes index.lock under a running agent
 function run(cwd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       "git",
-      args,
-      { cwd, timeout: 5000, windowsHide: true, maxBuffer: 16 << 20 },
+      ["-c", "core.quotepath=false", ...args],
+      {
+        cwd,
+        timeout: 5000,
+        windowsHide: true,
+        maxBuffer: 16 << 20,
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+      },
       (err, stdout, stderr) =>
-        err ? reject(new Error(stderr.trim() || err.message)) : resolve(stdout),
+        err ? reject(failure(err, stderr)) : resolve(stdout),
     );
   });
+}
+
+async function hasHead(cwd: string): Promise<boolean> {
+  try {
+    await run(cwd, ["rev-parse", "--verify", "-q", "HEAD"]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function attempt<T>(
@@ -93,6 +120,11 @@ export function gitLog(
     ];
     if (opts.since !== undefined)
       args.push(`--since=${new Date(opts.since).toISOString()}`);
+    if (!(await hasHead(cwd))) {
+      // a fresh repo has a branch name but no commits; a non-repo still fails here
+      const branch = await run(cwd, ["symbolic-ref", "--short", "HEAD"]);
+      return { branch: branch.trim(), commits: [] };
+    }
     const [branch, out] = await Promise.all([
       run(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]),
       run(cwd, args),
@@ -112,6 +144,7 @@ export function gitShow(
       "show",
       "--no-color",
       "--no-ext-diff",
+      "--no-textconv",
       `--format=${RECORD}%s${FIELD}%b${RECORD}`,
       hash,
     ]);
@@ -126,13 +159,15 @@ export function gitWorkingDiff(
   cwd: string,
 ): Promise<GitResult<{ diff: string; untracked: string[]; files: number }>> {
   return attempt({ diff: "", untracked: [], files: 0 }, async () => {
+    // with no commit yet, the index is all there is to compare
+    const base = (await hasHead(cwd)) ? "HEAD" : "--cached";
     const [diff, names, others] = await Promise.all([
-      run(cwd, ["diff", "--no-color", "--no-ext-diff", "HEAD"]),
-      run(cwd, ["diff", "--name-only", "HEAD"]),
-      run(cwd, ["ls-files", "--others", "--exclude-standard"]),
+      run(cwd, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", base]),
+      run(cwd, ["diff", "--name-only", "-z", base]),
+      run(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]),
     ]);
-    const untracked = others.split("\n").filter(Boolean);
-    const changed = names.split("\n").filter(Boolean).length;
+    const untracked = others.split("\0").filter(Boolean);
+    const changed = names.split("\0").filter(Boolean).length;
     return { diff, untracked, files: changed + untracked.length };
   });
 }
