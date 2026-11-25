@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import type { Todo, TodoOp, TodoOpResult } from "../../shared/types";
 
 const NO_HUE = "#5a7a8a";
@@ -11,6 +11,7 @@ export default function TodoView({
   onOp,
   onEdit,
   onClose,
+  onContentHeight,
 }: {
   todo: Todo;
   /** "" for Personal */
@@ -19,8 +20,49 @@ export default function TodoView({
   onOp(op: TodoOp): Promise<TodoOpResult>;
   onEdit(): void;
   onClose(): void;
+  /** The height at which nothing scrolls; sent on mount and when it changes. */
+  onContentHeight?(px: number): void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLParagraphElement>(null);
+  const reportRef = useRef(onContentHeight);
+  reportRef.current = onContentHeight;
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const text = textRef.current;
+    if (!root || !text) return;
+    let last = -1;
+    const measure = () => {
+      const style = getComputedStyle(root);
+      const rows = [...root.children];
+      const gap = parseFloat(style.rowGap) || 0;
+      const others = rows
+        .filter((row) => row !== text)
+        .reduce((sum, row) => sum + (row as HTMLElement).offsetHeight, 0);
+      // flex-1 stretches the text to the panel, so read it at its own size
+      text.style.flex = "none";
+      const textHeight = text.scrollHeight;
+      text.style.flex = "";
+      const px = Math.ceil(
+        textHeight +
+          others +
+          gap * (rows.length - 1) +
+          (parseFloat(style.paddingTop) || 0) +
+          (parseFloat(style.paddingBottom) || 0),
+      );
+      if (px === last) return;
+      last = px;
+      reportRef.current?.(px);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [todo, error]);
 
   const remove = async () => {
     const r = await onOp({ kind: "delete", line: todo.line, raw: todo.raw });
@@ -30,10 +72,12 @@ export default function TodoView({
 
   return (
     <div
+      ref={rootRef}
       data-testid="todo-view"
       className="flex h-full flex-col gap-2 px-2.5 pt-2 pb-2.5 text-[12px]"
     >
       <p
+        ref={textRef}
         className={`min-h-0 flex-1 overflow-y-auto text-[13px] leading-normal break-words whitespace-pre-wrap ${todo.done ? "text-ink-dim line-through" : "text-ink"}`}
       >
         {todo.text}
