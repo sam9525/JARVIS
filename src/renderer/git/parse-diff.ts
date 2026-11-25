@@ -25,11 +25,11 @@ export function looksLikeDiff(text: string): boolean {
   );
 }
 
-function cleanPath(raw: string): string {
+function cleanPath(raw: string, stripPrefix = true): string {
   let p = raw.split("\t")[0].trim();
   if (p.startsWith('"') && p.endsWith('"')) p = p.slice(1, -1);
   if (p === "/dev/null") return p;
-  return p.replace(/^[ab]\//, "");
+  return stripPrefix ? p.replace(/^[ab]\//, "") : p;
 }
 
 function newFile(oldPath = "", newPath = ""): DiffFile {
@@ -44,8 +44,14 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
   let oldLeft = 0;
   let newLeft = 0;
 
-  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+  const all = text.replace(/\r\n/g, "\n").split("\n");
+  if (all[all.length - 1] === "") all.pop();
+  let inHunk = false;
+
+  for (let i = 0; i < all.length; i++) {
+    const line = all[i];
     if (line.startsWith("diff --git ")) {
+      inHunk = false;
       const m = /^diff --git (.+?) (b\/.+|"b\/.+")$/.exec(line);
       cur = newFile(m ? cleanPath(m[1]) : "", m ? cleanPath(m[2]) : "");
       files.push(cur);
@@ -58,6 +64,7 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
         cur = newFile();
         files.push(cur);
       }
+      inHunk = true;
       oldNo = Number(hunk[1]);
       newNo = Number(hunk[3]);
       oldLeft = hunk[2] === undefined ? 1 : Number(hunk[2]);
@@ -70,7 +77,13 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
         cur.lines.push({ kind: "meta", text: line });
       continue;
     }
-    if (cur && (oldLeft > 0 || newLeft > 0)) {
+    // LLM-written fences often have wrong counts, so a hunk body runs until a
+    // real header; the counts only decide whether a blank line is context
+    const isHeaderPair =
+      line.startsWith("--- ") &&
+      all[i + 1]?.startsWith("+++ ") &&
+      HUNK.test(all[i + 2] ?? "");
+    if (cur && inHunk && !isHeaderPair) {
       const mark = line[0];
       const body = line.slice(1);
       if (mark === "+") {
@@ -85,7 +98,7 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
         oldLeft--;
         continue;
       }
-      if (mark === " " || line === "") {
+      if (mark === " " || (line === "" && (oldLeft > 0 || newLeft > 0))) {
         cur.lines.push({
           kind: "ctx",
           text: body,
@@ -98,6 +111,7 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
       }
     }
     if (line.startsWith("--- ")) {
+      inHunk = false;
       if (!cur || cur.lines.length > 0) {
         cur = newFile();
         files.push(cur);
@@ -106,9 +120,11 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
     } else if (line.startsWith("+++ ") && cur) {
       cur.newPath = cleanPath(line.slice(4));
     } else if (cur && line.startsWith("rename from ")) {
-      cur.oldPath = cleanPath(line.slice(12));
+      cur.oldPath = cleanPath(line.slice(12), false);
     } else if (cur && line.startsWith("rename to ")) {
-      cur.newPath = cleanPath(line.slice(10));
+      cur.newPath = cleanPath(line.slice(10), false);
+    } else if (cur && line === "GIT binary patch") {
+      cur.binary = true;
     } else if (cur && /^Binary files .* differ$/.test(line)) {
       cur.binary = true;
     }

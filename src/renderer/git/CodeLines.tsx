@@ -25,12 +25,29 @@ function prefixOf(kind: DiffLine["kind"]): string {
   return "";
 }
 
+function gutterWidth(largest: number): string {
+  return `${String(largest).length + 1}ch`;
+}
+
+function TruncatedRow({ label }: { label: string }) {
+  return (
+    <div data-row="truncated" className={`col-span-full text-ink-dim ${TEXT}`}>
+      {label}
+    </div>
+  );
+}
+
 function DiffRows({ diff }: { diff: DiffLine[] }) {
   const shown = diff.slice(0, MAX_DIFF_ROWS);
+  const largest = shown.reduce(
+    (max, l) => Math.max(max, l.oldNo ?? 0, l.newNo ?? 0),
+    1,
+  );
+  const gutter = gutterWidth(largest);
   return (
     <div
       className={GRID}
-      style={{ gridTemplateColumns: "26px 26px minmax(0, 1fr)" }}
+      style={{ gridTemplateColumns: `${gutter} ${gutter} minmax(0, 1fr)` }}
     >
       {shown.map((line, i) =>
         line.kind === "hunk" || line.kind === "meta" ? (
@@ -43,41 +60,42 @@ function DiffRows({ diff }: { diff: DiffLine[] }) {
           </div>
         ) : (
           <div key={i} data-row={line.kind} className="contents">
-            <span className={NUMBER}>{line.oldNo ?? ""}</span>
-            <span className={NUMBER}>{line.newNo ?? ""}</span>
+            <span aria-hidden="true" className={NUMBER}>
+              {line.oldNo ?? ""}
+            </span>
+            <span aria-hidden="true" className={NUMBER}>
+              {line.newNo ?? ""}
+            </span>
             <span className={`${TEXT} ${toneOf(line.kind)}`}>
               {prefixOf(line.kind) + line.text}
             </span>
           </div>
         ),
       )}
-      {diff.length > MAX_DIFF_ROWS && (
-        <div
-          data-row="truncated"
-          className={`col-span-full text-ink-dim ${TEXT}`}
-        >
-          diff truncated
-        </div>
-      )}
+      {diff.length > MAX_DIFF_ROWS && <TruncatedRow label="diff truncated" />}
     </div>
   );
 }
 
 function PlainRows({ code, startLine }: { code: string; startLine: number }) {
-  const lines = code.split("\n");
-  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-  const width = String(startLine + lines.length - 1).length + 1;
+  const all = code.split("\n").map((l) => l.replace(/\r$/, ""));
+  if (all.length > 1 && all[all.length - 1] === "") all.pop();
+  const lines = all.slice(0, MAX_DIFF_ROWS);
+  const width = gutterWidth(startLine + lines.length - 1);
   return (
     <div
       className={GRID}
-      style={{ gridTemplateColumns: `${width}ch minmax(0, 1fr)` }}
+      style={{ gridTemplateColumns: `${width} minmax(0, 1fr)` }}
     >
       {lines.map((text, i) => (
         <div key={i} data-row="code" className="contents">
-          <span className={NUMBER}>{startLine + i}</span>
+          <span aria-hidden="true" className={NUMBER}>
+            {startLine + i}
+          </span>
           <span className={`${TEXT} text-ink-dim`}>{text}</span>
         </div>
       ))}
+      {all.length > MAX_DIFF_ROWS && <TruncatedRow label="code truncated" />}
     </div>
   );
 }

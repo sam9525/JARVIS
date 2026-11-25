@@ -39,6 +39,30 @@ describe("CodeLines", () => {
     expect(rows[1].children[0].textContent).toBe("8");
   });
 
+  it("caps plain code and strips carriage returns", () => {
+    const code = Array.from({ length: 2500 }, () => "x\r").join("\n");
+    const host = render(<CodeLines code={code} />);
+    expect(host.querySelectorAll('[data-row="code"]')).toHaveLength(2000);
+    expect(host.querySelector('[data-row="truncated"]')).not.toBeNull();
+    expect(
+      host.querySelector('[data-row="code"]')?.children[1].textContent,
+    ).toBe("x");
+  });
+
+  it("hides every gutter cell from assistive tech", () => {
+    const diff: DiffLine[] = [
+      { kind: "del", text: "a", oldNo: 1 },
+      { kind: "add", text: "b", newNo: 1 },
+    ];
+    const host = render(<CodeLines diff={diff} />);
+    for (const row of host.querySelectorAll(
+      '[data-row="del"],[data-row="add"]',
+    )) {
+      expect(row.children[0].getAttribute("aria-hidden")).toBe("true");
+      expect(row.children[1].getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
   it("caps a long diff at 2000 rows plus a truncated row", () => {
     const diff: DiffLine[] = Array.from({ length: 2500 }, (_, i) => ({
       kind: "ctx",

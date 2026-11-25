@@ -90,6 +90,39 @@ describe("parseUnifiedDiff", () => {
   });
 });
 
+describe("parseUnifiedDiff with wrong counts", () => {
+  it("keeps every line when the counts are too small", () => {
+    const [f] = parseUnifiedDiff("@@ -10 +10 @@\n a\n-b\n+c\n+d\n e\n");
+    expect(f.lines).toHaveLength(6);
+    expect(f.added).toBe(2);
+  });
+
+  it("adds no phantom row when the counts are too large", () => {
+    const [f] = parseUnifiedDiff("@@ -1,9 +1,9 @@\n a\n+b\n");
+    expect(f.lines.map((l) => l.kind)).toEqual(["hunk", "ctx", "add"]);
+  });
+
+  it("parses a removed line starting with dashes as a deletion", () => {
+    const [f] = parseUnifiedDiff("@@ -1,2 +1,1 @@\n--- note\n keep\n");
+    expect(f.lines[1]).toMatchObject({ kind: "del", text: "-- note" });
+  });
+
+  it("still starts a new file at a header pair inside the previous hunk", () => {
+    const files = parseUnifiedDiff(
+      "@@ -1 +1 @@\n-a\n+b\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-c\n+d\n",
+    );
+    expect(files).toHaveLength(2);
+  });
+
+  it("keeps a/ and b/ in rename paths and flags git binary patches", () => {
+    const [r, b] = parseUnifiedDiff(
+      "diff --git a/a/x b/b/x\nrename from a/x\nrename to b/x\ndiff --git a/i b/i\nGIT binary patch\n",
+    );
+    expect([r.oldPath, r.newPath]).toEqual(["a/x", "b/x"]);
+    expect(b.binary).toBe(true);
+  });
+});
+
 describe("looksLikeDiff", () => {
   it("detects headers and hunks only", () => {
     expect(looksLikeDiff("diff --git a/a b/a\n")).toBe(true);
