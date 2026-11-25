@@ -98,6 +98,20 @@ describe("Composer file drop", () => {
     expect(ptyInput).not.toHaveBeenCalled();
   });
 
+  it("focuses the box with the caret after the inserted paths", async () => {
+    const box = await mount();
+    paths = { "a.txt": "C:/a.txt" };
+    await drop(box, [file("a.txt")]);
+    expect(document.activeElement).toBe(box);
+    expect(box.selectionStart).toBe("C:/a.txt ".length);
+  });
+
+  it("names every skipped file in one message", async () => {
+    const box = await mount();
+    await drop(box, [file("a.zip"), file("b.zip")]);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith("could not attach a.zip, b.zip");
+  });
   it("saves a path-less image and inserts the saved path", async () => {
     const box = await mount();
     await drop(box, [file("shot.png", "image/png")]);

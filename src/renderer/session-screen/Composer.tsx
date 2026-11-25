@@ -416,6 +416,7 @@ export default function Composer({
     const selectionStart = boxRef.current?.selectionStart ?? text.length;
     const selectionEnd = boxRef.current?.selectionEnd ?? selectionStart;
     const paths: string[] = [];
+    const skipped: string[] = [];
     for (const file of dropped) {
       const diskPath = window.jarvis.pathForFile(file);
       if (diskPath) {
@@ -427,11 +428,14 @@ export default function Composer({
         if (!ext) throw new Error("not an image");
         paths.push(await saveImage(file, ext));
       } catch {
-        onError(`could not attach ${file.name}`);
+        skipped.push(file.name || "a dropped item");
       }
     }
+    if (skipped.length) onError(`could not attach ${skipped.join(", ")}`);
     const inserted = dropInsertion(paths);
-    if (inserted) insertAtSelection(inserted, selectionStart, selectionEnd);
+    if (!inserted) return;
+    insertAtSelection(inserted, selectionStart, selectionEnd);
+    boxRef.current?.focus();
   }
 
   return (
@@ -508,7 +512,7 @@ export default function Composer({
           className="block min-h-[54px] max-h-[min(60cqh,calc(100cqh_-_130px))] w-full [field-sizing:content] resize-none border border-accent bg-transparent px-2.5 py-2 font-sans text-[12.5px] text-ink outline-none placeholder:text-ink-dim"
         />
         {dragging && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 border border-dashed border-accent bg-accent/5">
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 border border-dashed border-accent bg-[color-mix(in_srgb,var(--color-accent)_5%,var(--color-abyss))]">
             <svg
               aria-hidden="true"
               width="16"

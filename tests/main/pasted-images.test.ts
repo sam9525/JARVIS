@@ -27,6 +27,13 @@ describe("savePastedImage", () => {
     expect([...(await fs.readFile(file))]).toEqual([1, 2, 3]);
   });
 
+  it("keeps both files when two saves share a timestamp", async () => {
+    const first = await savePastedImage(dir, new Uint8Array([1]), "png", 7);
+    const second = await savePastedImage(dir, new Uint8Array([2]), "png", 7);
+    expect(second).not.toBe(first);
+    expect([...(await fs.readFile(first))]).toEqual([1]);
+    expect([...(await fs.readFile(second))]).toEqual([2]);
+  });
   it("refuses a file over 20 MiB", async () => {
     await expect(
       savePastedImage(dir, new Uint8Array(20 * 1024 * 1024 + 1), "jpg", 1),
