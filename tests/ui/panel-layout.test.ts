@@ -9,7 +9,9 @@ import {
   SNAP_PX,
   TITLE_BAR_H,
   TOP_INSET,
+  VIEW_W,
   besideTodos,
+  fittedView,
   Z_BASE,
   clampAll,
   clampToViewport,
@@ -534,5 +536,34 @@ describe("besideTodos", () => {
 
   it("stays tall enough for the chips beside a short list", () => {
     expect(besideTodos(at(600, 200, 380, 150), VP).h).toBe(320);
+  });
+});
+
+describe("fittedView", () => {
+  it("centres a box sized from its content plus the title bar", () => {
+    expect(fittedView(VIEW_W, 200, VP, 25)).toEqual({
+      w: 380,
+      h: 238,
+      x: 610,
+      y: 331,
+      collapsed: false,
+      z: 25,
+    });
+  });
+  it("caps the height at the space between the top line and the bezel", () => {
+    const p = fittedView(VIEW_W, 5000, VP, 1);
+    expect(p.h).toBe(VP.height - TOP_INSET - BEZEL_INSET);
+    expect(p.y).toBe(TOP_INSET);
+  });
+  it("floors the height at MIN_H", () => {
+    expect(fittedView(VIEW_W, 0, VP, 1).h).toBe(MIN_H);
+  });
+  it("keeps a too-wide request inside the bezel", () => {
+    expect(fittedView(3000, 200, VP, 1).w).toBe(VP.width - 20);
+  });
+  it("lets the view panel change width when the window is rescaled", () => {
+    const view = fittedView(VIEW_W, 200, VP, 1);
+    const out = rescaleAll({ view }, VP, { width: 3200, height: 900 });
+    expect(out.view?.w).toBeGreaterThan(VIEW_W);
   });
 });

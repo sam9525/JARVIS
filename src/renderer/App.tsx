@@ -75,7 +75,8 @@ import {
   ASK_Z,
   SETTINGS_Z,
   besideTodos,
-  centredView,
+  fittedView,
+  VIEW_W,
   clampToViewport,
   defaultPanel,
   grabTarget,
@@ -411,7 +412,10 @@ export default function App() {
     setFocusedPanel("view");
     setPanels(
       raise(
-        { ...panels, view: centredView(panelState("todos"), viewport) },
+        {
+          ...panels,
+          view: fittedView(VIEW_W, 0, viewport, panelState("todos").z),
+        },
         "view",
       ),
     );
