@@ -94,6 +94,11 @@ function joinLooseLists(paragraphs: string[][]): string[][] {
   return joined;
 }
 
+// A tail that opens with a follow-up phrase belongs to the question, however long.
+// ponytail: fixed follow-up phrases from real replies; add one when a real miss shows a new opener.
+const FOLLOW_UP =
+  /^(for example|for instance|my suggestion|if so|if not|or\b)/i;
+
 // "?" ends the text, or one short sentence on the same line follows the last
 // "?". A sentence-ending "?" touches a word and is followed by a space, a closer
 // or the end, so "a ? b" and "a?b=1" are not one.
@@ -102,7 +107,10 @@ function endsOnQuestion(text: string): boolean {
   const mark = [...text.matchAll(/\S\?(?=[\s)\]"'*_`]|$)/g)].pop();
   if (!mark) return false;
   const tail = text.slice(mark.index + 2).trimEnd();
-  return /^[^\S\n]*\S[^?\n]{0,79}$/.test(tail);
+  return (
+    /^[^\S\n]*\S[^?\n]{0,79}$/.test(tail) ||
+    FOLLOW_UP.test(tail.replace(/^[*_`)\]"'\s]+/, ""))
+  );
 }
 
 // ponytail: a statement naming "A or B" reads as a question; tighten to a request verb if that shows up live.
@@ -191,12 +199,22 @@ function askingText(asking: string): string {
   return kept.length > 0 ? kept.join("\n") : (lines.at(-1) ?? []).join(" ");
 }
 
+const hasAskingSentence = (text: string): boolean =>
+  text
+    .split("\n")
+    .flatMap(sentencesOf)
+    .some((s) => ASKS.test(s));
+
+// A closing marker such as INGEST_COMPLETE is machine output, not part of the reply.
+const TRAILING_MARKER = /\n\s*[A-Z][A-Z0-9_]{2,}\s*$/;
+
 // A turn that stops on a plain-text question either ends its last paragraph with
 // "?", or ends on a list introduced by a "?" line. Options come from the list
 // after the question, else from a list directly before the question paragraph.
 export function parseTextQuestion(text: string): TextQuestion | null {
   const paragraphs = joinLooseLists(
     withoutCodeAndQuotes(text)
+      .replace(TRAILING_MARKER, "")
       .split(/\n\s*\n/)
       .map((p) => p.split("\n").filter((l) => l.trim() !== ""))
       .filter((lines) => lines.length > 0),
@@ -212,14 +230,28 @@ export function parseTextQuestion(text: string): TextQuestion | null {
         : (paragraphs[paragraphs.length - 2] ?? []).join("\n");
     const question = above.trim();
     const questionLine = question.split("\n").pop() ?? "";
+    const introducesList =
+      endsWith(question, /[:*_\s]+$/) ||
+      (/:[*_\s]*$/.test(question) && hasAskingSentence(question));
     if (
       !HEADING.test(questionLine) &&
       !BOLD_ONLY.test(questionLine) &&
-      endsWith(question, /[:*_\s]+$/)
+      introducesList
     ) {
       return {
         question: askingText(question),
         options: capOptions(list.items),
+      };
+    }
+    // A list whose items each ask something is the question, under any label.
+    if (
+      list.items.every((item) =>
+        hasAskingSentence(`${item.label} ${item.description}`),
+      )
+    ) {
+      return {
+        question: askingText(last.slice(list.start).join("\n")),
+        options: [],
       };
     }
   }

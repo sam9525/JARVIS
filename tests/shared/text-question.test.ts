@@ -201,6 +201,17 @@ describe("parseTextQuestion: real questions", () => {
     expect(q).not.toBeNull();
     expect(q?.options.map((o) => o.reply)).toEqual(["A", "B"]);
   });
+
+  it("a follow-up tail never makes a code-only question count", () => {
+    expect(
+      parseTextQuestion(
+        "Run `which node?` first. For example, in a new shell.",
+      ),
+    ).toBeNull();
+    expect(
+      parseTextQuestion("```\nok?\n```\n\nFor example, run it twice."),
+    ).toBeNull();
+  });
 });
 
 type RealCase = {

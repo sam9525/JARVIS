@@ -205,5 +205,84 @@
     "source": "JARVIS 2026-11-17",
     "message": "**2. One question you can answer any time**\n**Explain** - In `agy`, when a permission prompt shows \"1. Yes, run command / 2. No, cancel\", which keys answer it for you: Enter, the digits 1 and 2, or other keys? Does a Windows pop-up appear when the prompt opens?\n**Explain** - I assume Enter and the digits. If other keys also answer it, the card stays on \"waiting on you\" a little longer after your answer.\n**Next** - Nothing is blocked. Answer the question in point 2 when you next use `agy`.",
     "expect": null
+  },
+  {
+    "name": "question then \"For example\" options",
+    "source": "JARVIS 2026-11",
+    "message": "What do you want done? For example, show a working state from the hook status as soon as the prompt is submitted, or stop the \"Thinking…\" line from lingering after the turn ends. If the missing item 1 or the question that came with the list changes the picture, paste it and I'll pick it up.",
+    "expect": {
+      "question": "What do you want done?",
+      "options": []
+    }
+  },
+  {
+    "name": "question then \"For example\" ideas, after a list",
+    "source": "Python-patreon-downloader 2026-11",
+    "message": "What would you like me to do with these? For example, I could update the notes in `memory/raw/2026-11-04.md`, check item 9 against the code, or finish and merge `feature/collections`.",
+    "expect": {
+      "question": "What would you like me to do with these?",
+      "options": []
+    }
+  },
+  {
+    "name": "question then \"My suggestion\" and \"Or\"",
+    "source": "JARVIS 2026-11",
+    "message": "One is yours to decide. Today the main agent gets the same fixed \"finished\" wake-up line however the turn ended. `jarvis_list` reports the session as plain `idle` in all three cases. So when a delegate hits a rate limit or asks you something in prose, the agent believes the work is done and may move on or send a follow-up.\n\nShould the main agent be told how the turn ended? My suggestion: add an `ended` field (\"finished\", \"question\" or \"failed\", plus the error name) to what `jarvis_watch` and `jarvis_list` already return. The fixed nudge line wouldn't change. Or keep the agent's side exactly as it is.",
+    "expect": {
+      "question": "Should the main agent be told how the turn ended?",
+      "options": []
+    }
+  },
+  {
+    "name": "question then \"If so\" consequence",
+    "source": "JARVIS 2026-11",
+    "message": "## Decision for you\nDid you actually want the inbox to clear after one hour? If so, that's a design change, and `EXPIRE_MS` also controls when messages clear in open terminals, so the two would need to be considered together. If 6 hours is still right, mismatches 1 and 2 are the ones worth fixing, and saving the message's own timestamp, which restore currently ignores, would likely solve both.",
+    "expect": {
+      "question": "Did you actually want the inbox to clear after one hour?",
+      "options": []
+    }
+  },
+  {
+    "name": "bold \"Questions for you\" over a list of questions",
+    "source": "Python-patreon-downloader 2026-11",
+    "message": "**Questions for you**\n- Should I commit this once your test download works? It would include the regenerated spec, and I'd run the required pre-commit checks first.\n- Do you want `build_windows.bat` tracked in git? It's still ignored by `*.bat`, so the gdown and `pyqtdarktheme` fixes in it stay on this machine unless you add a `.gitignore` exception.",
+    "expect": {
+      "question": "Should I commit this once your test download works?\nDo you want `build_windows.bat` tracked in git?",
+      "options": []
+    }
+  },
+  {
+    "name": "bold question ending on \"three options:\" over a list",
+    "source": "second-brain-distill 2026-11",
+    "message": "**How should the compressed `.jsonl.zst` files be handled?** You have three options:\n- Skip them and print a one-line notice.\n- Read them with the stdlib `compression.zstd` when the interpreter is Python 3.14+, and skip them on older versions.\n- Add the `zstandard` package, which would break the project's \"stdlib only at runtime\" rule.",
+    "expect": {
+      "question": "**How should the compressed `.jsonl.zst` files be handled?** You have three options:",
+      "options": [
+        "Skip them and print a one-line notice.",
+        "Read them with the stdlib `compression.zstd` when the interpreter is Python 3.14+, and skip them on older versions.",
+        "Add the `zstandard` package, which would break the project's \"stdlib only at runtime\" rule."
+      ]
+    }
+  },
+  {
+    "name": "question then a lone ALL-CAPS marker line",
+    "source": "Obsidian-valut 2026-11",
+    "message": "Separately: the `gitnexus analyze` first-run crash and the limit mix-up stay in the raw note only, with no topic page yet. Do you want a topic page for them?\n\nINGEST_COMPLETE",
+    "expect": {
+      "question": "Do you want a topic page for them?",
+      "options": []
+    }
+  },
+  {
+    "name": "closed: bold question answered in the same paragraph",
+    "source": "JARVIS-scratch 2026-11",
+    "message": "**Do JARVIS and its sessions need a restart?** Yes. JARVIS and every session it starts need a restart, and so does Antigravity, since JARVIS gets its PATH from there. You don't need to reboot or sign out of Windows, because Explorer picks up the Machine PATH change on its own. Until you restart, `\"C:\\Program Files\\GitHub CLI\\gh.exe\"` by full path works in this session.",
+    "expect": null
+  },
+  {
+    "name": "closed: question mid-explanation then a **Next** statement",
+    "source": "JARVIS 2026-11",
+    "message": "**2. One question you can answer any time**\n**Explain** - In `agy`, when a permission prompt shows \"1. Yes, run command / 2. No, cancel\", which keys answer it for you: Enter, the digits 1 and 2, or other keys? Does a Windows pop-up appear when the prompt opens?\n**Explain** - I assume Enter and the digits. If other keys also answer it, the card stays on \"waiting on you\" a little longer after your answer.\n**Next** - Nothing is blocked. Answer the question in point 2 when you next use `agy`.",
+    "expect": null
   }
 ]
