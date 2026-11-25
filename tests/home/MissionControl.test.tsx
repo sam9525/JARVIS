@@ -677,9 +677,69 @@ describe("MissionControl agent counter line", () => {
     );
   });
 
-  it("shows zeros when no counts are given and drops the single mark", () => {
+  it("shows zeros when no counts are given", () => {
     render(<MissionControl {...(props() as any)} />);
     expect(screen.byTestId("agent-count-w1-claude").text).toBe("Claude 0");
+  });
+
+  it("separates the three agents with a dot", () => {
+    render(<MissionControl {...(props() as any)} />);
+    expect(screen.byTestId("agent-counts-w1").text).toBe(
+      "Claude 0·Codex 0·Antigravity 0",
+    );
+  });
+
+  it("marks no card by its session's agent", () => {
+    const session = (agent: string) => ({
+      key: "k",
+      label: "main",
+      kind: "working",
+      live: true,
+      call: "",
+      since: 0,
+      worktree: false,
+      agent,
+    });
+    render(
+      <MissionControl
+        {...(props({
+          statuses: [
+            status({ workspaceId: "w1", sessions: [session("codex")] as any }),
+            status({
+              workspaceId: "w2",
+              sessions: [session("antigravity")] as any,
+            }),
+          ],
+        }) as any)}
+      />,
+    );
     expect(() => screen.byTestId("codex-mark-w1")).toThrow();
+    expect(() => screen.byTestId("codex-mark-w2")).toThrow();
+  });
+});
+
+describe("MissionControl strip with an index button", () => {
+  it("renders no strip over the index button, which stays clickable", () => {
+    const onIndex = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <MissionControl
+        {...(props({
+          graphs: new Map<string, VaultGraph>([
+            ["w2", { nodes: [], edges: [] }],
+          ]),
+          subagentsOf: (w: string) => (w === "w2" ? subs(2) : []),
+          onIndex,
+          onSelect,
+        }) as any)}
+      />,
+    );
+    expect(() => screen.byTestId("subagent-row")).toThrow();
+    expect(() => screen.byTestId("subagents-w2")).toThrow();
+    screen
+      .byTestId("index-button")
+      .props.onClick({ stopPropagation: () => {} });
+    expect(onIndex).toHaveBeenCalledWith("w2");
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

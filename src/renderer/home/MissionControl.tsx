@@ -258,7 +258,7 @@ export default function MissionControl({
                     ready={snapshotsReady}
                   />
                 )}
-                {subagents.length > 0 && (
+                {subagents.length > 0 && !needsIndex && (
                   <div
                     data-testid={`subagents-${ws.id}`}
                     className="absolute inset-x-0 bottom-0 flex flex-col gap-[3px] border-t border-edge bg-abyss/90 px-[7px] py-[5px] font-mono text-[10px]"
@@ -290,17 +290,22 @@ export default function MissionControl({
                 )}
               </div>
 
-              <div className="flex gap-2.5 font-mono text-[10px] uppercase tracking-wider">
-                {AGENT_IDS.map((id) => {
+              <div
+                data-testid={`agent-counts-${ws.id}`}
+                className="flex gap-2.5 font-mono text-[10px] uppercase tracking-wider"
+              >
+                {AGENT_IDS.map((id, i) => {
                   const n = agentCount?.[id] ?? 0;
                   return (
-                    <span
-                      key={id}
-                      data-testid={`agent-count-${ws.id}-${id}`}
-                      className={n > 0 ? "text-accent" : "text-ink-dim"}
-                    >
-                      {AGENT_LABELS[id]} {n}
-                    </span>
+                    <React.Fragment key={id}>
+                      {i > 0 && <span className="text-ink-dim">·</span>}
+                      <span
+                        data-testid={`agent-count-${ws.id}-${id}`}
+                        className={n > 0 ? "text-accent" : "text-ink-dim"}
+                      >
+                        {AGENT_LABELS[id]} {n}
+                      </span>
+                    </React.Fragment>
                   );
                 })}
               </div>
