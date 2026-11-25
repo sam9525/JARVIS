@@ -1,6 +1,7 @@
 export function dropInsertion(paths: string[]): string {
   return paths
-    .map((path) => (path.includes(" ") ? `"${path}"` : path))
+    .filter((path) => path !== "")
+    .map((path) => (/\s/.test(path) ? `"${path}"` : path))
     .map((path) => `${path} `)
     .join("");
 }
