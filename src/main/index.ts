@@ -100,6 +100,7 @@ import {
   sessionKey,
 } from "../shared/session-key";
 import { readAiTitle, topicWord } from "./transcript-title";
+import { readsTopic } from "./topic-read";
 import { createTts } from "./tts";
 import { MsEdgeTTS } from "msedge-tts";
 import { createEdgeTts } from "./edge-tts";
@@ -848,15 +849,15 @@ app.whenReady().then(async () => {
   async function onStop(s: StatusEvent, message: string): Promise<void> {
     const ws = workspaces.find((w) => w.id === s.workspaceId);
     const { label } = parseSessionKey(s.sessionKey, [s.workspaceId]);
+    const agent = sessions.get(s.sessionKey)?.agent;
+    const { transcriptPath } = s;
     if (
       ws &&
-      !ws.isSelf &&
-      !ws.isScratch &&
-      label !== MAIN_LABEL &&
-      s.transcriptPath
+      transcriptPath &&
+      readsTopic({ ws, label, agent, transcriptPath })
     ) {
       try {
-        const title = await readAiTitle(s.transcriptPath);
+        const title = await readAiTitle(transcriptPath);
         const word = topicWord(title ?? "", ws.name);
         if (word) pushStatus(status.setTopic(s.sessionKey, word));
       } catch {
