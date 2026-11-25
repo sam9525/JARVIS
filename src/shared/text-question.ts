@@ -227,7 +227,8 @@ const asksReaderFirst = (item: TextOption): boolean => {
 // A closing marker such as INGEST_COMPLETE is machine output, not part of the reply.
 const TRAILING_MARKER = /\n\s*[A-Z][A-Z0-9_]{2,}\s*$/;
 
-const CHOOSING = /\b(which|one of|pick|choose|these|those|only)\b/i;
+const CHOOSING =
+  /\b(which|one of|pick|choose|these|those)\b|\bonly\b[^?]*\bor\b/i;
 
 // A turn that stops on a plain-text question either ends its last paragraph with
 // "?", or ends on a list introduced by a "?" line. Options come from the list

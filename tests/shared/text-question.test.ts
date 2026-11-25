@@ -80,6 +80,13 @@ describe("parseTextQuestion", () => {
     ).toBeNull();
   });
 
+  it("a list above a question that says only, with no alternative, is not the options", () => {
+    const q = parseTextQuestion(
+      "- Fixed the parser\n- Added tests\n\nDid the change only touch the parser?",
+    );
+    expect(q?.options).toEqual([]);
+  });
+
   it("joins indented continuation lines into the description", () => {
     const q = parseTextQuestion(
       "Which?\n\n1. Fast\n   uses more memory\n2. Safe",
