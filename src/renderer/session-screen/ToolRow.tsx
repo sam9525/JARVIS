@@ -1,12 +1,9 @@
 import React, { useState } from "react";
 import { callSignature } from "../../shared/call-signature";
+import { DIFF_ADD, DIFF_DEL } from "../git/diff-tones";
 import { patchCounts, type ScreenItem } from "./screen-state";
 
 type ToolItem = Extract<ScreenItem, { kind: "tool" }>;
-
-// the one new raw pair: added and removed diff lines
-const DIFF_ADD = "text-[#7ee2a8]";
-const DIFF_DEL = "text-[#ff8f8f]";
 
 function lineTone(line: string): string {
   if (line.startsWith("+")) return DIFF_ADD;

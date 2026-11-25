@@ -1,0 +1,117 @@
+export interface DiffLine {
+  kind: "add" | "del" | "ctx" | "hunk" | "meta";
+  text: string;
+  oldNo?: number;
+  newNo?: number;
+}
+
+export interface DiffFile {
+  oldPath: string;
+  newPath: string;
+  binary: boolean;
+  added: number;
+  removed: number;
+  lines: DiffLine[];
+}
+
+export const MAX_DIFF_ROWS = 2000;
+
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+export function looksLikeDiff(text: string): boolean {
+  return (
+    /^diff --git /m.test(text) ||
+    /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m.test(text)
+  );
+}
+
+function cleanPath(raw: string): string {
+  let p = raw.split("\t")[0].trim();
+  if (p.startsWith('"') && p.endsWith('"')) p = p.slice(1, -1);
+  if (p === "/dev/null") return p;
+  return p.replace(/^[ab]\//, "");
+}
+
+function newFile(oldPath = "", newPath = ""): DiffFile {
+  return { oldPath, newPath, binary: false, added: 0, removed: 0, lines: [] };
+}
+
+export function parseUnifiedDiff(text: string): DiffFile[] {
+  const files: DiffFile[] = [];
+  let cur: DiffFile | null = null;
+  let oldNo = 0;
+  let newNo = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
+
+  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      const m = /^diff --git (.+?) (b\/.+|"b\/.+")$/.exec(line);
+      cur = newFile(m ? cleanPath(m[1]) : "", m ? cleanPath(m[2]) : "");
+      files.push(cur);
+      oldLeft = newLeft = 0;
+      continue;
+    }
+    const hunk = HUNK.exec(line);
+    if (hunk) {
+      if (!cur) {
+        cur = newFile();
+        files.push(cur);
+      }
+      oldNo = Number(hunk[1]);
+      newNo = Number(hunk[3]);
+      oldLeft = hunk[2] === undefined ? 1 : Number(hunk[2]);
+      newLeft = hunk[4] === undefined ? 1 : Number(hunk[4]);
+      cur.lines.push({ kind: "hunk", text: line });
+      continue;
+    }
+    if (line.startsWith("\\")) {
+      if (cur && cur.lines.length > 0)
+        cur.lines.push({ kind: "meta", text: line });
+      continue;
+    }
+    if (cur && (oldLeft > 0 || newLeft > 0)) {
+      const mark = line[0];
+      const body = line.slice(1);
+      if (mark === "+") {
+        cur.lines.push({ kind: "add", text: body, newNo: newNo++ });
+        cur.added++;
+        newLeft--;
+        continue;
+      }
+      if (mark === "-") {
+        cur.lines.push({ kind: "del", text: body, oldNo: oldNo++ });
+        cur.removed++;
+        oldLeft--;
+        continue;
+      }
+      if (mark === " " || line === "") {
+        cur.lines.push({
+          kind: "ctx",
+          text: body,
+          oldNo: oldNo++,
+          newNo: newNo++,
+        });
+        oldLeft--;
+        newLeft--;
+        continue;
+      }
+    }
+    if (line.startsWith("--- ")) {
+      if (!cur || cur.lines.length > 0) {
+        cur = newFile();
+        files.push(cur);
+      }
+      cur.oldPath = cleanPath(line.slice(4));
+    } else if (line.startsWith("+++ ") && cur) {
+      cur.newPath = cleanPath(line.slice(4));
+    } else if (cur && line.startsWith("rename from ")) {
+      cur.oldPath = cleanPath(line.slice(12));
+    } else if (cur && line.startsWith("rename to ")) {
+      cur.newPath = cleanPath(line.slice(10));
+    } else if (cur && /^Binary files .* differ$/.test(line)) {
+      cur.binary = true;
+    }
+  }
+  return files;
+}
