@@ -410,16 +410,19 @@ export default function App() {
   // the text height the open view last reported; a ref because it changes
   // with every edit and must not re-render the app
   const viewContentHeight = useRef(0);
-  const refitView = () =>
-    setPanel(
-      "view",
-      fittedView(
+  const refitView = () => {
+    const current = panelState("view");
+    // a minimised view stays minimised through a window resize
+    setPanel("view", {
+      ...fittedView(
         settings.viewWidth ?? VIEW_W,
         viewContentHeight.current,
         viewport,
-        panelState("view").z,
+        current.z,
       ),
-    );
+      collapsed: current.collapsed,
+    });
+  };
   const refitViewRef = useRef(refitView);
   refitViewRef.current = refitView;
   const onViewContentHeight = (px: number) => {
@@ -2097,8 +2100,8 @@ export default function App() {
         hidden={deckCleared}
         onChange={(next) => {
           const { state, viewWidth } = nextViewState(
-            panelState("view"),
             next,
+            settings.viewWidth ?? VIEW_W,
             viewContentHeight.current,
             viewport,
           );

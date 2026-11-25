@@ -2,19 +2,19 @@ import type { PanelState } from "../../shared/types";
 import { fittedView, type Viewport } from "../ui/panel-layout";
 
 /**
- * What the task view becomes after the user changes it. A new width is the one
- * thing worth remembering, and it refits the view (centred, content tall);
- * a drag or height-only resize is kept as given for this opening only.
+ * What the task view becomes after the user changes it. The view never keeps
+ * a raw box: every change refits it centred and as tall as its text. Only a
+ * width that differs from the stored one is worth remembering.
  */
 export function nextViewState(
-  prev: PanelState,
   next: PanelState,
+  storedWidth: number,
   contentHeight: number,
   vp: Viewport,
 ): { state: PanelState; viewWidth?: number } {
-  if (next.w === prev.w) return { state: next };
-  return {
-    state: fittedView(next.w, contentHeight, vp, next.z),
-    viewWidth: next.w,
+  const state = {
+    ...fittedView(next.w, contentHeight, vp, next.z),
+    collapsed: next.collapsed,
   };
+  return next.w === storedWidth ? { state } : { state, viewWidth: next.w };
 }
