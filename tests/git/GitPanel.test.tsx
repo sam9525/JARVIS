@@ -112,7 +112,7 @@ describe("GitPanel", () => {
     );
     await click(button(h, "This session"));
     expect(jarvis.gitLog).toHaveBeenLastCalledWith("s1", {
-      limit: 100,
+      limit: 50,
       since: 1234,
     });
   });
@@ -170,5 +170,110 @@ describe("GitPanel", () => {
     const before = jarvis.gitLog.mock.calls.length;
     await click(h.querySelector('[aria-label="Refresh"]') as Element);
     expect(jarvis.gitLog.mock.calls.length).toBe(before + 1);
+  });
+
+  it("asks for the last 50 commits", async () => {
+    await mount(<GitPanel projectKey="p" session={null} />);
+    expect(jarvis.gitLog).toHaveBeenCalledWith("p", { limit: 50 });
+  });
+
+  it("names a deleted file by its old path, never /dev/null", async () => {
+    const gone = (name: string) => `diff --git a/${name} b/${name}
+deleted file mode 100644
+--- a/${name}
++++ /dev/null
+@@ -1,1 +0,0 @@
+-bye
+`;
+    jarvis.gitWorking.mockResolvedValue({
+      ok: true,
+      value: {
+        diff: gone("src/gone.ts") + gone("src/gone2.ts"),
+        untracked: [],
+        files: 2,
+      },
+    });
+    const h = await mount(<GitPanel projectKey="p" session={null} />);
+    expect(text(h)).not.toContain("null");
+    expect(text(h)).toContain("src/gone.ts (deleted)");
+    expect(text(h)).toContain("src/gone2.ts (deleted)");
+    expect(h.querySelectorAll('[data-testid="git-chip"]')).toHaveLength(2);
+  });
+
+  it("shows Working changes with the error when the working diff fails", async () => {
+    jarvis.gitWorking.mockResolvedValue({
+      ok: false,
+      value: { diff: "", untracked: [], files: 0 },
+      error: "git took too long",
+    });
+    const h = await mount(<GitPanel projectKey="p" session={null} />);
+    expect(text(h)).not.toContain("working tree clean");
+    const entry = h.querySelector('[data-testid="git-working"]');
+    expect(entry).not.toBeNull();
+    await click(entry as Element);
+    expect(text(h)).toContain("git took too long");
+  });
+
+  it("caps a whole diff at 2 000 rows with one truncated row", async () => {
+    const big = (name: string) => `diff --git a/${name} b/${name}
+--- a/${name}
++++ b/${name}
+@@ -1,1500 +1,1500 @@
+${Array.from({ length: 1500 }, (_, i) => ` line ${i}`).join("\n")}
+`;
+    jarvis.gitWorking.mockResolvedValue({
+      ok: true,
+      value: {
+        diff: big("a.ts") + big("b.ts") + big("c.ts"),
+        untracked: [],
+        files: 3,
+      },
+    });
+    const h = await mount(<GitPanel projectKey="p" session={null} />);
+    const rows = h.querySelectorAll(
+      '[data-row="ctx"],[data-row="add"],[data-row="del"],[data-row="hunk"]',
+    );
+    expect(rows.length).toBe(2000);
+    expect(h.querySelectorAll('[data-row="truncated"]')).toHaveLength(1);
+  });
+
+  it("opens a requested commit that is not in the loaded list", async () => {
+    const h = await mount(
+      <GitPanel
+        projectKey="p"
+        session={null}
+        request={{ target: { kind: "commit", hash: "ccccccc333" }, nonce: 1 }}
+      />,
+    );
+    expect(jarvis.gitShow).toHaveBeenCalledWith("p", "ccccccc333");
+    expect(jarvis.gitShow).not.toHaveBeenCalledWith("p", "aaaaaaa111");
+    expect(text(h)).toContain("subject of ccccccc333");
+  });
+
+  it("shows no line counts for a commit whose counts were not read", async () => {
+    const uncounted: Record<string, unknown> = commit(
+      "aaaaaaa111",
+      "fix: newest",
+    );
+    delete uncounted.added;
+    delete uncounted.removed;
+    jarvis.gitLog.mockResolvedValue({
+      ok: true,
+      value: { branch: "develop", commits: [uncounted] },
+    });
+    const h = await mount(<GitPanel projectKey="p" session={null} />);
+    const row =
+      h.querySelector('[data-testid="git-commit"]')?.textContent ?? "";
+    expect(row).not.toContain("+");
+    expect(row).not.toContain("−");
+  });
+
+  it("explains what This session lists", async () => {
+    const h = await mount(
+      <GitPanel projectKey="p" session={{ key: "s1", since: 1 }} />,
+    );
+    expect(
+      h.querySelector('[data-testid="git-scope"]')?.getAttribute("title"),
+    ).toBe("commits since this session started");
   });
 });

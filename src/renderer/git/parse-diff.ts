@@ -16,6 +16,19 @@ export interface DiffFile {
 
 export const MAX_DIFF_ROWS = 2000;
 
+const NULL_PATH = "/dev/null";
+
+/** A file's path: the /dev/null side of an added or deleted file never names it. */
+export function filePathOf(file: DiffFile): string {
+  return [file.newPath, file.oldPath].find((p) => p && p !== NULL_PATH) ?? "";
+}
+
+/** The path as shown, marked when the diff deletes the file. */
+export function fileLabelOf(file: DiffFile): string {
+  const path = filePathOf(file);
+  return file.newPath === NULL_PATH ? `${path} (deleted)` : path;
+}
+
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 export function looksLikeDiff(text: string): boolean {

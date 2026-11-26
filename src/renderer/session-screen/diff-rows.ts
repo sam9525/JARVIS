@@ -1,11 +1,15 @@
-import { parseUnifiedDiff, type DiffLine } from "../git/parse-diff";
+import {
+  fileLabelOf,
+  parseUnifiedDiff,
+  type DiffLine,
+} from "../git/parse-diff";
 
 /** Flattens a unified diff to rows, with a file row before each file's lines. */
 export function diffRowsOf(text: string): DiffLine[] {
   return parseUnifiedDiff(text).flatMap((file) => {
-    const path = file.newPath || file.oldPath;
-    return path
-      ? [{ kind: "meta" as const, text: path }, ...file.lines]
+    const label = fileLabelOf(file);
+    return label
+      ? [{ kind: "meta" as const, text: label }, ...file.lines]
       : file.lines;
   });
 }
@@ -23,6 +27,8 @@ export function patchRowsOf(patch: string[]): DiffLine[] {
       newNo = Number(hunk[2]);
       return { kind: "hunk", text: line };
     }
+    // `\ No newline at end of file` describes the line before it
+    if (line.startsWith("\\")) return { kind: "meta", text: line };
     const text = line.slice(1);
     if (line.startsWith("+")) return { kind: "add", text, newNo: newNo++ };
     if (line.startsWith("-")) return { kind: "del", text, oldNo: oldNo++ };

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { patchRowsOf } from "../../src/renderer/session-screen/diff-rows";
+import {
+  diffRowsOf,
+  patchRowsOf,
+} from "../../src/renderer/session-screen/diff-rows";
 import { patchCounts } from "../../src/renderer/session-screen/screen-state";
 
 describe("patchRowsOf", () => {
@@ -27,5 +30,30 @@ describe("patchRowsOf", () => {
       added: 2,
       removed: 1,
     });
+  });
+});
+
+describe("patchRowsOf, no-newline marker", () => {
+  it("makes the marker a meta row with no number", () => {
+    const rows = patchRowsOf([
+      "@@ -1,1 +1,1 @@",
+      "-a",
+      "\\ No newline at end of file",
+      "+b",
+    ]);
+    expect(rows[2]).toEqual({
+      kind: "meta",
+      text: "\\ No newline at end of file",
+    });
+    expect(rows[3]).toMatchObject({ kind: "add", newNo: 1 });
+  });
+});
+
+describe("diffRowsOf, deleted files", () => {
+  it("names a deleted file by its old path, never /dev/null", () => {
+    const rows = diffRowsOf(
+      "diff --git a/src/gone.ts b/src/gone.ts\ndeleted file mode 100644\n--- a/src/gone.ts\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-bye\n",
+    );
+    expect(rows[0]).toEqual({ kind: "meta", text: "src/gone.ts (deleted)" });
   });
 });

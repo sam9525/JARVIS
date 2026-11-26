@@ -4,7 +4,14 @@ import { LBL_DIM } from "../ui/hud";
 import Segmented from "../ui/Segmented";
 import type { GitTarget } from "../session-screen/git-target";
 import CodeLines from "./CodeLines";
-import { parseUnifiedDiff, type DiffFile } from "./parse-diff";
+import {
+  fileLabelOf,
+  filePathOf,
+  MAX_DIFF_ROWS,
+  parseUnifiedDiff,
+  type DiffFile,
+  type DiffLine,
+} from "./parse-diff";
 
 export interface GitSession {
   key: string;
@@ -35,7 +42,7 @@ interface Listing {
   error?: string;
 }
 
-const LOG_LIMIT = 100;
+const LOG_LIMIT = 50;
 const FAILED: Listing = {
   branch: "",
   commits: [],
@@ -54,7 +61,22 @@ function relativeTime(at: number, now: number): string {
 }
 
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-const pathOf = (file: DiffFile) => file.newPath || file.oldPath;
+
+// one row budget across the whole diff, so many files cannot add up past it
+function withinBudget(files: DiffFile[]): {
+  shown: { file: DiffFile; lines: DiffLine[] }[];
+  truncated: boolean;
+} {
+  let left = MAX_DIFF_ROWS;
+  const shown: { file: DiffFile; lines: DiffLine[] }[] = [];
+  for (const file of files) {
+    if (left <= 0) return { shown, truncated: true };
+    shown.push({ file, lines: file.lines.slice(0, left) });
+    if (file.lines.length > left) return { shown, truncated: true };
+    left -= file.lines.length;
+  }
+  return { shown, truncated: false };
+}
 
 export default function GitPanel({
   projectKey,
@@ -72,7 +94,7 @@ export default function GitPanel({
   const [selected, setSelected] = useState<Selected | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [reload, setReload] = useState(0);
-  const fileRefs = useRef(new Map<string, HTMLElement>());
+  const fileRefs = useRef(new Map<number, HTMLElement>());
   // read inside the list load, so a request never re-fires a fetch by itself
   const pending = useRef<GitTarget | null>(null);
   const handled = useRef<number | null>(null);
@@ -103,11 +125,12 @@ export default function GitPanel({
         setSelected(null);
         return;
       }
+      // a failed read is listed too, so its error is shown, not "clean"
       const dirty =
-        working.ok &&
-        (working.value.files > 0 ||
-          working.value.diff !== "" ||
-          working.value.untracked.length > 0);
+        !working.ok ||
+        working.value.files > 0 ||
+        working.value.diff !== "" ||
+        working.value.untracked.length > 0;
       const { branch, commits } = log.value;
       setListing({ branch, commits, dirty });
       const want = pending.current;
@@ -118,7 +141,8 @@ export default function GitPanel({
           const hit = commits.find(
             (c) => c.hash.startsWith(want.hash) || want.hash.startsWith(c.hash),
           );
-          if (hit) return hit.hash;
+          // a commit older than the list is still shown, by its own hash
+          return hit ? hit.hash : want.hash;
         }
         if (current === "working" && dirty) return current;
         if (current && commits.some((c) => c.hash === current)) return current;
@@ -171,14 +195,15 @@ export default function GitPanel({
     };
   }, [selected, folderKey, reload]);
 
-  const jump = (path: string) =>
-    fileRefs.current.get(path)?.scrollIntoView?.({ block: "start" });
+  const jump = (index: number) =>
+    fileRefs.current.get(index)?.scrollIntoView?.({ block: "start" });
   const now = Date.now();
   const commits = listing?.commits ?? [];
   const workingCount =
-    detail && selected === "working"
+    detail && selected === "working" && !detail.error
       ? detail.files.length + detail.untracked.length
       : null;
+  const budget = withinBudget(detail?.files ?? []);
 
   return (
     <div
@@ -191,7 +216,9 @@ export default function GitPanel({
         </span>
         <div
           className={`ml-auto ${session ? "" : "opacity-50"}`}
-          title={session ? undefined : "No active session"}
+          title={
+            session ? "commits since this session started" : "No active session"
+          }
           data-testid="git-scope"
           data-disabled={session ? undefined : "1"}
         >
@@ -264,8 +291,8 @@ export default function GitPanel({
                   {c.subject}
                 </span>
                 <span className="font-hud text-[10px] text-ink-dim">
-                  {c.short} · {relativeTime(c.at, now)} · +{c.added} −
-                  {c.removed}
+                  {c.short} · {relativeTime(c.at, now)}
+                  {c.added !== undefined && ` · +${c.added} −${c.removed}`}
                 </span>
               </button>
             ))}
@@ -279,16 +306,16 @@ export default function GitPanel({
                     {detail.subject}
                   </span>
                   <div className="flex flex-wrap gap-1.5 font-hud text-[10px]">
-                    {detail.files.map((f) => (
+                    {detail.files.map((f, i) => (
                       <button
                         type="button"
-                        key={pathOf(f)}
+                        key={i}
                         data-testid="git-chip"
-                        title={pathOf(f)}
-                        onClick={() => jump(pathOf(f))}
+                        title={filePathOf(f)}
+                        onClick={() => jump(i)}
                         className="cursor-pointer rounded-[3px] border border-edge px-1.5 py-px text-ink-muted hover:border-accent hover:text-accent"
                       >
-                        {baseName(pathOf(f))} +{f.added} −{f.removed}
+                        {baseName(fileLabelOf(f))} +{f.added} −{f.removed}
                       </button>
                     ))}
                     {detail.untracked.map((p) => (
@@ -307,25 +334,37 @@ export default function GitPanel({
                   {detail.error ? (
                     <p className="text-[12px] text-ink-dim">{detail.error}</p>
                   ) : (
-                    detail.files.map((f) => (
-                      <section
-                        key={pathOf(f)}
-                        ref={(el) => {
-                          if (el) fileRefs.current.set(pathOf(f), el);
-                          else fileRefs.current.delete(pathOf(f));
-                        }}
-                        className="mb-3"
-                      >
-                        <h3 className={`${LBL_DIM} mb-1`}>{pathOf(f)}</h3>
-                        {f.binary ? (
-                          <p className="text-[12px] text-ink-dim">
-                            binary file
-                          </p>
-                        ) : (
-                          <CodeLines diff={f.lines} />
-                        )}
-                      </section>
-                    ))
+                    <>
+                      {budget.shown.map(({ file, lines }, i) => (
+                        <section
+                          key={i}
+                          ref={(el) => {
+                            if (el) fileRefs.current.set(i, el);
+                            else fileRefs.current.delete(i);
+                          }}
+                          className="mb-3"
+                        >
+                          <h3 className={`${LBL_DIM} mb-1`}>
+                            {fileLabelOf(file)}
+                          </h3>
+                          {file.binary ? (
+                            <p className="text-[12px] text-ink-dim">
+                              binary file
+                            </p>
+                          ) : (
+                            <CodeLines diff={lines} />
+                          )}
+                        </section>
+                      ))}
+                      {budget.truncated && (
+                        <p
+                          data-row="truncated"
+                          className="text-[12px] text-ink-dim"
+                        >
+                          diff truncated
+                        </p>
+                      )}
+                    </>
                   )}
                 </div>
               </>
