@@ -183,7 +183,8 @@ export type PanelId =
   | "ask"
   | "todos"
   | "compose"
-  | "view";
+  | "view"
+  | "git";
 export type LayoutId = "home" | "workspace";
 
 /**

@@ -69,6 +69,9 @@ import Panel from "./ui/Panel";
 import TodoPanel from "./todos/TodoPanel";
 import TodoComposer, { type ComposeRequest } from "./todos/TodoComposer";
 import TodoToggle from "./todos/TodoToggle";
+import GitPanel, { type GitOpenRequest, type GitSession } from "./git/GitPanel";
+import GitToggle from "./git/GitToggle";
+import type { GitTarget } from "./session-screen/git-target";
 import { nextViewState } from "./todos/view-geometry";
 import AutoAnswerToggle from "./ui/AutoAnswerToggle";
 import TodoView from "./todos/TodoView";
@@ -687,6 +690,49 @@ export default function App() {
   workspacesRef.current = workspaces;
   const statusesRef = useRef(statuses);
   statusesRef.current = statuses;
+
+  // The status rows carry no start time (their `since` moves with each status
+  // change), so the nearest thing to one is when this app first saw the session.
+  const sessionSeenRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    for (const s of statuses)
+      for (const x of s.sessions)
+        if (!sessionSeenRef.current.has(x.key))
+          sessionSeenRef.current.set(x.key, Date.now());
+  }, [statuses]);
+  const [showGit, setShowGit] = useState(false);
+  const [gitView, setGitView] = useState<{
+    projectKey: string;
+    name: string;
+    session: GitSession | null;
+    request: GitOpenRequest | null;
+  } | null>(null);
+  const gitNonce = useRef(0);
+  // projectKey is the folder the history is read from: the project itself, or
+  // a session's own folder when the session view sent us here
+  const openGit = (
+    projectKey: string,
+    name: string,
+    sessionKey: string | undefined,
+    target?: GitTarget,
+  ) => {
+    const since =
+      sessionKey === undefined
+        ? undefined
+        : sessionSeenRef.current.get(sessionKey);
+    gitNonce.current += 1;
+    setGitView({
+      projectKey,
+      name,
+      session:
+        sessionKey !== undefined && since !== undefined
+          ? { key: sessionKey, since }
+          : null,
+      request: target ? { target, nonce: gitNonce.current } : null,
+    });
+    focusPanel("git");
+    setShowGit(true);
+  };
 
   // Keyed on the shown project alone: a status push or a session starting
   // inside the project leaves the id unchanged, so it never re-folds. A layout
@@ -1420,6 +1466,7 @@ export default function App() {
     if (showTodos) live.todos = panelState("todos");
     if (composeShown) live.compose = panelState("compose");
     if (viewShown) live.view = panelState("view");
+    if (showGit) live.git = panelState("git");
     return live;
   }, [
     deckCleared,
@@ -1431,6 +1478,7 @@ export default function App() {
     showTodos,
     composeShown,
     viewShown,
+    showGit,
     panels,
   ]);
 
@@ -1662,6 +1710,14 @@ export default function App() {
         onToggle={() => {
           if (!showTodos) focusPanel("todos");
           setShowTodos(!showTodos);
+        }}
+      />
+      <GitToggle
+        open={showGit}
+        onToggle={() => {
+          if (showGit) setShowGit(false);
+          else if (terminalWs && terminalTab)
+            openGit(terminalWs.id, terminalWs.name, terminalTab.key);
         }}
       />
       {!isOtherAgentSession(terminalTab?.key) && (
@@ -2044,6 +2100,7 @@ export default function App() {
               files={terminalFiles}
               onAskAnswer={(writes) => answerPrompt(tab.key, writes)}
               onOpenDoc={(id, kind) => openDoc(ws.id, id, kind)}
+              onOpenGit={(target) => openGit(tab.key, ws.name, tab.key, target)}
             />
           </Panel>
         );
@@ -2079,6 +2136,27 @@ export default function App() {
           headColoured={headColoured}
           onPickMouth={() => setShowMouthPicker(true)}
         />
+      </Panel>
+
+      <Panel
+        id="git"
+        title={`GIT · ${gitView?.name ?? ""}`}
+        open={showGit}
+        state={panelState("git")}
+        focused={focusedPanel === "git"}
+        hidden={deckCleared}
+        onChange={(next) => setPanel("git", next)}
+        onFocus={() => focusPanel("git")}
+        onClose={() => setShowGit(false)}
+      >
+        {gitView && (
+          <GitPanel
+            key={gitNonce.current}
+            projectKey={gitView.projectKey}
+            session={gitView.session}
+            request={gitView.request}
+          />
+        )}
       </Panel>
 
       {/* rendered whether or not it is open, like settings: the ☑ and

@@ -25,6 +25,7 @@ import type {
 import type { AskPrompt } from "../../main/ask-mapper";
 import Segmented from "../ui/Segmented";
 import SessionScreen from "../session-screen/SessionScreen";
+import type { GitTarget } from "../session-screen/git-target";
 import { NO_TERMINAL } from "../session-screen/composer-logic";
 import type { ReplyResult } from "../ui/AskPanel";
 import type { DocKind } from "../ui/ask-doc";
@@ -131,6 +132,7 @@ export default function TerminalPanel({
   files = [],
   onAskAnswer,
   onOpenDoc,
+  onOpenGit,
 }: {
   workspace: Workspace;
   // which of the workspace's sessions this panel shows
@@ -169,6 +171,8 @@ export default function TerminalPanel({
   onAskAnswer?: (writes: string[]) => Promise<boolean | ReplyResult>;
   // opens a spec or plan the question refers to in the preview panel
   onOpenDoc?: (id: string, kind: DocKind) => void;
+  // opens the Git panel on a commit or the working changes of this session
+  onOpenGit?: (target: GitTarget) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
@@ -541,6 +545,7 @@ export default function TerminalPanel({
                   return written;
                 }}
                 onOpenDoc={onOpenDoc}
+                onOpenGit={onOpenGit}
                 onWrite={(data) =>
                   reportWrite(window.jarvis.ptyInput(sessionKey, data))
                 }

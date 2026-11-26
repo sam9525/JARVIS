@@ -165,6 +165,7 @@ const PANEL_IDS: readonly PanelId[] = [
   "settings",
   "mouth",
   "todos",
+  "git",
 ];
 
 function readPanelMap(u: unknown): PanelMap {

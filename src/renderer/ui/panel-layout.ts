@@ -39,6 +39,8 @@ export const ASK_Z = SETTINGS_Z + 10;
 const ASK_W = 560;
 const ASK_H = 420;
 const TODOS_W = 380;
+const GIT_W = 860;
+const GIT_H = 520;
 export const COMPOSE_W = 340;
 export const VIEW_W = 380;
 /** tall enough for the text box and a few rows of project chips */
@@ -109,6 +111,18 @@ export function defaultPanel(id: PanelId, vp: Viewport): PanelState {
       vp,
     );
   }
+  if (id === "git")
+    return clampToViewport(
+      {
+        x: Math.round((vp.width - GIT_W) / 2),
+        y: Math.round((vp.height - GIT_H) / 2),
+        w: GIT_W,
+        h: GIT_H,
+        collapsed: false,
+        z: Z_BASE,
+      },
+      vp,
+    );
   const w =
     id === "mouth"
       ? MOUTH_W
