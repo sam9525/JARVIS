@@ -20,6 +20,7 @@ export type PeerWaitResult = PeerFinish | { timeout: true } | { error: string };
 
 const WAIT_MIN_S = 1;
 const WAIT_MAX_S = 600;
+const DROPPED_MEMORY_MS = 60_000;
 
 interface PeerEntry {
   parent: string;
@@ -29,17 +30,28 @@ interface PeerEntry {
 
 export function createPeers(deps: PeersDeps) {
   const peers = new Map<string, PeerEntry>();
+  // bumped by parentGone, so an open that started earlier can tell its parent left
+  const parentEpoch = new Map<string, number>();
+  // a dying peer's PTY can still report a Stop after its close; that finish
+  // must be swallowed here, not handed to the main agent
+  const dropped = new Map<string, number>();
 
   const owned = (parentKey: string, peer: string): PeerEntry | null => {
     const entry = peers.get(peer);
     return entry && entry.parent === parentKey ? entry : null;
   };
 
-  async function drop(key: string): Promise<void> {
+  async function drop(key: string): Promise<string | null> {
     const entry = peers.get(key);
     peers.delete(key);
-    entry?.release?.({ timeout: true });
-    await deps.close(key);
+    dropped.set(key, Date.now());
+    entry?.release?.({ error: "closed" });
+    try {
+      await deps.close(key);
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
   }
 
   return {
@@ -52,15 +64,32 @@ export function createPeers(deps: PeersDeps) {
       if (peers.has(parentKey)) {
         return { ok: false, error: "A review peer cannot open peers." };
       }
+      const epoch = parentEpoch.get(parentKey) ?? 0;
+      const parentLeft = () => (parentEpoch.get(parentKey) ?? 0) !== epoch;
       const launched = await deps.launch(parentKey, agent, label);
       if (!launched.ok) return launched;
+      dropped.delete(launched.key);
+      if (parentLeft()) {
+        await drop(launched.key);
+        return { ok: false, error: "parent closed" };
+      }
       // registered before the prompt goes out, so a fast finish is kept
       peers.set(launched.key, {
         parent: parentKey,
         finish: null,
         release: null,
       });
-      if (!(await deps.send(launched.key, prompt))) {
+      let sent = false;
+      try {
+        sent = await deps.send(launched.key, prompt);
+      } catch {
+        sent = false;
+      }
+      if (parentLeft()) {
+        await drop(launched.key);
+        return { ok: false, error: "parent closed" };
+      }
+      if (!sent) {
         await drop(launched.key);
         return { ok: false, error: "The peer did not take the prompt." };
       }
@@ -106,8 +135,8 @@ export function createPeers(deps: PeersDeps) {
       peer: string,
     ): Promise<{ ok: boolean; error?: string }> {
       if (!owned(parentKey, peer)) return { ok: false, error: "No such peer." };
-      await drop(peer);
-      return { ok: true };
+      const error = await drop(peer);
+      return error ? { ok: false, error } : { ok: true };
     },
 
     isPeer(key: string): boolean {
@@ -116,15 +145,23 @@ export function createPeers(deps: PeersDeps) {
 
     finished(peerKey: string, finish: PeerFinish): boolean {
       const entry = peers.get(peerKey);
-      if (!entry) return false;
+      if (!entry) {
+        const at = dropped.get(peerKey);
+        if (at === undefined) return false;
+        if (Date.now() - at < DROPPED_MEMORY_MS) return true;
+        dropped.delete(peerKey);
+        return false;
+      }
       if (entry.release) entry.release(finish);
-      else entry.finish = finish;
+      // one review, one result: the first unread finish stays until taken
+      else if (!entry.finish) entry.finish = finish;
       return true;
     },
 
     async parentGone(parentKey: string): Promise<void> {
+      parentEpoch.set(parentKey, (parentEpoch.get(parentKey) ?? 0) + 1);
       const mine = [...peers].filter(([, e]) => e.parent === parentKey);
-      await Promise.all(mine.map(([key]) => drop(key)));
+      await Promise.allSettled(mine.map(([key]) => drop(key)));
     },
   };
 }

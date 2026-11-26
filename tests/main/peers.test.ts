@@ -69,13 +69,91 @@ describe("peers", () => {
     expect(await again).toEqual({ timeout: true });
   });
 
-  it("keeps only the latest finish in the one slot", async () => {
+  it("keeps the first unread finish and ignores a later one", async () => {
     const { peers } = setup();
     await peers.open("p", "claude", "a", "x");
     peers.finished("peer-1", done);
-    const later: PeerFinish = { message: "second", ended: "question" };
-    peers.finished("peer-1", later);
-    expect(await peers.wait("p", "peer-1", 30)).toEqual(later);
+    const later: PeerFinish = { message: "", ended: "failed", error: "x" };
+    expect(peers.finished("peer-1", later)).toBe(true);
+    expect(await peers.wait("p", "peer-1", 30)).toEqual(done);
+  });
+
+  it("two peers of one parent finish in either order, each wait gets its own", async () => {
+    const { peers } = setup();
+    await peers.open("p", "claude", "a", "x");
+    await peers.open("p", "claude", "b", "x");
+    const one: PeerFinish = { message: "one", ended: "finished" };
+    const two: PeerFinish = { message: "two", ended: "finished" };
+    const w1 = peers.wait("p", "peer-1", 30);
+    const w2 = peers.wait("p", "peer-2", 30);
+    peers.finished("peer-2", two);
+    peers.finished("peer-1", one);
+    expect(await w1).toEqual(one);
+    expect(await w2).toEqual(two);
+    peers.finished("peer-1", one);
+    peers.finished("peer-2", two);
+    expect(await peers.wait("p", "peer-2", 30)).toEqual(two);
+    expect(await peers.wait("p", "peer-1", 30)).toEqual(one);
+  });
+
+  it("parentGone resolves a parked waiter", async () => {
+    const { peers } = setup();
+    await peers.open("p", "claude", "a", "x");
+    const w = peers.wait("p", "peer-1", 30);
+    await peers.parentGone("p");
+    expect(await w).toEqual({ error: "closed" });
+  });
+
+  it("parentGone during launch closes the new peer and open fails", async () => {
+    const { deps, peers } = setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    deps.launch.mockImplementationOnce(async () => {
+      await gate;
+      return { ok: true as const, key: "late" };
+    });
+    const opening = peers.open("p", "claude", "a", "x");
+    await peers.parentGone("p");
+    release();
+    expect(await opening).toEqual({ ok: false, error: "parent closed" });
+    expect(deps.close).toHaveBeenCalledWith("late");
+    expect(deps.send).not.toHaveBeenCalled();
+    expect(peers.isPeer("late")).toBe(false);
+  });
+
+  it("parentGone during send closes the peer and open fails", async () => {
+    const { deps, peers } = setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    deps.send.mockImplementationOnce(async () => {
+      await gate;
+      return true;
+    });
+    const opening = peers.open("p", "claude", "a", "x");
+    await vi.advanceTimersByTimeAsync(0);
+    await peers.parentGone("p");
+    release();
+    expect(await opening).toEqual({ ok: false, error: "parent closed" });
+    expect(peers.isPeer("peer-1")).toBe(false);
+    expect((await peers.open("p", "claude", "b", "x")).ok).toBe(true);
+  });
+
+  it("swallows a late finish from a closed peer for 60 s", async () => {
+    const { peers } = setup();
+    await peers.open("p", "claude", "a", "x");
+    await peers.close("p", "peer-1");
+    expect(peers.finished("peer-1", done)).toBe(true);
+    vi.advanceTimersByTime(61_000);
+    expect(peers.finished("peer-1", done)).toBe(false);
+  });
+
+  it("a throwing close does not reject open or parentGone", async () => {
+    const { deps, peers } = setup(false);
+    deps.close.mockRejectedValue(new Error("boom"));
+    expect((await peers.open("p", "claude", "a", "x")).ok).toBe(false);
+    deps.send.mockResolvedValue(true);
+    await peers.open("p", "claude", "b", "x");
+    await expect(peers.parentGone("p")).resolves.toBeUndefined();
   });
 
   it("reports false for a key that is not a peer", () => {
@@ -160,7 +238,7 @@ describe("peers", () => {
     await peers.open("p", "claude", "a", "x");
     const w = peers.wait("p", "peer-1", 30);
     expect(await peers.close("p", "peer-1")).toEqual({ ok: true });
-    expect(await w).toEqual({ timeout: true });
+    expect(await w).toEqual({ error: "closed" });
     expect(deps.close).toHaveBeenCalledWith("peer-1");
     expect(peers.isPeer("peer-1")).toBe(false);
   });
@@ -177,6 +255,6 @@ describe("peers", () => {
     expect(deps.close).not.toHaveBeenCalledWith("peer-3");
     expect(peers.isPeer("peer-1")).toBe(false);
     expect(peers.isPeer("peer-3")).toBe(true);
-    expect(peers.finished("peer-1", done)).toBe(false);
+    expect(peers.finished("peer-1", done)).toBe(true);
   });
 });
