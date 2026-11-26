@@ -65,9 +65,11 @@ export interface OrchestrateDeps {
     worktree?: string;
     error?: string;
   }>;
-  // ends the session; `kept` names a worktree left on disk and why
+  // ends the session; `kept` names a worktree left on disk and why. `against`,
+  // a commit sha, replaces the start point the worktree's commits must be in
   close: (
     key: string,
+    against?: string,
   ) => Promise<{ ok: boolean; kept?: string; damaged?: string }>;
   // Claude Code's own record of the folder-trust prompt; null = unreadable
   isTrusted: (folder: string) => Promise<boolean | null>;
@@ -1118,7 +1120,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         // only a trust refusal leaves the tab open
         const left = "session" in opened ? opened.session : undefined;
         if (typeof left !== "string") return opened;
-        await deps.close(sessionKey(ws.id, left));
+        // a new worktree holds nothing beyond its start point
+        await deps.close(sessionKey(ws.id, left), tab.startPoint);
         const folder = ("worktree" in opened && opened.worktree) || ws.rootPath;
         return {
           ok: false,
@@ -1131,7 +1134,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           ? `${name} did not settle`
           : null;
       if (refusal === null) return { ok: true, key: opened.key };
-      await deps.close(opened.key);
+      await deps.close(opened.key, tab.startPoint);
       return { ok: false, error: refusal };
     },
 

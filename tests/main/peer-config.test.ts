@@ -30,4 +30,9 @@ describe("usesPeerServer", () => {
     expect(usesPeerServer({ ...ws, isScratch: true })).toBe(false);
     expect(usesPeerServer({ ...ws, kind: "vault" })).toBe(false);
   });
+
+  it("is false for a peer's own tab, so a peer never sees the peer tools", () => {
+    expect(usesPeerServer(ws, "first")).toBe(false);
+    expect(usesPeerServer(ws, undefined)).toBe(true);
+  });
 });

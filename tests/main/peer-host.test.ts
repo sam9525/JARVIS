@@ -28,7 +28,11 @@ const PARENT_CWD = "d:/aero/.worktrees/first";
 const OPENER_HEAD = "a".repeat(40);
 const PEER_HEAD = "b".repeat(40);
 
-function setup(over: Partial<PeerHostDeps> = {}) {
+// `keptWorktree` makes the fake closeSession keep the peer's worktree
+function setup(
+  over: Partial<PeerHostDeps> = {},
+  opts: { keptWorktree?: string; deleteOk?: boolean } = {},
+) {
   const sessions = new Map([
     [PARENT, { workspaceId: aero.id, label: "first", cwd: PARENT_CWD }],
     ["main-agent", { workspaceId: self.id, label: "main", cwd: self.rootPath }],
@@ -38,7 +42,7 @@ function setup(over: Partial<PeerHostDeps> = {}) {
   const typed: Array<[string, string]> = [];
   const closed: string[] = [];
   const closedAgainst: Array<string | undefined> = [];
-  const deleted: Array<[string, string]> = [];
+  const deleted: Array<[string, string, string | undefined]> = [];
   const published: Array<[string, PeerFinish]> = [];
   const branches = new Set<string>();
   const deps: PeerHostDeps = {
@@ -53,9 +57,9 @@ function setup(over: Partial<PeerHostDeps> = {}) {
       branches.add(name);
       return name;
     },
-    deleteBranch: async (cwd, branch) => {
-      deleted.push([cwd, branch]);
-      return true;
+    deleteBranch: async (cwd, branch, into) => {
+      deleted.push([cwd, branch, into]);
+      return opts.deleteOk ?? true;
     },
     openTab: async (ws, label, agent, opts) => {
       opened.push({ label, agent, opts });
@@ -72,18 +76,22 @@ function setup(over: Partial<PeerHostDeps> = {}) {
       typed.push([key, prompt]);
       return true;
     },
-    close: async (key, against) => {
+    // closeSession's part: the merge target, then the worktree's fate
+    close: async (key) => {
       closed.push(key);
-      closedAgainst.push(against);
+      closedAgainst.push(await host.mergeTarget(key));
       live.delete(key);
       sessions.delete(key);
-      return { removed: true };
+      const branchKept = await host.settleClose(key, !opts.keptWorktree);
+      if (opts.keptWorktree) return { kept: opts.keptWorktree };
+      return branchKept ? { kept: branchKept } : {};
     },
     publish: (key, finish) => published.push([key, finish]),
     ...over,
   };
+  const host = createPeerHost(deps);
   return {
-    host: createPeerHost(deps),
+    host,
     live,
     opened,
     typed,
@@ -280,16 +288,19 @@ describe("close", () => {
     if (!out.ok) throw new Error("open failed");
     expect(await host.close(PARENT, out.peer)).toEqual({ ok: true });
     expect(closedAgainst).toEqual([OPENER_HEAD]);
-    expect(deleted).toEqual([[PARENT_CWD, "peer/first-build-codex"]]);
+    expect(deleted).toEqual([
+      [PARENT_CWD, "peer/first-build-codex", OPENER_HEAD],
+    ]);
   });
 
   it("an unmerged build worktree is kept with its reason and its branch stays", async () => {
-    const { host, deleted } = setup({
-      close: async () => ({
-        removed: false,
-        kept: "d:/aero/.worktrees/first-build-codex (commits not merged into the start point)",
-      }),
-    });
+    const { host, deleted } = setup(
+      {},
+      {
+        keptWorktree:
+          "d:/aero/.worktrees/first-build-codex (commits not merged into the start point)",
+      },
+    );
     const out = await host.open(PARENT, "codex", "", "Build.", "build");
     if (!out.ok) throw new Error("open failed");
     expect(await host.close(PARENT, out.peer)).toEqual({
@@ -300,7 +311,7 @@ describe("close", () => {
   });
 
   it("names the branch when git refuses to delete it", async () => {
-    const { host } = setup({ deleteBranch: async () => false });
+    const { host } = setup({}, { deleteOk: false });
     const out = await host.open(PARENT, "codex", "", "Build.", "build");
     if (!out.ok) throw new Error("open failed");
     const closed = await host.close(PARENT, out.peer);
@@ -308,6 +319,74 @@ describe("close", () => {
     expect((closed as { kept?: string }).kept).toContain(
       "peer/first-build-codex",
     );
+  });
+});
+
+describe("fix round 1: nothing left behind", () => {
+  it("a failed open deletes the branch it named, judged at its start point", async () => {
+    const { host, deleted } = setup({
+      openTab: async () => ({ ok: false, error: "did not settle" }),
+    });
+    const out = await host.open(PARENT, "claude", "", "a");
+    expect(out.ok).toBe(false);
+    expect(deleted).toEqual([
+      [PARENT_CWD, "peer/first-review-claude", OPENER_HEAD],
+    ]);
+  });
+
+  it("a close that skips peer_close (the user's tab x) still settles the branch once", async () => {
+    const { host, deleted } = setup();
+    const out = await host.open(PARENT, "codex", "", "Build.", "build");
+    if (!out.ok) throw new Error("open failed");
+    expect(await host.mergeTarget(out.peer)).toBe(OPENER_HEAD);
+    expect(await host.settleClose(out.peer, true)).toBeUndefined();
+    expect(deleted).toEqual([
+      [PARENT_CWD, "peer/first-build-codex", OPENER_HEAD],
+    ]);
+    // the record is dropped, so nothing is deleted or judged twice
+    expect(await host.settleClose(out.peer, true)).toBeUndefined();
+    expect(await host.mergeTarget(out.peer)).toBeUndefined();
+    expect(deleted).toHaveLength(1);
+  });
+
+  it("a kept worktree keeps its branch and drops the record", async () => {
+    const { host, deleted } = setup();
+    const out = await host.open(PARENT, "codex", "", "Build.", "build");
+    if (!out.ok) throw new Error("open failed");
+    expect(await host.settleClose(out.peer, false)).toBeUndefined();
+    expect(deleted).toEqual([]);
+    expect(await host.mergeTarget(out.peer)).toBeUndefined();
+  });
+
+  it("a non-peer session has no merge target", async () => {
+    const { host } = setup();
+    expect(await host.mergeTarget(PARENT)).toBeUndefined();
+  });
+
+  it("a tab gone while its build finish reads the head still hands out the real finish", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    const { host } = setup({
+      headOf: async (cwd) => {
+        if (cwd === PARENT_CWD) return OPENER_HEAD;
+        await gate;
+        return PEER_HEAD;
+      },
+    });
+    const out = await host.open(PARENT, "codex", "", "Build.", "build");
+    if (!out.ok) throw new Error("open failed");
+    const finishing = host.finish(out.peer, {
+      message: "done",
+      ended: "finished",
+    });
+    const going = host.gone(out.peer);
+    release();
+    await Promise.all([finishing, going]);
+    expect(await host.wait(PARENT, out.peer, 1)).toMatchObject({
+      message: "done",
+      ended: "finished",
+      head: PEER_HEAD,
+    });
   });
 });
 

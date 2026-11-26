@@ -91,7 +91,7 @@ import {
 } from "./closed-sessions";
 import {
   createWorktree,
-  deletePeerBranch,
+  deleteMergedPeerBranch,
   existingWorktreeFolders,
   freePeerBranch,
   headCommit,
@@ -662,7 +662,7 @@ app.whenReady().then(async () => {
             }
           : {}),
       }),
-    close: (key) => closeSession(key, true),
+    close: (key, against) => closeSession(key, true, against),
     isTrusted: (folder) => isTrusted(folder),
     agentTrusted: async (agent, cwd) =>
       (await agentById(agent).trusted?.(cwd)) ?? null,
@@ -717,19 +717,15 @@ app.whenReady().then(async () => {
     hasPty: (key) => ptyManager.has(key),
     headOf: (cwd) => headCommit(cwd),
     freeBranch: (root, base) => freePeerBranch(root, base),
-    deleteBranch: (cwd, branch) => deletePeerBranch(cwd, branch),
+    deleteBranch: (cwd, branch, into) =>
+      deleteMergedPeerBranch(cwd, branch, into),
     openTab: (ws, label, agent, tab) =>
       orchestrator.openPeer(ws, label, agent, tab),
     typePrompt: (key, prompt) =>
       submitPrompt((k, data) => ptyManager.write(k, data), key, prompt),
-    close: async (key, against) => {
-      const hadWorktree = sessions.get(key)?.worktree === true;
-      const closed = await closeSession(key, true, against);
-      // closeSession reports `kept` whenever a worktree stays on disk
-      return {
-        removed: hadWorktree && closed.ok && !closed.kept,
-        ...(closed.kept ? { kept: closed.kept } : {}),
-      };
+    close: async (key) => {
+      const closed = await closeSession(key, true);
+      return closed.kept ? { kept: closed.kept } : {};
     },
     publish: (key, finish) =>
       orchestrator.publishFinish(
@@ -1235,7 +1231,9 @@ app.whenReady().then(async () => {
       model: opts.model,
       resume,
       readOnly: opts.readOnly,
-      peerConfigPath: usesPeerServer(ws) ? peerConfigPath : undefined,
+      peerConfigPath: usesPeerServer(ws, opts.peerOf)
+        ? peerConfigPath
+        : undefined,
       forwardPath,
       hooksRoot,
     });
@@ -1349,7 +1347,9 @@ app.whenReady().then(async () => {
   // link target that lost entries during the removal. Unless `force`, a
   // worktree holding work stops the close before anything changes and `dirty`
   // says why. `against`, a commit sha, replaces the start point the worktree's
-  // commits must already be in before it is removed (a peer's opener HEAD).
+  // commits must already be in before it is removed; a peer's tab defaults to
+  // its opener's HEAD, and its branch is settled once the worktree's fate is
+  // known.
   async function closeSession(
     key: string,
     force = false,
@@ -1360,11 +1360,12 @@ app.whenReady().then(async () => {
     dirty?: string;
     damaged?: string;
   }> {
+    const target = against ?? (await peerHost.mergeTarget(key));
     const pending = sessions.get(key);
     if (!force && pending?.worktree) {
       const ws = workspaces.find((w) => w.id === pending.workspaceId);
       if (ws) {
-        const check = await worktreeCheck(ws.rootPath, pending.cwd);
+        const check = await worktreeCheck(ws.rootPath, pending.cwd, target);
         if (!check.clean) return { ok: false, dirty: check.reason };
       }
     }
@@ -1386,25 +1387,52 @@ app.whenReady().then(async () => {
     // a crashed session has nothing to kill, and this is what ends its tab
     pushStatus(status.ptyExited(key, Date.now(), 0));
     if (killed) send("pty-exit", key, 0);
-    if (!info) return { ok: killed };
-    if (!info.worktree) return { ok: true };
+    if (!info) {
+      await peerHost.settleClose(key, false);
+      return { ok: killed };
+    }
+    const closed = await dropSessionWorktree(info, target);
+    const branchKept = await peerHost.settleClose(key, closed.removed);
+    return branchKept ? { ...closed.result, kept: branchKept } : closed.result;
+  }
+
+  // A closed session's worktree goes only when nothing would be lost against
+  // `target` (or the usual start point); `removed` says it is gone.
+  async function dropSessionWorktree(
+    info: { workspaceId: string; cwd: string; worktree: boolean },
+    target: string | undefined,
+  ): Promise<{
+    removed: boolean;
+    result: { ok: true; kept?: string; damaged?: string };
+  }> {
+    if (!info.worktree) return { removed: false, result: { ok: true } };
     const ws = workspaces.find((w) => w.id === info.workspaceId);
-    if (!ws) return { ok: true, kept: `${info.cwd} (unknown workspace)` };
+    if (!ws)
+      return {
+        removed: false,
+        result: { ok: true, kept: `${info.cwd} (unknown workspace)` },
+      };
     try {
       const removed = await removeWorktreeIfDone(
         ws.rootPath,
         info.cwd,
         {},
-        against,
+        target,
       );
       if (!removed.removed)
-        return { ok: true, kept: `${info.cwd} (${removed.reason})` };
-      if (!removed.damaged) return { ok: true };
+        return {
+          removed: false,
+          result: { ok: true, kept: `${info.cwd} (${removed.reason})` },
+        };
+      if (!removed.damaged) return { removed: true, result: { ok: true } };
       console.error("worktree removal damaged a link target:", removed.damaged);
-      return { ok: true, damaged: removed.damaged };
+      return { removed: true, result: { ok: true, damaged: removed.damaged } };
     } catch (err) {
       console.error(`worktree remove failed in ${ws.rootPath}:`, err);
-      return { ok: true, kept: `${info.cwd} (${(err as Error).message})` };
+      return {
+        removed: false,
+        result: { ok: true, kept: `${info.cwd} (${(err as Error).message})` },
+      };
     }
   }
 

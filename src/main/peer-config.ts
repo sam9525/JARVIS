@@ -19,7 +19,7 @@ export async function writePeerConfig(
     .catch((err) => console.error("peer config write failed:", err));
 }
 
-// The main agent orchestrates through jarvis_*, and vault and scratch folders
-// hold no project to review.
-export const usesPeerServer = (ws: Workspace): boolean =>
-  ws.kind === "code" && !ws.isSelf && !ws.isScratch;
+// The main agent orchestrates through jarvis_*, vault and scratch folders
+// hold no project to review, and a peer (`peerOf` set) never opens peers.
+export const usesPeerServer = (ws: Workspace, peerOf?: string): boolean =>
+  ws.kind === "code" && !ws.isSelf && !ws.isScratch && !peerOf;

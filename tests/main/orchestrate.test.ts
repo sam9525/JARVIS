@@ -174,6 +174,7 @@ function setup(
   const launchedTabs: Array<TabOptions | undefined> = [];
   const launchedModels: Array<string | undefined> = [];
   const closed: string[] = [];
+  const closedAgainst: Array<string | undefined> = [];
   const trustChecked: string[] = [];
   const agentTrustChecked: Array<[AgentId | undefined, string]> = [];
   const delivered: string[] = [];
@@ -258,8 +259,9 @@ function setup(
         ...(s.worktree ? { worktree: s.cwd } : {}),
       };
     },
-    close: async (key) => {
+    close: async (key, against) => {
       closed.push(key);
+      closedAgainst.push(against);
       live.delete(key);
       const at = registered.findIndex((s) => s.key === key);
       if (at !== -1) registered.splice(at, 1);
@@ -315,6 +317,7 @@ function setup(
     launchedTabs,
     launchedModels,
     closed,
+    closedAgainst,
     trustChecked,
     agentTrustChecked,
     delivered,
@@ -3039,15 +3042,18 @@ describe("openPeer", () => {
     );
   });
 
-  it("closes a tab that did not settle and refuses", async () => {
-    const { orch, closed } = setup({ settles: false });
+  it("closes a tab that did not settle against its start point and refuses", async () => {
+    const { orch, closed, closedAgainst } = setup({ settles: false });
     const out = await orch.openPeer(aero, "first-review-claude", "claude", tab);
     expect(out.ok).toBe(false);
     expect(closed).toEqual(["d:/aero#first-review-claude"]);
+    expect(closedAgainst).toEqual([tab.startPoint]);
   });
 
   it("reads the agent's trust for the peer's worktree and closes a tab left on it", async () => {
-    const { orch, closed, agentTrustChecked } = setup({ agentTrusted: false });
+    const { orch, closed, closedAgainst, agentTrustChecked } = setup({
+      agentTrusted: false,
+    });
     const out = await orch.openPeer(aero, "first-review-agy", "antigravity", {
       readOnly: true,
       dangerous: false,
@@ -3060,6 +3066,7 @@ describe("openPeer", () => {
     expect(agentTrustChecked).toEqual([["antigravity", folder]]);
     expect(out).toMatchObject({ error: expect.stringContaining(folder) });
     expect(closed).toEqual(["d:/aero#first-review-agy"]);
+    expect(closedAgainst).toEqual(["a".repeat(40)]);
   });
 });
 

@@ -192,6 +192,30 @@ export async function deletePeerBranch(
   return succeeds(root, ["branch", "-d", branch]);
 }
 
+/** Deletes a peer branch whose work is already in `into` (a commit sha):
+ *  the branch is an ancestor of it, or every one of its patches is there (a
+ *  squash or cherry-pick). Only then is `-D` used, since `-d` would judge a
+ *  cherry-picked branch unmerged. Run it after the branch's worktree is gone;
+ *  false when the name is not a peer branch or the work is not in `into`. */
+export async function deleteMergedPeerBranch(
+  cwd: string,
+  branch: string,
+  into: string,
+): Promise<boolean> {
+  if (!isPeerBranch(branch) || !FULL_SHA.test(into)) return false;
+  try {
+    const ref = `refs/heads/${branch}`;
+    const merged =
+      (await succeeds(cwd, ["merge-base", "--is-ancestor", ref, into])) ||
+      !(await git(cwd, ["cherry", into, ref]))
+        .split("\n")
+        .some((line) => line.startsWith("+"));
+    return merged && (await succeeds(cwd, ["branch", "-D", branch]));
+  } catch {
+    return false;
+  }
+}
+
 /** Ignored paths git reports that are not REBUILDABLE. `matching` reports an
  *  ignored folder once, so a large node_modules is never walked. */
 async function ignoredWork(wtPath: string): Promise<string[]> {
@@ -333,7 +357,9 @@ export async function worktreeCheck(
       if (ahead !== "0")
         return {
           clean: false,
-          reason: "commits not merged into the start point",
+          reason: against
+            ? "commits not merged into the opener's branch"
+            : "commits not merged into the start point",
         };
     }
     return { clean: true };

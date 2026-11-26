@@ -53,9 +53,9 @@ export interface PeerHostDeps {
   headOf(cwd: string): Promise<string | null>;
   /** `base`, or the first of `base-2`, `base-3`… no branch holds yet. */
   freeBranch(root: string, base: string): Promise<string>;
-  /** `git branch -d` run in `cwd`, so "merged" means merged into its HEAD;
-   * false when git refuses. */
-  deleteBranch(cwd: string, branch: string): Promise<boolean>;
+  /** Deletes the branch when its work is already in `into` (a commit sha);
+   * false when it is not, or git refuses. */
+  deleteBranch(cwd: string, branch: string, into: string): Promise<boolean>;
   /** Opens the tab and waits for it to settle; the orchestrator's openPeer. */
   openTab(
     ws: Workspace,
@@ -65,13 +65,9 @@ export interface PeerHostDeps {
   ): Promise<{ ok: true; key: string } | { ok: false; error: string }>;
   /** The two-write submit; false when the tab has no terminal. */
   typePrompt(key: string, prompt: string): boolean;
-  /** Closes the tab; its worktree is removed only when its commits are in
-   * `against` (a commit sha), else in the usual start point. `removed` is
-   * true when the worktree is gone; `kept` says what stayed and why. */
-  close(
-    key: string,
-    against?: string,
-  ): Promise<{ removed: boolean; kept?: string }>;
+  /** closeSession: judges the worktree against `mergeTarget`, then calls
+   * `settleClose`; `kept` says what stayed and why. */
+  close(key: string): Promise<{ kept?: string }>;
   /** Hands a non-peer finish to the main agent. */
   publish(key: string, finish: PeerFinish): void;
 }
@@ -91,21 +87,9 @@ export function createPeerHost(deps: PeerHostDeps) {
   // label at once would otherwise both pass the check and share one tab
   const launching = new Set<string>();
   const metas = new Map<string, PeerMeta>();
-
-  // The worktree goes only when its commits are in the opener's HEAD; the
-  // branch is then deleted from the opener's folder, where git's own merged
-  // check reads that same HEAD.
-  async function closePeer(key: string): Promise<string | void> {
-    const meta = metas.get(key);
-    metas.delete(key);
-    if (!meta) return (await deps.close(key)).kept;
-    const against = (await deps.headOf(meta.openerCwd)) ?? undefined;
-    const closed = await deps.close(key, against);
-    if (closed.kept) return closed.kept;
-    if (!closed.removed) return;
-    if (await deps.deleteBranch(meta.openerCwd, meta.branch)) return;
-    return `branch ${meta.branch} (not merged into the opener's HEAD)`;
-  }
+  // a build finish still reading its head; a tab gone meanwhile waits for it,
+  // so the real finish is kept ahead of the "tab closed" failure
+  const finishing = new Map<string, Promise<void>>();
 
   const peers = createPeers({
     async launch(parentKey, agent, label, role) {
@@ -145,6 +129,9 @@ export function createPeerHost(deps: PeerHostDeps) {
         });
         if (opened.ok)
           metas.set(opened.key, { role, branch, openerCwd: parent.cwd });
+        // the tab, if any, was closed against the start point, so the branch
+        // holds nothing of its own
+        else await deps.deleteBranch(parent.cwd, branch, startPoint);
         return opened;
       } finally {
         launching.delete(key);
@@ -155,8 +142,19 @@ export function createPeerHost(deps: PeerHostDeps) {
       const rule = build ? BUILD_RULE : READ_ONLY_RULE;
       return deps.typePrompt(key, `${prompt.trimEnd()}\n\n${rule}`);
     },
-    close: closePeer,
+    close: async (key) => (await deps.close(key)).kept,
   });
+
+  async function deliver(key: string, finish: PeerFinish): Promise<void> {
+    const meta = metas.get(key);
+    let out = finish;
+    if (meta?.role === "build") {
+      const cwd = deps.sessionOf(key)?.cwd;
+      const head = cwd ? await deps.headOf(cwd) : null;
+      out = { ...finish, branch: meta.branch, ...(head ? { head } : {}) };
+    }
+    if (!peers.finished(key, out)) deps.publish(key, out);
+  }
 
   return {
     canOpenPeers(key: string): boolean {
@@ -173,19 +171,43 @@ export function createPeerHost(deps: PeerHostDeps) {
     /** A peer's finish goes to its parent's wait, a build's with its branch
      * and head commit; any other is published. */
     async finish(key: string, finish: PeerFinish): Promise<void> {
-      const meta = metas.get(key);
-      let out = finish;
-      if (meta?.role === "build") {
-        const cwd = deps.sessionOf(key)?.cwd;
-        const head = cwd ? await deps.headOf(cwd) : null;
-        out = { ...finish, branch: meta.branch, ...(head ? { head } : {}) };
+      const delivery = deliver(key, finish);
+      finishing.set(key, delivery);
+      try {
+        await delivery;
+      } finally {
+        if (finishing.get(key) === delivery) finishing.delete(key);
       }
-      if (!peers.finished(key, out)) deps.publish(key, out);
+    },
+
+    /** The commit a closing peer's worktree must already be in before it is
+     * removed: its opener's HEAD. Undefined for any other session. */
+    async mergeTarget(key: string): Promise<string | undefined> {
+      const meta = metas.get(key);
+      if (!meta) return undefined;
+      return (await deps.headOf(meta.openerCwd)) ?? undefined;
+    },
+
+    /** Called by every close of a peer's tab, after its worktree was removed
+     * or kept: a removed worktree's branch is deleted once its work is in the
+     * opener's HEAD. Says why a branch stayed; forgets the peer either way. */
+    async settleClose(
+      key: string,
+      worktreeRemoved: boolean,
+    ): Promise<string | undefined> {
+      const meta = metas.get(key);
+      metas.delete(key);
+      if (!meta || !worktreeRemoved) return undefined;
+      const into = await deps.headOf(meta.openerCwd);
+      if (into && (await deps.deleteBranch(meta.openerCwd, meta.branch, into)))
+        return undefined;
+      return `branch ${meta.branch} (not merged into the opener's branch)`;
     },
 
     /** A session closed or exited: a peer's parent stops waiting on it, and
      * a parent's peers are closed. */
     async gone(key: string): Promise<void> {
+      await finishing.get(key);
       peers.peerGone(key, {
         message: "",
         ended: "failed",

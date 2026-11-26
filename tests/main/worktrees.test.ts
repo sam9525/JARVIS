@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   createWorktree,
+  deleteMergedPeerBranch,
   deletePeerBranch,
   existingWorktreeFolders,
   freePeerBranch,
@@ -826,5 +827,68 @@ describe("peer branches judged against the opener", () => {
       removed: true,
     });
     expect(await deletePeerBranch(opener, "peer/first-r")).toBe(true);
+  });
+});
+
+describe("deleteMergedPeerBranch", () => {
+  async function peerWithWork(): Promise<{ opener: string; peer: string }> {
+    const opener = await createWorktree(root, "first");
+    const peer = await createWorktree(root, "first-x", {
+      branch: "peer/first-x",
+      startPoint: git(opener, "rev-parse", "HEAD"),
+    });
+    await fs.writeFile(path.join(peer, "p.txt"), "p");
+    git(peer, "add", "p.txt");
+    git(peer, "commit", "-m", "peer work");
+    return { opener, peer };
+  }
+
+  it("deletes a branch whose patches were cherry-picked into the opener's HEAD", async () => {
+    const { opener, peer } = await peerWithWork();
+    // the opener moved on, so the pick is a new commit, not the same one
+    await fs.writeFile(path.join(opener, "o.txt"), "o");
+    git(opener, "add", "o.txt");
+    git(opener, "commit", "-m", "opener work");
+    git(opener, "cherry-pick", "peer/first-x");
+    git(root, "worktree", "remove", "--force", peer);
+    const head = git(opener, "rev-parse", "HEAD");
+    expect(await deletePeerBranch(opener, "peer/first-x")).toBe(false);
+    expect(await deleteMergedPeerBranch(opener, "peer/first-x", head)).toBe(
+      true,
+    );
+    expect(git(root, "branch", "--list", "peer/first-x")).toBe("");
+  });
+
+  it("keeps a branch with work the opener's HEAD lacks", async () => {
+    const { opener, peer } = await peerWithWork();
+    git(root, "worktree", "remove", "--force", peer);
+    const head = git(opener, "rev-parse", "HEAD");
+    expect(await deleteMergedPeerBranch(opener, "peer/first-x", head)).toBe(
+      false,
+    );
+    expect(git(root, "branch", "--list", "peer/first-x")).toContain(
+      "peer/first-x",
+    );
+  });
+
+  it("never touches a branch outside peer/ or a target that is not a sha", async () => {
+    const head = git(root, "rev-parse", "HEAD");
+    git(root, "branch", "other");
+    expect(await deleteMergedPeerBranch(root, "other", head)).toBe(false);
+    expect(await deleteMergedPeerBranch(root, "peer/x", "develop")).toBe(false);
+    expect(git(root, "branch", "--list", "other")).toContain("other");
+  });
+
+  it("names the opener's branch when a worktree is judged against it", async () => {
+    const { opener, peer } = await peerWithWork();
+    const check = await worktreeCheck(
+      root,
+      peer,
+      git(opener, "rev-parse", "HEAD"),
+    );
+    expect(check).toEqual({
+      clean: false,
+      reason: "commits not merged into the opener's branch",
+    });
   });
 });
