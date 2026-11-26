@@ -1,5 +1,5 @@
 // JARVIS peer MCP server (stdio). Claude Code spawns this in a code workspace
-// via .mcp.json; it lets the session open read-only reviewer sessions and
+// via --mcp-config; it lets the session open read-only reviewer sessions and
 // proxies to the app's localhost listener. Hand-rolled newline-delimited
 // JSON-RPC, same school as mcp.mjs — no SDK dependency.
 const PORT = process.env.JARVIS_PORT ?? 4599;

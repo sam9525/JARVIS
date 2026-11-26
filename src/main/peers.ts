@@ -37,6 +37,8 @@ export function createPeers(deps: PeersDeps) {
   // a dying peer's PTY can still report a Stop after its close; that finish
   // must be swallowed here, not handed to the main agent
   const dropped = new Map<string, number>();
+  // a peer whose tab ended on its own, so a later close can still end the tab
+  const gone = new Map<string, { parent: string; at: number }>();
 
   const owned = (parentKey: string, peer: string): PeerEntry | null => {
     const entry = peers.get(peer);
@@ -137,6 +139,14 @@ export function createPeers(deps: PeersDeps) {
       parentKey: string,
       peer: string,
     ): Promise<{ ok: boolean; error?: string }> {
+      const exited = gone.get(peer);
+      if (!owned(parentKey, peer) && exited?.parent === parentKey) {
+        gone.delete(peer);
+        if (Date.now() - exited.at < DROPPED_MEMORY_MS) {
+          const error = await drop(peer);
+          return error ? { ok: false, error } : { ok: true };
+        }
+      }
       if (!owned(parentKey, peer)) return { ok: false, error: "No such peer." };
       const error = await drop(peer);
       return error ? { ok: false, error } : { ok: true };
@@ -168,6 +178,7 @@ export function createPeers(deps: PeersDeps) {
       const entry = peers.get(peerKey);
       if (!entry) return;
       dropped.set(peerKey, Date.now());
+      gone.set(peerKey, { parent: entry.parent, at: Date.now() });
       if (entry.release) {
         entry.release(failure);
         peers.delete(peerKey);

@@ -233,6 +233,20 @@ describe("peers", () => {
     });
   });
 
+  it("close on a peer that exited on its own closes its tab and says ok", async () => {
+    const { deps, peers } = setup();
+    await peers.open("p", "claude", "rev", "x");
+    const parked = peers.wait("p", "peer-1", 30);
+    peers.peerGone("peer-1", { message: "", ended: "failed", error: "gone" });
+    await parked;
+    expect(await peers.close("p", "peer-1")).toEqual({ ok: true });
+    expect(deps.close).toHaveBeenCalledWith("peer-1");
+    expect(await peers.close("other", "peer-1")).toEqual({
+      ok: false,
+      error: "No such peer.",
+    });
+  });
+
   it("close releases a parked waiter and closes the tab", async () => {
     const { deps, peers } = setup();
     await peers.open("p", "claude", "a", "x");
