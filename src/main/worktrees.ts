@@ -125,20 +125,48 @@ async function excludeSessionFiles(root: string): Promise<void> {
   await fs.appendFile(excludeFile, `${separator}${missing.join("\n")}\n`);
 }
 
+const FULL_SHA = /^[0-9a-f]{40}$/;
+const PEER_BRANCH_PREFIX = "peer/";
+
+function isPeerBranch(branch: string): boolean {
+  return (
+    branch.startsWith(PEER_BRANCH_PREFIX) &&
+    branch.length > PEER_BRANCH_PREFIX.length &&
+    !branch.includes("..") &&
+    !/[\s~^:?*[\\]/.test(branch)
+  );
+}
+
 export async function createWorktree(
   root: string,
   label: string,
+  opts: { branch?: string; startPoint?: string } = {},
 ): Promise<string> {
+  const { branch } = opts;
+  if (branch !== undefined && !isPeerBranch(branch))
+    throw new Error(`branch must be under ${PEER_BRANCH_PREFIX}`);
+  if (opts.startPoint !== undefined && !FULL_SHA.test(opts.startPoint))
+    throw new Error("start point must be a full commit sha");
   const wtPath = worktreePath(root, label);
   await excludeSessionFiles(root);
-  await git(root, [
-    "worktree",
-    "add",
-    "--detach",
-    wtPath,
-    await startPoint(root),
-  ]);
+  const from = opts.startPoint ?? (await startPoint(root));
+  await git(
+    root,
+    branch
+      ? ["worktree", "add", "-b", branch, wtPath, from]
+      : ["worktree", "add", "--detach", wtPath, from],
+  );
   return wtPath;
+}
+
+/** Deletes a peer branch with `git branch -d`, so git keeps one that holds
+ *  unmerged work; false when the name is not a peer branch or git refuses. */
+export async function deletePeerBranch(
+  root: string,
+  branch: string,
+): Promise<boolean> {
+  if (!isPeerBranch(branch)) return false;
+  return succeeds(root, ["branch", "-d", branch]);
 }
 
 /** Ignored paths git reports that are not REBUILDABLE. `matching` reports an

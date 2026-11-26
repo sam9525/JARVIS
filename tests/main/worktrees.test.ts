@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   createWorktree,
+  deletePeerBranch,
   existingWorktreeFolders,
   isGitRepo,
   removeWorktreeIfDone,
@@ -694,5 +695,68 @@ describe("the GitNexus counts line and cherry-picked commits", () => {
       clean: false,
       reason: "commits not merged into the start point",
     });
+  });
+});
+
+describe("peer worktrees on a branch", () => {
+  it("checks out the branch at the given commit", async () => {
+    await fs.writeFile(path.join(root, "b.txt"), "b");
+    git(root, "add", "b.txt");
+    git(root, "commit", "-m", "second");
+    const first = git(root, "rev-parse", "HEAD~1");
+    const wt = await createWorktree(root, "1", {
+      branch: "peer/main-x",
+      startPoint: first,
+    });
+    expect(git(wt, "rev-parse", "HEAD")).toBe(first);
+    expect(git(wt, "symbolic-ref", "--short", "HEAD")).toBe("peer/main-x");
+  });
+
+  it("refuses a start point that is not a full sha", async () => {
+    await expect(
+      createWorktree(root, "1", { branch: "peer/x", startPoint: "develop" }),
+    ).rejects.toThrow();
+    await expect(
+      createWorktree(root, "1", { branch: "peer/x", startPoint: "--evil" }),
+    ).rejects.toThrow();
+  });
+
+  it("refuses a branch outside peer/", async () => {
+    await expect(
+      createWorktree(root, "1", {
+        branch: "main",
+        startPoint: git(root, "rev-parse", "HEAD"),
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("deletes a merged peer branch after its worktree is gone", async () => {
+    const wt = await createWorktree(root, "1", {
+      branch: "peer/main-x",
+      startPoint: git(root, "rev-parse", "HEAD"),
+    });
+    await removeWorktreeIfDone(root, wt);
+    expect(await deletePeerBranch(root, "peer/main-x")).toBe(true);
+    expect(git(root, "branch", "--list", "peer/main-x")).toBe("");
+  });
+
+  it("refuses an unmerged peer branch", async () => {
+    const wt = await createWorktree(root, "1", {
+      branch: "peer/main-x",
+      startPoint: git(root, "rev-parse", "HEAD"),
+    });
+    await fs.writeFile(path.join(wt, "c.txt"), "c");
+    git(wt, "add", "c.txt");
+    git(wt, "commit", "-m", "peer work");
+    git(root, "worktree", "remove", "--force", wt);
+    expect(await deletePeerBranch(root, "peer/main-x")).toBe(false);
+    expect(git(root, "branch", "--list", "peer/main-x")).toContain(
+      "peer/main-x",
+    );
+  });
+
+  it("refuses a branch name outside peer/", async () => {
+    expect(await deletePeerBranch(root, "develop")).toBe(false);
+    expect(git(root, "branch", "--list", "develop")).toContain("develop");
   });
 });

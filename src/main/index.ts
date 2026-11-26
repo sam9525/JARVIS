@@ -1104,6 +1104,9 @@ app.whenReady().then(async () => {
       readOnly?: boolean;
       // the label of the session that opened this review peer
       peerOf?: string;
+      // a peer's worktree branch and the commit it starts from
+      branch?: string;
+      startPoint?: string;
     },
   ): Promise<{
     ok: boolean;
@@ -1154,7 +1157,10 @@ app.whenReady().then(async () => {
       try {
         // a folder kept at an earlier close is reopened, not recreated
         if (!(await isDirectory(cwd))) {
-          await createWorktree(ws.rootPath, label);
+          await createWorktree(ws.rootPath, label, {
+            branch: opts.branch,
+            startPoint: opts.startPoint,
+          });
           created = true;
         }
       } catch (err) {
