@@ -7,6 +7,10 @@ import { ensureMcp } from "../mcp-install";
  * so a renderer bug cannot place arbitrary text on the command line. */
 export const CLAUDE_MODELS = ["fable", "opus", "sonnet", "haiku"] as const;
 
+export const isClaudeModel = (model: unknown): model is string =>
+  typeof model === "string" &&
+  (CLAUDE_MODELS as readonly string[]).includes(model);
+
 // Windows can't spawn `claude` (a .cmd shim) without a shell.
 export function claudeCommand(
   dangerous = false,

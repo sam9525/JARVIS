@@ -267,7 +267,7 @@ unrelated job. Scratch jobs get no note lookup.
 Before every project task, to-do or not, ask the vault workspace first. Find it
 in \`jarvis_list\` as the workspace with \`kind: vault\`, never by name. Send to
 its session labelled with the project name (\`jarvis_launch\` with
-\`label: <project>\` and the prompt below as \`prompt\` if there is none yet). One lookup covers a whole batch for
+\`label: <project>\`, \`model: "sonnet"\` and the prompt below as \`prompt\` if there is none yet). One lookup covers a whole batch for
 one project. As soon as the lookup send succeeds, mark the task line(s)
 \`- [/]\` with Edit, then call \`jarvis_todos\`; do not wait for the project
 send. The prompt, with the task line(s) copied in verbatim:

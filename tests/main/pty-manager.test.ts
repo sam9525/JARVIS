@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-empty-function */
 import { describe, expect, it, vi } from "vitest";
-import { CLAUDE_MODELS, claudeCommand } from "../../src/main/agents/claude";
+import {
+  CLAUDE_MODELS,
+  claudeCommand,
+  isClaudeModel,
+} from "../../src/main/agents/claude";
 import {
   KILL_WAIT_MS,
   createPtyManager,
@@ -385,5 +389,13 @@ describe("launch with an agent", () => {
     const mgr = createPtyManager(spawn, { onData: () => {}, onExit: () => {} });
     mgr.launch("a", ws("a").rootPath, 80, 24);
     expect("JARVIS_AGENT" in calls[0].env).toBe(false);
+  });
+});
+
+describe("isClaudeModel", () => {
+  it("accepts only a listed alias", () => {
+    for (const m of CLAUDE_MODELS) expect(isClaudeModel(m)).toBe(true);
+    expect(isClaudeModel(undefined)).toBe(false);
+    expect(isClaudeModel("gpt")).toBe(false);
   });
 });

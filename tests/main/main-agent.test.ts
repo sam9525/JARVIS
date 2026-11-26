@@ -699,3 +699,14 @@ describe("AGENT_GUIDE Choosing a model", () => {
     expect(section).toContain("Omit `model`");
   });
 });
+
+describe("AGENT_GUIDE note lookup model", () => {
+  it("launches the vault lookup on sonnet and leaves the briefing alone", () => {
+    const lookup = AGENT_GUIDE.slice(
+      AGENT_GUIDE.indexOf("## Note lookup"),
+      AGENT_GUIDE.indexOf("Note lookup for:"),
+    );
+    expect(lookup).toMatch(/jarvis_launch`[\s\S]*model: "sonnet"/);
+    expect(dailyBriefNudge(notes, "My Vault")).not.toContain("sonnet");
+  });
+});

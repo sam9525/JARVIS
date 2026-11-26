@@ -144,6 +144,7 @@ import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
 import { transcriptStart } from "./transcript-start";
 import { agentById } from "./agents";
+import { isClaudeModel } from "./agents/claude";
 import { createReadyGate } from "./agents/ready-gate";
 import { createAntigravityTerminal } from "./agents/antigravity-terminal";
 import { HOOKS_DIR_NAME } from "./agents/antigravity-hooks";
@@ -1272,7 +1273,11 @@ app.whenReady().then(async () => {
       cwd,
       worktree: useWorktree,
       delegated: opts.delegated === true,
-      ...(agent ? { agent } : { model: opts.model ?? "opus" }),
+      ...(agent
+        ? { agent }
+        : isClaudeModel(opts.model)
+          ? { model: opts.model }
+          : {}),
       ...(opts.peerOf ? { peerOf: opts.peerOf } : {}),
     });
     // live again, so it is no longer offered as closed; matched by conversation
@@ -1676,6 +1681,7 @@ app.whenReady().then(async () => {
           label: info.label,
           cwd: info.cwd,
           ...(info.agent ? { agent: info.agent } : {}),
+          ...(info.model ? { model: info.model } : {}),
         };
     }
     writeSavedSessions(userData, live, Date.now());
@@ -1704,7 +1710,7 @@ app.whenReady().then(async () => {
       cols: 80,
       rows: 24,
       dangerous: false,
-      ...(adapter.id === "claude" ? { model: "opus" } : {}),
+      ...(adapter.id === "claude" ? { model: saved.model ?? "opus" } : {}),
       resumeId: saved.sessionId,
       agent: saved.agent,
     }).then((r) => {

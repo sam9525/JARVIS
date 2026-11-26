@@ -4,6 +4,7 @@ import { isSessionId } from "./pty-manager";
 import { MAIN_LABEL } from "../shared/session-key";
 import type { AgentId } from "../shared/types";
 import { agentById } from "./agents";
+import { isClaudeModel } from "./agents/claude";
 import type { ReadyState } from "./agents/ready-gate";
 import { LAUNCH_SETTLE_DEADLINE_MS } from "./main-agent";
 
@@ -22,12 +23,14 @@ export const sessionsPath = (userData: string): string =>
 
 /** What one live session needs to come back: the agent's id to resume, the
  * label to relaunch it under, the folder its transcript is filed by, and the
- * agent that ran it (absent means Claude). */
+ * agent that ran it (absent means Claude), and the Claude model it ran on
+ * (absent in older records). */
 export interface SavedSession {
   sessionId: string;
   label: string;
   cwd: string;
   agent?: AgentId;
+  model?: string;
 }
 
 /** A saved entry in either shape. A bare string is the older one-session
@@ -47,6 +50,7 @@ function readEntry(
     label: typeof r.label === "string" ? r.label : undefined,
     cwd: typeof r.cwd === "string" ? r.cwd : undefined,
     agent: agentById(r.agent).id === r.agent ? (r.agent as AgentId) : undefined,
+    model: isClaudeModel(r.model) ? r.model : undefined,
   };
 }
 
@@ -69,11 +73,17 @@ export function sessionsToResume(
   const out: Record<string, SavedSession> = {};
   if (typeof p.sessions !== "object" || p.sessions === null) return out;
   for (const [key, raw] of Object.entries(p.sessions)) {
-    const { sessionId, label, cwd, agent } = readEntry(key, raw, rootOf);
+    const { sessionId, label, cwd, agent, model } = readEntry(key, raw, rootOf);
     // the id becomes a path segment and a command-line argument
     if (!sessionId || !isSessionId(sessionId)) continue;
     if (!label || !cwd || !existsSync(cwd)) continue;
-    out[key] = { sessionId, label, cwd, ...(agent ? { agent } : {}) };
+    out[key] = {
+      sessionId,
+      label,
+      cwd,
+      ...(agent ? { agent } : {}),
+      ...(model ? { model } : {}),
+    };
   }
   return out;
 }

@@ -828,7 +828,9 @@ export function createOrchestrator(deps: OrchestrateDeps) {
             live: true,
             agent: s.agent ?? "claude",
             ...(!s.agent || s.agent === "claude"
-              ? { model: s.model ?? "opus" }
+              ? s.model
+                ? { model: s.model }
+                : {}
               : {}),
             ...(s.peerOf ? { peerOf: s.peerOf } : {}),
             ...endingOf(own),

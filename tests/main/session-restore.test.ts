@@ -115,3 +115,28 @@ describe("isFailedResume", () => {
     );
   });
 });
+
+describe("a saved session's model", () => {
+  const sessionWith = (model: unknown) => ({
+    closedAt: NOW,
+    sessions: {
+      "d:/r#2": { sessionId: SID, label: "2", cwd: ROOT, model },
+    },
+  });
+
+  it("round-trips a listed Claude model", () => {
+    expect(sessionsToResume(sessionWith("sonnet"), NOW, rootOf)).toEqual({
+      "d:/r#2": { sessionId: SID, label: "2", cwd: ROOT, model: "sonnet" },
+    });
+  });
+
+  it("drops a model that is not a listed alias", () => {
+    const out = sessionsToResume(sessionWith("claude-x --evil"), NOW, rootOf);
+    expect("model" in out["d:/r#2"]).toBe(false);
+  });
+
+  it("reads an old entry without a model with no model field", () => {
+    const out = sessionsToResume(saved(NOW), NOW, rootOf);
+    expect("model" in out.repo).toBe(false);
+  });
+});

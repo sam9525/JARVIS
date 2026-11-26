@@ -395,6 +395,18 @@ describe("orchestrate.list", () => {
     expect(launched).toEqual([["d:/new", "main"]]);
   });
 
+  it("shows a session's model only when the registry knows it", () => {
+    const { orch } = setup({
+      sessions: [
+        mainOf("d:/aero"),
+        { ...worktreeOf("d:/aero", "1"), model: "sonnet" },
+      ],
+    });
+    const rows = orch.list().filter((r) => r.name === "AeroGraph");
+    expect("model" in rows[0]).toBe(false);
+    expect(rows[1]).toMatchObject({ model: "sonnet" });
+  });
+
   it("gives one row per live session, with its own status and worktree", () => {
     const { orch } = setup({
       sessions: [mainOf("d:/aero"), worktreeOf("d:/aero", "1")],
@@ -431,7 +443,6 @@ describe("orchestrate.list", () => {
         live: true,
         delegatedBy: "JARVIS",
         agent: "claude",
-        model: "opus",
       },
       {
         name: "AeroGraph",
@@ -445,7 +456,6 @@ describe("orchestrate.list", () => {
         live: true,
         delegatedBy: "JARVIS",
         agent: "claude",
-        model: "opus",
       },
     ]);
   });
@@ -3227,7 +3237,7 @@ describe("the model of a new session", () => {
     expect(attempted).toEqual([]);
   });
 
-  it("list shows each live Claude session's model, opus when none was given", () => {
+  it("list shows each live Claude session's model only when known", () => {
     const { orch } = setup({
       sessions: [
         mainOf("d:/aero"),
@@ -3237,7 +3247,7 @@ describe("the model of a new session", () => {
     });
     const rows = orch.list().filter((r) => r.name === "AeroGraph");
     expect(rows.map((r) => [r.session, r.model])).toEqual([
-      ["main", "opus"],
+      ["main", undefined],
       ["2", "sonnet"],
       ["3", undefined],
     ]);
