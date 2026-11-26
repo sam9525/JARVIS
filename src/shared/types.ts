@@ -46,6 +46,7 @@ export interface SessionStatus {
   error?: string; // the API error type when ended is "failed"
   agent?: AgentId; // the agent running in the tab; absent means Claude
   awaitingBackground?: boolean; // the last Stop waited on background work; absent otherwise
+  startedAt?: number; // ms epoch the app's pty for this key started (a resumed conversation's own start); absent with no pty
 }
 
 // what the rail badge and the mission-control cards read: the aggregate of the

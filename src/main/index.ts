@@ -135,6 +135,7 @@ import { lineChanges } from "./git-diff";
 import { readTextFile } from "./read-file";
 import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
+import { transcriptStart } from "./transcript-start";
 import { agentById } from "./agents";
 import { createReadyGate } from "./agents/ready-gate";
 import { createAntigravityTerminal } from "./agents/antigravity-terminal";
@@ -1181,6 +1182,15 @@ app.whenReady().then(async () => {
       label,
       ...(useWorktree ? { worktree: cwd } : {}),
     };
+    // a resumed Claude conversation began before this spawn; "This session"
+    // in the Git panel counts from there
+    const resumedTranscript =
+      opts.resumeId && adapter.id === "claude"
+        ? path.join(transcriptDir(os.homedir(), cwd), `${opts.resumeId}.jsonl`)
+        : undefined;
+    const startedAt = resumedTranscript
+      ? await transcriptStart(resumedTranscript)
+      : undefined;
     try {
       ptyManager.launch(
         key,
@@ -1200,13 +1210,9 @@ app.whenReady().then(async () => {
       if (ws.isSelf && resume === true) void followNewest(key, cwd);
       if (opts.resumeId && adapter.id === "codex")
         followCodex(key, opts.resumeId);
-      if (opts.resumeId && adapter.id === "claude")
-        void feed.follow(
-          key,
-          path.join(transcriptDir(os.homedir(), cwd), `${opts.resumeId}.jsonl`),
-        );
+      if (resumedTranscript) void feed.follow(key, resumedTranscript);
       const now = Date.now();
-      const launched = status.ptyLaunched(key, now);
+      const launched = status.ptyLaunched(key, now, startedAt);
       const opened = status.sessionOpened(key, useWorktree, now, agent);
       pushStatus(launched || opened);
     } catch (err) {

@@ -71,6 +71,7 @@ import TodoComposer, { type ComposeRequest } from "./todos/TodoComposer";
 import TodoToggle from "./todos/TodoToggle";
 import GitPanel, { type GitOpenRequest, type GitSession } from "./git/GitPanel";
 import GitToggle from "./git/GitToggle";
+import { gitProjectOf } from "./git/git-project";
 import type { GitTarget } from "./session-screen/git-target";
 import { nextViewState } from "./todos/view-geometry";
 import AutoAnswerToggle from "./ui/AutoAnswerToggle";
@@ -691,15 +692,6 @@ export default function App() {
   const statusesRef = useRef(statuses);
   statusesRef.current = statuses;
 
-  // The status rows carry no start time (their `since` moves with each status
-  // change), so the nearest thing to one is when this app first saw the session.
-  const sessionSeenRef = useRef(new Map<string, number>());
-  useEffect(() => {
-    for (const s of statuses)
-      for (const x of s.sessions)
-        if (!sessionSeenRef.current.has(x.key))
-          sessionSeenRef.current.set(x.key, Date.now());
-  }, [statuses]);
   const [showGit, setShowGit] = useState(false);
   const [gitView, setGitView] = useState<{
     projectKey: string;
@@ -716,10 +708,12 @@ export default function App() {
     sessionKey: string | undefined,
     target?: GitTarget,
   ) => {
+    // main stamps the start when the session's terminal spawns
     const since =
       sessionKey === undefined
         ? undefined
-        : sessionSeenRef.current.get(sessionKey);
+        : statuses.flatMap((s) => s.sessions).find((x) => x.key === sessionKey)
+            ?.startedAt;
     gitNonce.current += 1;
     setGitView({
       projectKey,
@@ -1687,6 +1681,9 @@ export default function App() {
     />
   );
 
+  // the Git button reads the shown project's folder, so it has none to offer
+  // on the command center
+  const gitProject = gitProjectOf(active, showHome);
   // hands + refresh + settings — shown on the workspace graph and the command
   // center
   const graphButtons = (
@@ -1712,14 +1709,22 @@ export default function App() {
           setShowTodos(!showTodos);
         }}
       />
-      <GitToggle
-        open={showGit}
-        onToggle={() => {
-          if (showGit) setShowGit(false);
-          else if (terminalWs && terminalTab)
-            openGit(terminalWs.id, terminalWs.name, terminalTab.key);
-        }}
-      />
+      {gitProject && (
+        <GitToggle
+          open={showGit}
+          onToggle={() => {
+            if (showGit) setShowGit(false);
+            else
+              openGit(
+                gitProject.id,
+                gitProject.name,
+                terminalTab?.workspaceId === gitProject.id
+                  ? terminalTab.key
+                  : undefined,
+              );
+          }}
+        />
+      )}
       {!isOtherAgentSession(terminalTab?.key) && (
         <AutoAnswerToggle
           on={autoAnswer}

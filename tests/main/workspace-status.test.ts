@@ -1090,3 +1090,39 @@ describe("awaiting background work", () => {
     expect(waiting(s)).toBe(true);
   });
 });
+
+describe("session start", () => {
+  const sessionOf = (s: ReturnType<typeof createStatusStore>) =>
+    s.snapshot()[0].sessions[0];
+
+  it("stamps the start when the pty spawns and clears it on exit", () => {
+    const s = createStatusStore();
+    s.ptyLaunched("w1", 500);
+    expect(sessionOf(s).startedAt).toBe(500);
+    s.applyStatus(ev({ kind: "working", ts: 600 }));
+    expect(sessionOf(s).startedAt).toBe(500);
+    s.ptyExited("w1", 700, 0);
+    expect(sessionOf(s).startedAt).toBeUndefined();
+  });
+
+  it("clears the start on a crash too, and a reused key gets a new one", () => {
+    const s = createStatusStore();
+    s.ptyLaunched("w1", 500);
+    s.ptyExited("w1", 700, 1);
+    expect(sessionOf(s).startedAt).toBeUndefined();
+    s.ptyLaunched("w1", 900);
+    expect(sessionOf(s).startedAt).toBe(900);
+  });
+
+  it("takes a resumed session's own start when given", () => {
+    const s = createStatusStore();
+    s.ptyLaunched("w1", 500, 100);
+    expect(sessionOf(s).startedAt).toBe(100);
+  });
+
+  it("a hook event alone sets no start", () => {
+    const s = createStatusStore();
+    s.applyStatus(ev({ kind: "working", ts: 100 }));
+    expect(sessionOf(s).startedAt).toBeUndefined();
+  });
+});

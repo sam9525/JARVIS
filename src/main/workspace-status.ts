@@ -58,6 +58,9 @@ interface Entry {
   // the last Stop waited on background work; kept through the sweep's
   // demotion, cleared by the next turn start or end
   awaitingBackground: boolean;
+  // ms epoch this key's pty spawned (a resumed conversation's own start when
+  // known); 0 while no pty of ours runs under the key
+  startedAt: number;
 }
 
 export interface StatusStore {
@@ -68,7 +71,8 @@ export interface StatusStore {
    * until the next tool, so the keys that end a prompt end its status here. */
   promptKeyed(key: string, data: string, now: number): boolean;
   markDelegated(key: string, by: string, now: number): boolean;
-  ptyLaunched(key: string, now: number): boolean;
+  /** `startedAt` is a resumed conversation's own start; absent means now. */
+  ptyLaunched(key: string, now: number, startedAt?: number): boolean;
   sessionOpened(
     key: string,
     worktree: boolean,
@@ -148,6 +152,7 @@ export function createStatusStore(
         ended: "",
         error: "",
         awaitingBackground: false,
+        startedAt: 0,
       };
       entries.set(key, e);
     }
@@ -315,9 +320,11 @@ export function createStatusStore(
       return changed;
     },
 
-    ptyLaunched(id, now) {
+    ptyLaunched(id, now, startedAt = now) {
       const e = entry(id, now);
       const wasOwned = e.ptyOwned;
+      // a pty already ours keeps the start it had
+      if (!wasOwned) e.startedAt = startedAt;
       e.ptyAlive = true;
       e.ptyOwned = true;
       // a restored row carries the timestamp of the message it was saved with,
@@ -369,8 +376,10 @@ export function createStatusStore(
       const e = entries.get(id);
       if (!e) return false;
       const wasOwned = e.ptyOwned;
+      const hadStart = e.startedAt !== 0;
       e.ptyOwned = false;
-      if (e.kind === "none") return wasOwned;
+      e.startedAt = 0;
+      if (e.kind === "none") return wasOwned || hadStart;
       e.ptyAlive = false;
       e.kind = exitCode === 0 ? "none" : "crashed";
       e.ended = "";
@@ -447,6 +456,7 @@ export function createStatusStore(
           ...(e.ended === "failed" && e.error ? { error: e.error } : {}),
           ...(e.agent ? { agent: e.agent } : {}),
           ...(e.awaitingBackground ? { awaitingBackground: true } : {}),
+          ...(e.startedAt ? { startedAt: e.startedAt } : {}),
         }));
         // idle sessions tie in urgency, so one unended idle session (a
         // staleness demotion) vetoes a finished marker; a question or failure
