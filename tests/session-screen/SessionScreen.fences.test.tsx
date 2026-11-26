@@ -61,3 +61,40 @@ describe("assistant text code fences", () => {
     expect(host.textContent).toContain("just words");
   });
 });
+
+describe("diff fence, open in git panel", () => {
+  it("opens Working changes from a diff fence", async () => {
+    const onOpenGit = vi.fn();
+    await act(async () => {
+      root.render(
+        <SessionScreen
+          sessionKey="s"
+          items={[
+            {
+              kind: "text",
+              id: "t",
+              markdown: "```diff\n@@ -1,1 +1,1 @@\n-old\n+new\n```",
+            } as any,
+          ]}
+          status={{ kind: "idle", call: "" }}
+          onAskAnswer={vi.fn()}
+          onOpenGit={onOpenGit}
+          onWrite={vi.fn()}
+          onShowRaw={vi.fn()}
+          footer={null}
+        />,
+      );
+    });
+    const open = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent === "OPEN IN GIT PANEL",
+    );
+    expect(open).toBeDefined();
+    await act(async () => open?.click());
+    expect(onOpenGit).toHaveBeenCalledWith({ kind: "working" });
+  });
+
+  it("gives a plain code fence no git button", async () => {
+    await show("```ts\nconst a = 1;\n```");
+    expect(host.textContent).not.toContain("OPEN IN GIT PANEL");
+  });
+});

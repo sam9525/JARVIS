@@ -58,21 +58,55 @@ function ProseText({ markdown }: { markdown: string }) {
   );
 }
 
-function CodeBlock({ lang, text }: { lang: string; text: string }) {
+function CodeBlock({
+  lang,
+  text,
+  onOpenGit,
+}: {
+  lang: string;
+  text: string;
+  onOpenGit?: (target: GitTarget) => void;
+}) {
   const diff = lang === "diff" || lang === "patch" ? diffRowsOf(text) : [];
   return (
     <div className="max-w-[92%] rounded-md border border-edge bg-abyss px-2 py-1.5">
-      {diff.length > 0 ? <CodeLines diff={diff} /> : <CodeLines code={text} />}
+      {diff.length > 0 ? (
+        <>
+          <CodeLines diff={diff} />
+          {onOpenGit && (
+            <button
+              type="button"
+              onClick={() => onOpenGit({ kind: "working" })}
+              className="mt-1.5 cursor-pointer bg-transparent p-0 font-mono text-[10px] uppercase tracking-widest text-accent-soft"
+            >
+              OPEN IN GIT PANEL
+            </button>
+          )}
+        </>
+      ) : (
+        <CodeLines code={text} />
+      )}
     </div>
   );
 }
 
-function NoteText({ markdown }: { markdown: string }) {
+function NoteText({
+  markdown,
+  onOpenGit,
+}: {
+  markdown: string;
+  onOpenGit?: (target: GitTarget) => void;
+}) {
   return (
     <>
       {splitFences(markdown).map((segment, i) =>
         segment.kind === "code" ? (
-          <CodeBlock key={i} lang={segment.lang} text={segment.text} />
+          <CodeBlock
+            key={i}
+            lang={segment.lang}
+            text={segment.text}
+            onOpenGit={onOpenGit}
+          />
         ) : (
           <ProseText key={i} markdown={segment.text} />
         ),
@@ -98,7 +132,7 @@ function Item({
         </div>
       );
     case "text":
-      return <NoteText markdown={item.markdown} />;
+      return <NoteText markdown={item.markdown} onOpenGit={onOpenGit} />;
     case "thinking":
       return <div className="text-xs italic text-ink-dim">Thinking…</div>;
     case "notice":
