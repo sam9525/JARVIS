@@ -96,6 +96,7 @@ import {
   freePeerBranch,
   headCommit,
   isGitRepo,
+  dropFailedLaunchWorktree,
   removeWorktreeIfDone,
   worktreeCheck,
   worktreeMerged,
@@ -1196,12 +1197,15 @@ app.whenReady().then(async () => {
     // removes it
     const dropCreatedWorktree = async (): Promise<void> => {
       if (!created) return;
-      const removed = await removeWorktreeIfDone(ws.rootPath, cwd).catch(
-        (e) => {
-          console.error(`worktree remove failed in ${ws.rootPath}:`, e);
-          return null;
-        },
-      );
+      const removed = await dropFailedLaunchWorktree(
+        ws.rootPath,
+        cwd,
+        opts.branch,
+        opts.startPoint,
+      ).catch((e) => {
+        console.error(`worktree remove failed in ${ws.rootPath}:`, e);
+        return null;
+      });
       if (removed?.removed && removed.damaged)
         console.error(
           "worktree removal damaged a link target:",

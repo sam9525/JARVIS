@@ -182,16 +182,6 @@ export async function freePeerBranch(
   return name;
 }
 
-/** Deletes a peer branch with `git branch -d`, so git keeps one that holds
- *  unmerged work; false when the name is not a peer branch or git refuses. */
-export async function deletePeerBranch(
-  root: string,
-  branch: string,
-): Promise<boolean> {
-  if (!isPeerBranch(branch)) return false;
-  return succeeds(root, ["branch", "-d", branch]);
-}
-
 /** Deletes a peer branch whose work is already in `into` (a commit sha):
  *  the branch is an ancestor of it, or every one of its patches is there (a
  *  squash or cherry-pick). Only then is `-D` used, since `-d` would judge a
@@ -473,4 +463,19 @@ export async function removeWorktreeIfDone(
   await fs.rmdir(wtPath).catch(() => undefined);
   const damaged = await lostEntries(snapshot);
   return damaged ? { removed: true, damaged } : { removed: true };
+}
+
+/** Cleans up a launch that failed before its session ran: the folder goes
+ *  when nothing in it would be lost against `against` (the peer's start
+ *  point, not develop), then its peer branch goes if its work is in there. */
+export async function dropFailedLaunchWorktree(
+  root: string,
+  wtPath: string,
+  branch?: string,
+  against?: string,
+): Promise<Awaited<ReturnType<typeof removeWorktreeIfDone>>> {
+  const removed = await removeWorktreeIfDone(root, wtPath, {}, against);
+  if (removed.removed && branch && against)
+    await deleteMergedPeerBranch(root, branch, against);
+  return removed;
 }

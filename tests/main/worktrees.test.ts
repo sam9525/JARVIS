@@ -6,7 +6,7 @@ import path from "node:path";
 import {
   createWorktree,
   deleteMergedPeerBranch,
-  deletePeerBranch,
+  dropFailedLaunchWorktree,
   existingWorktreeFolders,
   freePeerBranch,
   headCommit,
@@ -739,7 +739,13 @@ describe("peer worktrees on a branch", () => {
       startPoint: git(root, "rev-parse", "HEAD"),
     });
     await removeWorktreeIfDone(root, wt);
-    expect(await deletePeerBranch(root, "peer/main-x")).toBe(true);
+    expect(
+      await deleteMergedPeerBranch(
+        root,
+        "peer/main-x",
+        git(root, "rev-parse", "HEAD"),
+      ),
+    ).toBe(true);
     expect(git(root, "branch", "--list", "peer/main-x")).toBe("");
   });
 
@@ -752,14 +758,26 @@ describe("peer worktrees on a branch", () => {
     git(wt, "add", "c.txt");
     git(wt, "commit", "-m", "peer work");
     git(root, "worktree", "remove", "--force", wt);
-    expect(await deletePeerBranch(root, "peer/main-x")).toBe(false);
+    expect(
+      await deleteMergedPeerBranch(
+        root,
+        "peer/main-x",
+        git(root, "rev-parse", "HEAD"),
+      ),
+    ).toBe(false);
     expect(git(root, "branch", "--list", "peer/main-x")).toContain(
       "peer/main-x",
     );
   });
 
   it("refuses a branch name outside peer/", async () => {
-    expect(await deletePeerBranch(root, "develop")).toBe(false);
+    expect(
+      await deleteMergedPeerBranch(
+        root,
+        "develop",
+        git(root, "rev-parse", "HEAD"),
+      ),
+    ).toBe(false);
     expect(git(root, "branch", "--list", "develop")).toContain("develop");
   });
 });
@@ -810,7 +828,13 @@ describe("peer branches judged against the opener", () => {
       git(opener, "rev-parse", "HEAD"),
     );
     expect(after).toEqual({ removed: true });
-    expect(await deletePeerBranch(opener, "peer/first-x")).toBe(true);
+    expect(
+      await deleteMergedPeerBranch(
+        opener,
+        "peer/first-x",
+        git(opener, "rev-parse", "HEAD"),
+      ),
+    ).toBe(true);
   });
 
   it("an unchanged review worktree from the opener's HEAD is removed against it", async () => {
@@ -826,7 +850,39 @@ describe("peer branches judged against the opener", () => {
     expect(await removeWorktreeIfDone(root, peer, {}, head)).toEqual({
       removed: true,
     });
-    expect(await deletePeerBranch(opener, "peer/first-r")).toBe(true);
+    expect(await deleteMergedPeerBranch(opener, "peer/first-r", head)).toBe(
+      true,
+    );
+  });
+});
+
+describe("dropFailedLaunchWorktree", () => {
+  it("leaves no worktree and no branch for a peer that never ran, from an opener ahead of the start point", async () => {
+    const opener = await createWorktree(root, "first");
+    await fs.writeFile(path.join(opener, "o.txt"), "o");
+    git(opener, "add", "o.txt");
+    git(opener, "commit", "-m", "opener work");
+    const head = git(opener, "rev-parse", "HEAD");
+    const peer = await createWorktree(root, "first-x", {
+      branch: "peer/first-x",
+      startPoint: head,
+    });
+    const result = await dropFailedLaunchWorktree(
+      root,
+      peer,
+      "peer/first-x",
+      head,
+    );
+    expect(result).toMatchObject({ removed: true });
+    await expect(fs.stat(peer)).rejects.toThrow();
+    expect(git(root, "branch", "--list", "peer/first-x")).toBe("");
+  });
+
+  it("removes a plain launch's worktree against the usual start point", async () => {
+    const wt = await createWorktree(root, "1");
+    expect(await dropFailedLaunchWorktree(root, wt)).toMatchObject({
+      removed: true,
+    });
   });
 });
 
@@ -852,7 +908,6 @@ describe("deleteMergedPeerBranch", () => {
     git(opener, "cherry-pick", "peer/first-x");
     git(root, "worktree", "remove", "--force", peer);
     const head = git(opener, "rev-parse", "HEAD");
-    expect(await deletePeerBranch(opener, "peer/first-x")).toBe(false);
     expect(await deleteMergedPeerBranch(opener, "peer/first-x", head)).toBe(
       true,
     );
