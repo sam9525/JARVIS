@@ -114,6 +114,7 @@ describe("open", () => {
           cwd: "d:/aero/.worktrees/first",
           model: "sonnet",
           readOnly: true,
+          peerOf: "first",
         },
       },
     ]);
@@ -126,6 +127,7 @@ describe("open", () => {
     expect(opened[0].opts).toEqual({
       cwd: "d:/aero/.worktrees/first",
       readOnly: true,
+      peerOf: "first",
     });
   });
 
@@ -191,5 +193,85 @@ describe("finishes", () => {
     // a dying peer's late Stop is swallowed, not handed to the main agent
     host.finish(opened.peer, { message: "late", ended: "finished" });
     expect(published).toEqual([]);
+  });
+});
+
+describe("fix round 1", () => {
+  const vault = {
+    id: "d:/notes",
+    name: "Notes",
+    rootPath: "d:/notes",
+    kind: "vault",
+  } as Workspace;
+
+  it("refuses a session in a vault workspace", () => {
+    const { host } = setup({
+      sessionOf: () => ({
+        workspaceId: vault.id,
+        label: "main",
+        cwd: "d:/notes",
+      }),
+      workspaceOf: () => vault,
+      hasPty: () => true,
+    });
+    expect(host.canOpenPeers("d:/notes")).toBe(false);
+  });
+
+  it("the rule asks for a plain-text final answer", () => {
+    expect(READ_ONLY_RULE).toContain(
+      "Answer in plain text as your final message.",
+    );
+  });
+
+  it("tells the tab who opened it", async () => {
+    const { host, opened } = setup();
+    await host.open(PARENT, "claude", "", "a");
+    expect(opened[0].opts).toMatchObject({ peerOf: "first" });
+  });
+
+  it("two opens with the same label at once launch one tab", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    const { host, opened } = setup({
+      openTab: async (ws, label, agent, opts) => {
+        opened.push({ label, agent, opts });
+        await gate;
+        return { ok: true, key: `${ws.id}#${label}` };
+      },
+    });
+    const first = host.open(PARENT, "claude", "", "a");
+    const second = host.open(PARENT, "claude", "", "b");
+    release();
+    const outs = await Promise.all([first, second]);
+    expect(outs.filter((o) => o.ok)).toHaveLength(1);
+    expect(opened).toHaveLength(1);
+  });
+
+  it("a closed peer is forgotten once its failure is read", async () => {
+    const { host } = setup();
+    const out = await host.open(PARENT, "claude", "", "a");
+    if (!out.ok) throw new Error("open failed");
+    await host.gone(out.peer);
+    expect(await host.wait(PARENT, out.peer, 1)).toMatchObject({
+      ended: "failed",
+    });
+    expect(await host.wait(PARENT, out.peer, 1)).toEqual({
+      error: "No such peer.",
+    });
+  });
+
+  it("a closed peer's finish, unread, is still handed out first", async () => {
+    const { host } = setup();
+    const out = await host.open(PARENT, "claude", "", "a");
+    if (!out.ok) throw new Error("open failed");
+    host.finish(out.peer, { message: "LGTM", ended: "finished" });
+    await host.gone(out.peer);
+    expect(await host.wait(PARENT, out.peer, 1)).toEqual({
+      message: "LGTM",
+      ended: "finished",
+    });
+    expect(await host.wait(PARENT, out.peer, 1)).toEqual({
+      error: "No such peer.",
+    });
   });
 });

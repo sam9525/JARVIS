@@ -10,6 +10,8 @@ export interface SessionInfo {
   delegated: boolean;
   /** The agent running in the tab; absent means Claude. */
   agent?: AgentId;
+  /** A read-only review peer: the label of the session that opened it. */
+  peerOf?: string;
 }
 
 export type Reservation = Pick<SessionInfo, "key" | "workspaceId" | "label">;

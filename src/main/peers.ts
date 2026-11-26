@@ -26,6 +26,8 @@ interface PeerEntry {
   parent: string;
   finish: PeerFinish | null;
   release: ((result: PeerWaitResult) => void) | null;
+  // the tab is gone; the entry stays only until its finish is read
+  closed?: boolean;
 }
 
 export function createPeers(deps: PeersDeps) {
@@ -107,6 +109,7 @@ export function createPeers(deps: PeersDeps) {
       if (entry.finish) {
         const finish = entry.finish;
         entry.finish = null;
+        if (entry.closed) peers.delete(peer);
         return Promise.resolve(finish);
       }
       const secs = Math.min(
@@ -156,6 +159,22 @@ export function createPeers(deps: PeersDeps) {
       // one review, one result: the first unread finish stays until taken
       else if (!entry.finish) entry.finish = finish;
       return true;
+    },
+
+    /** The peer's tab closed or exited on its own: a parked wait gets
+     * `failure` at once; otherwise the first unread finish (or `failure`)
+     * waits for one read, then the peer is forgotten. */
+    peerGone(peerKey: string, failure: PeerFinish): void {
+      const entry = peers.get(peerKey);
+      if (!entry) return;
+      dropped.set(peerKey, Date.now());
+      if (entry.release) {
+        entry.release(failure);
+        peers.delete(peerKey);
+        return;
+      }
+      if (!entry.finish) entry.finish = failure;
+      entry.closed = true;
     },
 
     async parentGone(parentKey: string): Promise<void> {

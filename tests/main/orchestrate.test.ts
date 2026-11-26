@@ -78,6 +78,7 @@ interface Sess {
   worktree: boolean;
   delegated: boolean;
   agent?: AgentId;
+  peerOf?: string;
 }
 
 const mainOf = (id: string): Sess => {
@@ -2979,6 +2980,7 @@ describe("openPeer", () => {
     cwd: "D:\\aero\\.worktrees\\first",
     model: "sonnet",
     readOnly: true,
+    peerOf: "first",
   };
 
   it("launches with the tab options, waits for quiet and types nothing", async () => {
@@ -3021,6 +3023,7 @@ describe("openPeer", () => {
     const out = await orch.openPeer(aero, "first-review-agy", "antigravity", {
       cwd: tab.cwd,
       readOnly: true,
+      peerOf: "first",
     });
     expect(out.ok).toBe(false);
     expect(agentTrustChecked).toEqual([["antigravity", tab.cwd]]);
@@ -3045,5 +3048,37 @@ describe("submitPrompt", () => {
 
   it("reports a session with no terminal", () => {
     expect(submitPrompt(() => false, "k", "a")).toBe(false);
+  });
+});
+
+describe("review peers in the fleet", () => {
+  const peer: Sess = {
+    ...worktreeOf("d:/aero", "first-review-claude"),
+    worktree: false,
+    delegated: true,
+    peerOf: "first",
+  };
+
+  it("jarvis_send refuses a review peer", async () => {
+    const { orch, writes } = setup({
+      sessions: [mainOf("d:/aero"), peer],
+    });
+    expect(
+      await orch.send("AeroGraph", "hi", { session: "first-review-claude" }),
+    ).toEqual({
+      ok: false,
+      error:
+        "first-review-claude is a review peer of first; it answers only its opener",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it("jarvis_list marks a peer's row with its opener", () => {
+    const { orch } = setup({ sessions: [mainOf("d:/aero"), peer] });
+    const rows = orch.list().filter((r) => r.name === "AeroGraph");
+    expect(rows.find((r) => r.session === "first-review-claude")).toMatchObject(
+      { peerOf: "first" },
+    );
+    expect(rows.find((r) => r.session === "main")).not.toHaveProperty("peerOf");
   });
 });

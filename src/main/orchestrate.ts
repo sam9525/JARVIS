@@ -113,6 +113,8 @@ export const QUIET_MS = 10 * 60 * 1000;
 // one jarvis_list row per live session, or one per workspace that has none
 export interface FleetEntry {
   name: string;
+  // a read-only review peer: the label of the session that opened it
+  peerOf?: string;
   session: string; // "" when the workspace has no live session
   worktree: string; // "" when the session shares the workspace folder
   topic: string; // "" when the session has none
@@ -175,6 +177,8 @@ export interface TabOptions {
   cwd: string;
   model?: string;
   readOnly: boolean;
+  /** the label of the session that opened the peer */
+  peerOf: string;
 }
 
 export interface SendOptions {
@@ -800,6 +804,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
             call: own?.call ?? "",
             live: true,
             agent: s.agent ?? "claude",
+            ...(s.peerOf ? { peerOf: s.peerOf } : {}),
             ...endingOf(own),
           };
         });
@@ -875,6 +880,13 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       }
       const s = pickSession(ws, opts.session);
       if ("ok" in s) return s;
+      // its finish goes to its opener, and the prompt would lack the read-only rule
+      if (s.peerOf) {
+        return {
+          ok: false,
+          error: `${s.label} is a review peer of ${s.peerOf}; it answers only its opener`,
+        };
+      }
       // a send would append to the user's half-typed text
       if (deps.hasPendingInput(s.key)) {
         return {

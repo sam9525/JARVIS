@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   closedPath,
   forgetClosed,
+  isResumable,
   MAX_CLOSED_PER_WORKSPACE,
   readClosed,
   recordClosed,
@@ -88,5 +89,28 @@ describe("readClosed / writeClosed", () => {
     expect(readClosed(dir)).toEqual([]);
     writeFileSync(closedPath(dir), "{not json");
     expect(readClosed(dir)).toEqual([]);
+  });
+});
+
+describe("isResumable", () => {
+  const info = {
+    key: "d:/aero#1",
+    workspaceId: "d:/aero",
+    label: "1",
+    cwd: "d:/aero",
+    worktree: false,
+    delegated: true,
+  };
+
+  it("offers a Claude tab", () => {
+    expect(isResumable(info)).toBe(true);
+  });
+
+  it("never offers a review peer, whose resume would not be read-only", () => {
+    expect(isResumable({ ...info, peerOf: "first" })).toBe(false);
+  });
+
+  it("never offers another agent's tab", () => {
+    expect(isResumable({ ...info, agent: "codex" })).toBe(false);
   });
 });

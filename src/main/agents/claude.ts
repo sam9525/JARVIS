@@ -15,8 +15,16 @@ export function claudeCommand(
   readOnly = false,
 ): { file: string; args: string[] } {
   const flags = dangerous ? ["--dangerously-skip-permissions"] : [];
-  // plan mode lets Claude read and search but asks before any edit
-  if (readOnly) flags.push("--permission-mode", "plan");
+  // plan mode lets Claude read and search but asks before any edit.
+  // ExitPlanMode would end the turn on an approval card with no Stop, and a
+  // Yes there lifts plan mode, so it is taken away.
+  if (readOnly)
+    flags.push(
+      "--permission-mode",
+      "plan",
+      "--disallowedTools",
+      "ExitPlanMode",
+    );
   if (model && (CLAUDE_MODELS as readonly string[]).includes(model))
     flags.push("--model", model);
   // true resumes the newest conversation in this cwd, a string resumes that

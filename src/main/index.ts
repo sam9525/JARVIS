@@ -80,6 +80,7 @@ import {
   forgetClosed,
   readClosed,
   recordClosed,
+  isResumable,
   writeClosed,
   type ClosedSession,
 } from "./closed-sessions";
@@ -643,7 +644,9 @@ app.whenReady().then(async () => {
         resumeId,
         delegated: true,
         agent,
-        ...(tab ? { cwd: tab.cwd, readOnly: tab.readOnly } : {}),
+        ...(tab
+          ? { cwd: tab.cwd, readOnly: tab.readOnly, peerOf: tab.peerOf }
+          : {}),
       }),
     close: (key) => closeSession(key, true),
     isTrusted: (folder) => isTrusted(folder),
@@ -1092,6 +1095,8 @@ app.whenReady().then(async () => {
       // agent's read-only mode
       cwd?: string;
       readOnly?: boolean;
+      // the label of the session that opened this review peer
+      peerOf?: string;
     },
   ): Promise<{
     ok: boolean;
@@ -1261,6 +1266,7 @@ app.whenReady().then(async () => {
       worktree: useWorktree,
       delegated: opts.delegated === true,
       ...(agent ? { agent } : {}),
+      ...(opts.peerOf ? { peerOf: opts.peerOf } : {}),
     });
     // live again, so it is no longer offered as closed; matched by conversation
     // id because the session it replaced was just recorded under the same label
@@ -1275,7 +1281,7 @@ app.whenReady().then(async () => {
   function rememberClosed(key: string): void {
     const info = sessions.get(key);
     // ponytail: a closed Codex tab is not offered for resume; add agent to ClosedSession when that is wanted
-    if (info && agentById(info.agent).id !== "claude") return;
+    if (info && !isResumable(info)) return;
     const sessionId = status.sessionId(key) || resumedWith.get(key);
     if (!info || !sessionId) return;
     const topic =

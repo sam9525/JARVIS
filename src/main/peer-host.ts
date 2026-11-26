@@ -9,7 +9,7 @@ import { createPeers, type PeerAgent, type PeerFinish } from "./peers";
 
 /** Appended by the app to every review prompt, whatever the caller wrote. */
 export const READ_ONLY_RULE =
-  "Read only: do not edit, create or delete any file.";
+  "Read only: do not edit, create or delete any file. Answer in plain text as your final message.";
 
 const AGENT_TAGS: Record<PeerAgent, string> = {
   claude: "claude",
@@ -53,6 +53,9 @@ export interface PeerHostDeps {
 /** The app side of review peers: who may open them, how their tabs are
  * launched, and where their finishes go. */
 export function createPeerHost(deps: PeerHostDeps) {
+  // keys between their check and their registration: two opens of the same
+  // label at once would otherwise both pass the check and share one tab
+  const launching = new Set<string>();
   const peers = createPeers({
     async launch(parentKey, agent, label) {
       const parent = deps.sessionOf(parentKey);
@@ -61,17 +64,23 @@ export function createPeerHost(deps: PeerHostDeps) {
       const tabLabel = peerLabel(parent.label, agent, label);
       const key = sessionKey(ws.id, tabLabel);
       // launching a live key is a no-op that would hand back someone else's tab
-      if (deps.sessionOf(key) || deps.hasPty(key))
+      if (launching.has(key) || deps.sessionOf(key) || deps.hasPty(key))
         return {
           ok: false,
           error: `${ws.name} already has a tab "${tabLabel}" — close it or pass another label`,
         };
-      // a worktree session's peers read its worktree, not the workspace root
-      return deps.openTab(ws, tabLabel, agent, {
-        cwd: parent.cwd,
-        ...(agent === "claude" ? { model: "sonnet" } : {}),
-        readOnly: true,
-      });
+      launching.add(key);
+      try {
+        // a worktree session's peers read its worktree, not the workspace root
+        return await deps.openTab(ws, tabLabel, agent, {
+          cwd: parent.cwd,
+          ...(agent === "claude" ? { model: "sonnet" } : {}),
+          readOnly: true,
+          peerOf: parent.label,
+        });
+      } finally {
+        launching.delete(key);
+      }
     },
     send: async (key, prompt) =>
       deps.typePrompt(key, `${prompt.trimEnd()}\n\n${READ_ONLY_RULE}`),
@@ -83,7 +92,8 @@ export function createPeerHost(deps: PeerHostDeps) {
       if (key === deps.mainKey || !deps.hasPty(key)) return false;
       const info = deps.sessionOf(key);
       const ws = info && deps.workspaceOf(info.workspaceId);
-      return Boolean(ws && !ws.isSelf);
+      // a review reads a repo; a vault session has nothing to review
+      return Boolean(ws && !ws.isSelf && ws.kind === "code");
     },
     open: peers.open,
     wait: peers.wait,
@@ -97,12 +107,11 @@ export function createPeerHost(deps: PeerHostDeps) {
     /** A session closed or exited: a peer's parent stops waiting on it, and
      * a parent's peers are closed. */
     async gone(key: string): Promise<void> {
-      if (peers.isPeer(key))
-        peers.finished(key, {
-          message: "",
-          ended: "failed",
-          error: "the peer's tab closed",
-        });
+      peers.peerGone(key, {
+        message: "",
+        ended: "failed",
+        error: "the peer's tab closed",
+      });
       await peers.parentGone(key);
     },
   };

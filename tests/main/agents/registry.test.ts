@@ -42,6 +42,13 @@ describe("agent registry", () => {
     const model = args.indexOf("--model");
     expect(args.slice(model, model + 2)).toEqual(["--model", "sonnet"]);
     expect(args).not.toContain("--dangerously-skip-permissions");
+    // ExitPlanMode would end the turn on an approval card, and a Yes there
+    // lifts plan mode
+    const off = args.indexOf("--disallowedTools");
+    expect(args.slice(off, off + 2)).toEqual([
+      "--disallowedTools",
+      "ExitPlanMode",
+    ]);
   });
 
   it("a plain claude launch has no permission mode", () => {
