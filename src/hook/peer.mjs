@@ -20,7 +20,8 @@ const BUILD_NOTE =
 
 const ALL_THREE_NOTE =
   "To get all three agents' views, first ask the user with AskUserQuestion " +
-  '(header "Peers", options "Open both" and "Not now"). Only on ' +
+  '(header "Peers", options "Open both" and "Not now"). Do not mark ' +
+  "either option recommended. Only on " +
   '"Open both", open a codex and an antigravity review peer with the same ' +
   "question, wait for both, close both, then answer with where they agree, " +
   "where they differ, and your pick.";

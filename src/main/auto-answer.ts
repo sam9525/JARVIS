@@ -23,6 +23,8 @@ function chooseLabel(q: AskQuestion): string | null {
       ? REVIEW_FIX_NONE
       : null;
   }
+  // opening other agents' tabs is the user's call, recommended or not
+  if (q.header.trim().toLowerCase() === "peers") return null;
   if (q.multiSelect) return null;
   if (docKindOf(q.header) !== null) {
     const approve = q.options.find((o) =>

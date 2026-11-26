@@ -103,7 +103,12 @@ describe("autoAnswerOutput", () => {
   });
 
   it("never answers a Peers question", () => {
-    const raw = ask([q("Peers", ["Close codex", "Close claude", "Stop"])]);
+    const raw = ask([q("Peers", ["Open both", "Not now"])]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it("never answers a Peers question even with a recommended option", () => {
+    const raw = ask([q("Peers", ["Open both (recommended)", "Not now"])]);
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 
