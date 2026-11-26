@@ -1,6 +1,10 @@
 export type GitTarget = { kind: "working" } | { kind: "commit"; hash: string };
 
-const GIT_READ = /^\s*git\s+(diff|show)\b(.*)$/s;
+const GIT_OPTION = /(?:\s+(?:--no-pager|-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)))*/;
+const GIT_READ = new RegExp(
+  `^\\s*git${GIT_OPTION.source}\\s+(diff|show)\\b(.*)$`,
+  "s",
+);
 const HASH = /^[0-9a-f]{7,40}$/;
 
 /** The git panel view a `git diff` / `git show` command corresponds to. */

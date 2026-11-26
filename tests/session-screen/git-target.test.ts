@@ -40,3 +40,25 @@ describe("splitFences", () => {
     ]);
   });
 });
+
+describe("git prefixes and empty fences", () => {
+  it("accepts -C and --no-pager before the subcommand", () => {
+    expect(gitTargetOf("git -C ../repo diff")).toEqual({ kind: "working" });
+    expect(gitTargetOf("git --no-pager show abc1234")).toEqual({
+      kind: "commit",
+      hash: "abc1234",
+    });
+    expect(gitTargetOf('git -C "my dir" show abc1234')).toEqual({
+      kind: "commit",
+      hash: "abc1234",
+    });
+  });
+  it("keeps a non-hash ref on the working view", () => {
+    expect(gitTargetOf("git show HEAD~1")).toEqual({ kind: "working" });
+    expect(gitTargetOf("git show a..b")).toEqual({ kind: "working" });
+  });
+  it("drops a lone fence and an empty block", () => {
+    expect(splitFences("text\n```")).toEqual([{ kind: "prose", text: "text" }]);
+    expect(splitFences("```ts\n```")).toEqual([]);
+  });
+});

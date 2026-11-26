@@ -37,13 +37,14 @@ export function splitFences(markdown: string): FenceSegment[] {
       trimmed.length >= fence.length &&
       trimmed === fence[0].repeat(trimmed.length)
     ) {
-      segments.push({ kind: "code", lang, text: code.join("\n") });
+      if (code.length > 0)
+        segments.push({ kind: "code", lang, text: code.join("\n") });
       code = null;
     } else {
       code.push(line);
     }
   }
-  if (code !== null)
+  if (code !== null && code.length > 0)
     segments.push({ kind: "code", lang, text: code.join("\n") });
   flushProse();
   return segments;

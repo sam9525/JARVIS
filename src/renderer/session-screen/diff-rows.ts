@@ -10,11 +10,19 @@ export function diffRowsOf(text: string): DiffLine[] {
   });
 }
 
-/** Edit/Write patch lines carry no hunk headers, so rows count from 1. */
+const HUNK_START = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+
+/** Edit patches carry `@@` headers that seed the numbers; a Write has none and counts from 1. */
 export function patchRowsOf(patch: string[]): DiffLine[] {
   let oldNo = 1;
   let newNo = 1;
   return patch.map((line): DiffLine => {
+    const hunk = HUNK_START.exec(line);
+    if (hunk) {
+      oldNo = Number(hunk[1]);
+      newNo = Number(hunk[2]);
+      return { kind: "hunk", text: line };
+    }
     const text = line.slice(1);
     if (line.startsWith("+")) return { kind: "add", text, newNo: newNo++ };
     if (line.startsWith("-")) return { kind: "del", text, oldNo: oldNo++ };
