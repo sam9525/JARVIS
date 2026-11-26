@@ -42,12 +42,14 @@ describe("agent registry", () => {
     const model = args.indexOf("--model");
     expect(args.slice(model, model + 2)).toEqual(["--model", "sonnet"]);
     expect(args).not.toContain("--dangerously-skip-permissions");
-    // ExitPlanMode would end the turn on an approval card, and a Yes there
-    // lifts plan mode
+    // each of these would stop the turn on a card with no Stop: ExitPlanMode
+    // (a Yes lifts plan mode), AskUserQuestion and a non-allowlisted Bash
     const off = args.indexOf("--disallowedTools");
-    expect(args.slice(off, off + 2)).toEqual([
+    expect(args.slice(off, off + 4)).toEqual([
       "--disallowedTools",
       "ExitPlanMode",
+      "AskUserQuestion",
+      "Bash",
     ]);
   });
 

@@ -17,14 +17,17 @@ export function claudeCommand(
 ): { file: string; args: string[] } {
   const flags = dangerous ? ["--dangerously-skip-permissions"] : [];
   // plan mode lets Claude read and search but asks before any edit.
-  // ExitPlanMode would end the turn on an approval card with no Stop, and a
-  // Yes there lifts plan mode, so it is taken away.
+  // ExitPlanMode, AskUserQuestion and a non-allowlisted Bash would each stop
+  // the turn on a card with no Stop, and a Yes on the first lifts plan mode,
+  // so they are taken away; Read, Grep and Glob remain.
   if (readOnly)
     flags.push(
       "--permission-mode",
       "plan",
       "--disallowedTools",
       "ExitPlanMode",
+      "AskUserQuestion",
+      "Bash",
     );
   if (model && (CLAUDE_MODELS as readonly string[]).includes(model))
     flags.push("--model", model);
