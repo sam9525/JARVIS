@@ -75,7 +75,7 @@ describe("gitLog", () => {
       const r = await gitLog(plain, { limit: 5 });
       expect(r.ok).toBe(false);
       expect(r.value).toEqual({ branch: "", commits: [] });
-      expect(r.error).toBeTruthy();
+      expect(r.error).toBe("not a git repository");
     } finally {
       await fs.rm(plain, { recursive: true, force: true, maxRetries: 5 });
     }
@@ -116,7 +116,7 @@ describe("gitWorkingDiff", () => {
     try {
       const r = await gitWorkingDiff(plain);
       expect(r.ok).toBe(false);
-      expect(r.error).toBeTruthy();
+      expect(r.error).toBe("not a git repository");
     } finally {
       await fs.rm(plain, { recursive: true, force: true, maxRetries: 5 });
     }

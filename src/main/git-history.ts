@@ -7,8 +7,9 @@ export interface CommitSummary {
   author: string;
   /** commit time, epoch milliseconds */
   at: number;
-  added: number;
-  removed: number;
+  /** absent when the log ran without counts, after a counted one timed out */
+  added?: number;
+  removed?: number;
 }
 
 export interface GitResult<T> {
@@ -20,6 +21,7 @@ export interface GitResult<T> {
 const HASH = /^[0-9a-f]{7,40}$/;
 const RECORD = "\x1e";
 const FIELD = "\x1f";
+const TOO_SLOW = "git took too long";
 
 function failure(
   err: { code?: string | number; killed?: boolean; message: string },
@@ -27,7 +29,9 @@ function failure(
 ): Error {
   if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
     return new Error("diff too large to show");
-  if (err.killed) return new Error("git took too long");
+  if (err.killed) return new Error(TOO_SLOW);
+  if (/not a git repository/i.test(stderr))
+    return new Error("not a git repository");
   return new Error(stderr.trim() || err.message);
 }
 
@@ -75,7 +79,7 @@ async function attempt<T>(
   }
 }
 
-function parseLog(out: string): CommitSummary[] {
+function parseLog(out: string, counted: boolean): CommitSummary[] {
   return out
     .split(RECORD)
     .filter(Boolean)
@@ -98,8 +102,7 @@ function parseLog(out: string): CommitSummary[] {
         author,
         at: Number(at) * 1000,
         subject,
-        added,
-        removed,
+        ...(counted ? { added, removed } : {}),
       };
     });
 }
@@ -115,21 +118,36 @@ export function gitLog(
       "log",
       `--max-count=${limit}`,
       "--no-color",
-      "--numstat",
       `--format=${RECORD}%H${FIELD}%h${FIELD}%an${FIELD}%ct${FIELD}%s`,
     ];
     if (opts.since !== undefined)
       args.push(`--since=${new Date(opts.since).toISOString()}`);
+    const counted = [
+      ...args,
+      "--numstat",
+      "--no-renames",
+      "--no-ext-diff",
+      "--no-textconv",
+    ];
     if (!(await hasHead(cwd))) {
       // a fresh repo has a branch name but no commits; a non-repo still fails here
       const branch = await run(cwd, ["symbolic-ref", "--short", "HEAD"]);
       return { branch: branch.trim(), commits: [] };
     }
-    const [branch, out] = await Promise.all([
+    // counting lines diffs every commit, which a huge repo cannot finish in
+    // time; the list alone is cheap, so it is shown without counts instead
+    const listing = run(cwd, counted).then(
+      (out) => parseLog(out, true),
+      async (err: Error) => {
+        if (err.message !== TOO_SLOW) throw err;
+        return parseLog(await run(cwd, args), false);
+      },
+    );
+    const [branch, commits] = await Promise.all([
       run(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]),
-      run(cwd, args),
+      listing,
     ]);
-    return { branch: branch.trim(), commits: parseLog(out) };
+    return { branch: branch.trim(), commits };
   });
 }
 
@@ -160,7 +178,10 @@ export function gitWorkingDiff(
 ): Promise<GitResult<{ diff: string; untracked: string[]; files: number }>> {
   return attempt({ diff: "", untracked: [], files: 0 }, async () => {
     // with no commit yet, the index is all there is to compare
-    const base = (await hasHead(cwd)) ? "HEAD" : "--cached";
+    const head = await hasHead(cwd);
+    // outside a repo `git diff` turns into --no-index and fails on its options
+    if (!head) await run(cwd, ["rev-parse", "--git-dir"]);
+    const base = head ? "HEAD" : "--cached";
     const [diff, names, others] = await Promise.all([
       run(cwd, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", base]),
       run(cwd, ["diff", "--name-only", "-z", base]),
