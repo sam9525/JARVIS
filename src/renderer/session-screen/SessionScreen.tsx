@@ -2,12 +2,16 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AskPrompt } from "../../main/ask-mapper";
 import type { StatusKind, TurnEnd } from "../../shared/types";
 import { displayKind } from "../../shared/turn-end";
+import CodeLines from "../git/CodeLines";
 import { renderNote } from "../preview/markdown";
 import AskPanel, { type ReplyResult } from "../ui/AskPanel";
 import type { DocKind } from "../ui/ask-doc";
 import PermissionCard from "./PermissionCard";
 import TaskRow from "./TaskRow";
 import ToolRow from "./ToolRow";
+import { diffRowsOf } from "./diff-rows";
+import type { GitTarget } from "./git-target";
+import { splitFences } from "./split-fences";
 import { isDrawn, openCalls, type ScreenItem } from "./screen-state";
 
 export const KNOWN_GAPS = [
@@ -25,7 +29,7 @@ const LIVE_LABEL: Partial<Record<StatusKind, string>> = {
 // no vault to link into, so both link deps are dead ends
 const NOTE_DEPS = { resolveLink: () => null, loadNote: async () => null };
 
-function NoteText({ markdown }: { markdown: string }) {
+function ProseText({ markdown }: { markdown: string }) {
   const [html, setHtml] = useState("");
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -54,12 +58,37 @@ function NoteText({ markdown }: { markdown: string }) {
   );
 }
 
+function CodeBlock({ lang, text }: { lang: string; text: string }) {
+  const diff = lang === "diff" || lang === "patch" ? diffRowsOf(text) : [];
+  return (
+    <div className="max-w-[92%] rounded-md border border-edge bg-abyss px-2 py-1.5">
+      {diff.length > 0 ? <CodeLines diff={diff} /> : <CodeLines code={text} />}
+    </div>
+  );
+}
+
+function NoteText({ markdown }: { markdown: string }) {
+  return (
+    <>
+      {splitFences(markdown).map((segment, i) =>
+        segment.kind === "code" ? (
+          <CodeBlock key={i} lang={segment.lang} text={segment.text} />
+        ) : (
+          <ProseText key={i} markdown={segment.text} />
+        ),
+      )}
+    </>
+  );
+}
+
 function Item({
   item,
   onShowRaw,
+  onOpenGit,
 }: {
   item: ScreenItem;
   onShowRaw: () => void;
+  onOpenGit?: (target: GitTarget) => void;
 }) {
   switch (item.kind) {
     case "prompt":
@@ -88,7 +117,7 @@ function Item({
         </div>
       );
     case "tool":
-      return <ToolRow item={item} />;
+      return <ToolRow item={item} onOpenGit={onOpenGit} />;
     case "task":
       return <TaskRow item={item} />;
   }
@@ -103,6 +132,7 @@ type SessionScreenProps = {
   permissionCard?: boolean;
   onAskAnswer: (writes: string[]) => void | Promise<boolean | ReplyResult>;
   onOpenDoc?: (id: string, kind: DocKind) => void;
+  onOpenGit?: (target: GitTarget) => void;
   onWrite: (data: string) => void;
   onShowRaw: () => void;
   footer: React.ReactNode;
@@ -116,6 +146,7 @@ export default function SessionScreen({
   permissionCard = true,
   onAskAnswer,
   onOpenDoc,
+  onOpenGit,
   onWrite,
   onShowRaw,
   footer,
@@ -187,7 +218,12 @@ export default function SessionScreen({
         >
           {items.map((item, i) =>
             isDrawn(items, i, status.kind) ? (
-              <Item key={item.id || i} item={item} onShowRaw={onShowRaw} />
+              <Item
+                key={item.id || i}
+                item={item}
+                onShowRaw={onShowRaw}
+                onOpenGit={onOpenGit}
+              />
             ) : null,
           )}
           {/* whatever the status: a Notification can move it off "asking"

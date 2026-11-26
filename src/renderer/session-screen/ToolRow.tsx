@@ -1,22 +1,30 @@
 import React, { useState } from "react";
 import { callSignature } from "../../shared/call-signature";
-import { DIFF_ADD, DIFF_DEL } from "../git/diff-tones";
+import CodeLines from "../git/CodeLines";
+import { looksLikeDiff } from "../git/parse-diff";
+import { diffRowsOf, patchRowsOf } from "./diff-rows";
+import { gitTargetOf, type GitTarget } from "./git-target";
 import { patchCounts, type ScreenItem } from "./screen-state";
 
 type ToolItem = Extract<ScreenItem, { kind: "tool" }>;
 
-function lineTone(line: string): string {
-  if (line.startsWith("+")) return DIFF_ADD;
-  if (line.startsWith("-")) return DIFF_DEL;
-  return "text-ink-dim";
-}
+const BOX =
+  "ml-2.5 mt-1 max-h-60 overflow-y-auto rounded-md border border-edge bg-abyss px-2 py-1.5";
 
-export default function ToolRow({ item }: { item: ToolItem }) {
+export default function ToolRow({
+  item,
+  onOpenGit,
+}: {
+  item: ToolItem;
+  onOpenGit?: (target: GitTarget) => void;
+}) {
   const [open, setOpen] = useState(false);
   const { result } = item;
   const patch = result?.patch;
   const counts = patch ? patchCounts(patch) : null;
   const expandable = Boolean(patch || result?.text);
+  const command = item.name === "Bash" ? item.input.command : undefined;
+  const gitTarget = typeof command === "string" ? gitTargetOf(command) : null;
   const counted = counts ? `+${counts.added} −${counts.removed} ` : "";
 
   return (
@@ -41,18 +49,27 @@ export default function ToolRow({ item }: { item: ToolItem }) {
         )}
       </button>
       {open && patch && (
-        <pre className="ml-2.5 mt-1 overflow-x-auto rounded-md border border-edge bg-abyss px-2 py-1.5 font-mono text-[11.5px] leading-normal">
-          {patch.map((line, i) => (
-            <div key={i} className={lineTone(line)}>
-              {line}
-            </div>
-          ))}
-        </pre>
+        <div className={BOX}>
+          <CodeLines diff={patchRowsOf(patch)} />
+        </div>
       )}
       {open && !patch && result?.text && (
-        <pre className="ml-2.5 mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-md border border-edge bg-abyss px-2 py-1.5 font-mono text-[11.5px] leading-normal text-ink-muted">
-          {result.text}
-        </pre>
+        <div className={BOX}>
+          {gitTarget && looksLikeDiff(result.text) ? (
+            <>
+              <CodeLines diff={diffRowsOf(result.text)} />
+              <button
+                type="button"
+                onClick={() => onOpenGit?.(gitTarget)}
+                className="mt-1.5 cursor-pointer bg-transparent p-0 font-mono text-[10px] uppercase tracking-widest text-accent-soft"
+              >
+                OPEN IN GIT PANEL
+              </button>
+            </>
+          ) : (
+            <CodeLines code={result.text} />
+          )}
+        </div>
       )}
     </div>
   );
