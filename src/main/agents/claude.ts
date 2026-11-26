@@ -52,7 +52,7 @@ export const claudeAdapter: AgentAdapter = {
     claudeCommand(dangerous, model, resume, readOnly),
   prepare: async ({ cwd, ws, forwardPath, mcpPath }) => {
     const hooksOk = await ensureHooks(cwd, forwardPath);
-    const mcpOk = await ensureMcp(ws, mcpPath);
+    const mcpOk = await ensureMcp(ws, mcpPath, cwd);
     return hooksOk && mcpOk;
   },
   normalize: (raw) => [raw],

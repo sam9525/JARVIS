@@ -73,22 +73,25 @@ describe("ensureMcp", () => {
     expect(await fs.readFile(file, "utf8")).toBe("{broken"); // untouched
   });
 
-  it("never writes to a delegate workspace, vault or code", async () => {
+  it("never writes the jarvis server to a delegate workspace or a vault", async () => {
     const ws = await tmpDelegate();
     expect(await ensureMcp(ws, MCP_PATH)).toBe(true); // nothing to do ≠ failure
-    await expect(
-      fs.access(path.join(ws.rootPath, ".mcp.json")),
-    ).rejects.toThrow();
+    const written = JSON.parse(
+      await fs.readFile(path.join(ws.rootPath, ".mcp.json"), "utf8"),
+    );
+    expect(written.mcpServers.jarvis).toBeUndefined();
 
+    const vaultRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-vault-"));
     const vault: Workspace = {
       ...ws,
+      rootPath: vaultRoot,
       name: "Obsidian-valut",
       kind: "vault",
       sourceId: "vault",
     };
     expect(await ensureMcp(vault, MCP_PATH)).toBe(true);
     await expect(
-      fs.access(path.join(ws.rootPath, ".mcp.json")),
+      fs.access(path.join(vaultRoot, ".mcp.json")),
     ).rejects.toThrow();
   });
 
@@ -117,8 +120,8 @@ describe("ensureMcp", () => {
     expect(written.somethingElse).toBe(true);
   });
 
-  it("leaves a file holding none of our servers byte-identical", async () => {
-    const ws = await tmpDelegate();
+  it("leaves a vault file holding none of our servers byte-identical", async () => {
+    const ws = { ...(await tmpDelegate()), kind: "vault" as const };
     const file = path.join(ws.rootPath, ".mcp.json");
     const raw = '{"mcpServers":{"other":{"command":"python"}}}';
     await fs.writeFile(file, raw);
@@ -129,7 +132,7 @@ describe("ensureMcp", () => {
   // the file is not ours to delete — we did not create it, and mcpServers is
   // only one of its keys
   it("leaves an empty mcpServers when ours was the only entry", async () => {
-    const ws = await tmpDelegate();
+    const ws = { ...(await tmpDelegate()), kind: "vault" as const };
     const file = path.join(ws.rootPath, ".mcp.json");
     await fs.writeFile(
       file,
@@ -147,5 +150,64 @@ describe("ensureMcp", () => {
     await fs.writeFile(file, "{broken");
     expect(await ensureMcp(ws, MCP_PATH)).toBe(true);
     expect(await fs.readFile(file, "utf8")).toBe("{broken");
+  });
+
+  describe("peer server", () => {
+    const PEER_PATH = path.join(path.dirname(MCP_PATH), "peer.mjs");
+
+    it("writes peer into a code workspace and keeps foreign servers", async () => {
+      const ws = await tmpDelegate();
+      const file = path.join(ws.rootPath, ".mcp.json");
+      await fs.writeFile(
+        file,
+        JSON.stringify({
+          mcpServers: {
+            jarvis: { command: "node", args: [MCP_PATH] },
+            other: { command: "python", args: ["x.py"] },
+          },
+        }),
+      );
+      expect(await ensureMcp(ws, MCP_PATH)).toBe(true);
+      const written = JSON.parse(await fs.readFile(file, "utf8"));
+      expect(written.mcpServers.peer).toEqual({
+        command: "node",
+        args: [PEER_PATH],
+      });
+      expect(written.mcpServers.jarvis).toBeUndefined();
+      expect(written.mcpServers.other).toEqual({
+        command: "python",
+        args: ["x.py"],
+      });
+    });
+
+    it("writes into the folder it is given, such as a worktree", async () => {
+      const ws = await tmpDelegate();
+      const worktree = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-wt-"));
+      expect(await ensureMcp(ws, MCP_PATH, worktree)).toBe(true);
+      const written = JSON.parse(
+        await fs.readFile(path.join(worktree, ".mcp.json"), "utf8"),
+      );
+      expect(written.mcpServers.peer.args).toEqual([PEER_PATH]);
+      await expect(
+        fs.access(path.join(ws.rootPath, ".mcp.json")),
+      ).rejects.toThrow();
+    });
+
+    it("never writes peer into the main-agent folder", async () => {
+      const self = await tmpSelf();
+      await ensureMcp(self, MCP_PATH);
+      const written = JSON.parse(
+        await fs.readFile(path.join(self.rootPath, ".mcp.json"), "utf8"),
+      );
+      expect(written.mcpServers.peer).toBeUndefined();
+    });
+
+    it("leaves an unparseable file alone", async () => {
+      const ws = await tmpDelegate();
+      const file = path.join(ws.rootPath, ".mcp.json");
+      await fs.writeFile(file, "{broken");
+      expect(await ensureMcp(ws, MCP_PATH)).toBe(true);
+      expect(await fs.readFile(file, "utf8")).toBe("{broken");
+    });
   });
 });

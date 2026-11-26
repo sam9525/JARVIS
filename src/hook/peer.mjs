@@ -1,0 +1,191 @@
+// JARVIS peer MCP server (stdio). Claude Code spawns this in a code workspace
+// via .mcp.json; it lets the session open read-only reviewer sessions and
+// proxies to the app's localhost listener. Hand-rolled newline-delimited
+// JSON-RPC, same school as mcp.mjs — no SDK dependency.
+const PORT = process.env.JARVIS_PORT ?? 4599;
+const BASE = `http://127.0.0.1:${PORT}`;
+const WAIT_MAX_SECONDS = 600;
+
+const PEER_NOTE =
+  "A peer is a read-only reviewer session: it cannot change files, and it " +
+  "answers only the session that opened it.";
+
+const TOOLS = [
+  {
+    name: "peer_open",
+    description:
+      "Open a peer session to review or second-guess your work. " +
+      PEER_NOTE +
+      " Returns the peer's id once it has the prompt; then call peer_wait " +
+      "with that id for its answer, and peer_close when you are done.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agent: {
+          type: "string",
+          enum: ["claude", "antigravity"],
+          description: "Which agent runs the peer.",
+        },
+        label: {
+          type: "string",
+          description: "One word naming the review, shown as the peer's tab.",
+        },
+        prompt: {
+          type: "string",
+          description: "What the peer should look at and answer.",
+        },
+      },
+      required: ["agent", "label", "prompt"],
+    },
+  },
+  {
+    name: "peer_wait",
+    description:
+      "Block until a peer you opened finishes its turn, and return that " +
+      "finish (its last message), or { timeout: true } if it does not finish " +
+      "in time. " +
+      PEER_NOTE,
+    inputSchema: {
+      type: "object",
+      properties: {
+        peer: { type: "string", description: "The id peer_open returned." },
+        timeout_seconds: {
+          type: "number",
+          description: `How long to wait. Default 120, maximum ${WAIT_MAX_SECONDS}.`,
+        },
+      },
+      required: ["peer"],
+    },
+  },
+  {
+    name: "peer_close",
+    description:
+      "Close a peer you opened. Call peer_close when you are done with a " +
+      "peer, so its session does not stay open. " +
+      PEER_NOTE,
+    inputSchema: {
+      type: "object",
+      properties: {
+        peer: { type: "string", description: "The id peer_open returned." },
+      },
+      required: ["peer"],
+    },
+  },
+];
+
+const textResult = (text, isError) =>
+  isError
+    ? { content: [{ type: "text", text }], isError: true }
+    : { content: [{ type: "text", text }] };
+
+async function post(route, body, timeoutMs) {
+  const res = await fetch(`${BASE}${route}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-jarvis": "1",
+      "x-jarvis-session": process.env.JARVIS_SESSION,
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  return res.json();
+}
+
+async function call(route, body, timeoutMs, failure) {
+  const out = await post(route, body, timeoutMs);
+  if (out?.ok === false || out?.error)
+    return textResult(String(out?.error ?? failure), true);
+  return textResult(JSON.stringify(out, null, 2));
+}
+
+async function callTool(name, args) {
+  if (!process.env.JARVIS_SESSION)
+    return textResult(
+      "peer tools only work inside a JARVIS session (JARVIS_SESSION is not set)",
+      true,
+    );
+  try {
+    if (name === "peer_open")
+      // the app waits for the new TUI to settle before it sends the prompt
+      return await call(
+        "/peer/open",
+        { agent: args?.agent, label: args?.label, prompt: args?.prompt },
+        65000,
+        "peer_open failed",
+      );
+    if (name === "peer_wait") {
+      const secs = Math.min(
+        Math.max(Number(args?.timeout_seconds) || 120, 1),
+        WAIT_MAX_SECONDS,
+      );
+      // the app parks for the whole window, so this bound has to outlast it
+      return await call(
+        "/peer/wait",
+        { peer: args?.peer, timeout_seconds: secs },
+        secs * 1000 + 5000,
+        "peer_wait failed",
+      );
+    }
+    if (name === "peer_close")
+      return await call(
+        "/peer/close",
+        { peer: args?.peer },
+        30000,
+        "peer_close failed",
+      );
+    return textResult(`unknown tool: ${name}`, true);
+  } catch {
+    return textResult(
+      `JARVIS app is not reachable on 127.0.0.1:${PORT} — is it running?`,
+      true,
+    );
+  }
+}
+
+const reply = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
+const respond = (id, result) => reply({ jsonrpc: "2.0", id, result });
+const respondError = (id, code, message) =>
+  reply({ jsonrpc: "2.0", id, error: { code, message } });
+
+async function handle(msg) {
+  if (typeof msg !== "object" || msg === null) return;
+  const { id, method, params } = msg;
+  if (id === undefined || id === null) return; // notification — no response
+  if (method === "initialize") {
+    respond(id, {
+      protocolVersion: params?.protocolVersion ?? "2025-06-18",
+      capabilities: { tools: {} },
+      serverInfo: { name: "peer", version: "1.0.0" },
+    });
+  } else if (method === "tools/list") {
+    respond(id, { tools: TOOLS });
+  } else if (method === "tools/call") {
+    respond(id, await callTool(params?.name, params?.arguments));
+  } else if (method === "ping") {
+    respond(id, {});
+  } else {
+    respondError(id, -32601, `method not found: ${method}`);
+  }
+}
+
+let buf = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buf += chunk;
+  let nl;
+  while ((nl = buf.indexOf("\n")) !== -1) {
+    const line = buf.slice(0, nl).trim();
+    buf = buf.slice(nl + 1);
+    if (!line) continue;
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      respondError(null, -32700, "parse error");
+      continue;
+    }
+    void handle(msg);
+  }
+});
+process.stdin.on("end", () => process.exit(0));

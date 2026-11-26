@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Workspace } from "../shared/types";
 
 const SERVER = "jarvis";
+const PEER_SERVER = "peer";
 
 const asObject = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -13,28 +14,37 @@ const asObject = (value: unknown): Record<string, unknown> | null =>
 // session the jarvis_* tools: orchestrate holds a single waiter slot, so a
 // second jarvis_watch overwrites the orchestrator's park, and a delegate that
 // is no longer isSelf can jarvis_send to itself. Foreign servers stay, and a
-// file with nothing of ours in it is left byte-identical — the same shape
+// file that needs no change is left byte-identical — the same shape
 // hook-install uses to clean v1's entry out of a shared settings file. The
 // file itself is never deleted: we did not create it, and mcpServers is only
-// one of its keys.
-async function removeServer(file: string): Promise<void> {
+// one of its keys. A code workspace also gets the peer server, which lets its
+// sessions open read-only reviewers.
+async function syncDelegateFile(
+  file: string,
+  peerPath: string | null,
+): Promise<void> {
   const raw = await fs.readFile(file, "utf8").catch(() => null);
-  if (raw === null) return;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return; // someone else's broken file — not ours to fix
+  if (raw === null && peerPath === null) return;
+  let config: Record<string, unknown> = {};
+  if (raw !== null) {
+    try {
+      const parsed = asObject(JSON.parse(raw));
+      if (!parsed) return;
+      config = parsed;
+    } catch {
+      return; // someone else's broken file — not ours to fix
+    }
   }
-  const config = asObject(parsed);
-  const servers = config && asObject(config.mcpServers);
-  if (!config || !servers || !(SERVER in servers)) return;
-  const rest = { ...servers };
-  delete rest[SERVER];
+  const servers = asObject(config.mcpServers) ?? {};
+  const next = { ...servers };
+  delete next[SERVER];
+  if (peerPath !== null)
+    next[PEER_SERVER] = { command: "node", args: [peerPath] };
+  if (raw !== null && JSON.stringify(next) === JSON.stringify(servers)) return;
   await fs
     .writeFile(
       file,
-      JSON.stringify({ ...config, mcpServers: rest }, null, 2) + "\n",
+      JSON.stringify({ ...config, mcpServers: next }, null, 2) + "\n",
     )
     .catch(() => undefined);
 }
@@ -43,14 +53,20 @@ async function removeServer(file: string): Promise<void> {
 // the JARVIS repo: one orchestrator, N delegates. A second workspace holding
 // jarvis_send could delegate back, so this guard is the topology, and it runs
 // in both directions: every other workspace has our entry taken back out.
-// isSelf is dev-only (see index.ts), which matches terminals.
+// isSelf is dev-only (see index.ts), which matches terminals. cwd is the
+// folder the session runs in: a worktree reads its own .mcp.json.
 export async function ensureMcp(
   ws: Workspace,
   mcpPath: string,
+  cwd: string = ws.rootPath,
 ): Promise<boolean> {
-  const file = path.join(ws.rootPath, ".mcp.json");
+  const file = path.join(cwd, ".mcp.json");
   if (!ws.isSelf) {
-    await removeServer(file);
+    const wantsPeer = ws.kind === "code" && !ws.isScratch;
+    await syncDelegateFile(
+      file,
+      wantsPeer ? path.join(path.dirname(mcpPath), "peer.mjs") : null,
+    );
     return true; // nothing to install — not a failure
   }
   let config: Record<string, unknown> = {};

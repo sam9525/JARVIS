@@ -1,0 +1,158 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { describe, it, expect, afterEach } from "vitest";
+import { spawn, type ChildProcess } from "node:child_process";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { AddressInfo } from "node:net";
+
+const PEER = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "src",
+  "hook",
+  "peer.mjs",
+);
+
+const children: ChildProcess[] = [];
+const servers: http.Server[] = [];
+afterEach(() => {
+  for (const c of children.splice(0)) c.kill();
+  for (const s of servers.splice(0)) s.close();
+});
+
+function startPeer(port: number, session: string | null) {
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    JARVIS_PORT: String(port),
+    JARVIS_SESSION: session ?? undefined,
+  };
+  if (session === null) delete env.JARVIS_SESSION;
+  const child = spawn(process.execPath, [PEER], { env });
+  children.push(child);
+  const lines: any[] = [];
+  const waiters: Array<() => void> = [];
+  let buf = "";
+  child.stdout?.setEncoding("utf8");
+  child.stdout?.on("data", (chunk: string) => {
+    buf += chunk;
+    let nl;
+    while ((nl = buf.indexOf("\n")) !== -1) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      lines.push(JSON.parse(line));
+      for (const w of waiters.splice(0)) w();
+    }
+  });
+  return (msg: unknown): Promise<any> => {
+    const i = lines.length;
+    child.stdin?.write(JSON.stringify(msg) + "\n");
+    return new Promise((resolve) => {
+      const check = () => {
+        if (lines.length > i) resolve(lines[i]);
+        else waiters.push(check);
+      };
+      check();
+    });
+  };
+}
+
+interface Seen {
+  url: string;
+  headers: http.IncomingHttpHeaders;
+  body: any;
+}
+
+async function startStub(reply: unknown) {
+  const seen: Seen[] = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      seen.push({
+        url: req.url ?? "",
+        headers: req.headers,
+        body: JSON.parse(body || "{}"),
+      });
+      res.setHeader("content-type", "application/json");
+      res.writeHead(200).end(JSON.stringify(reply));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  servers.push(server);
+  return { seen, port: (server.address() as AddressInfo).port };
+}
+
+const call = (name: string, args: unknown) => ({
+  jsonrpc: "2.0",
+  id: 2,
+  method: "tools/call",
+  params: { name, arguments: args },
+});
+
+describe("peer.mjs", () => {
+  it("lists peer_open, peer_wait and peer_close with schemas", async () => {
+    const request = startPeer(1, "s1");
+    const res = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tools = res.result.tools;
+    expect(tools.map((t: any) => t.name)).toEqual([
+      "peer_open",
+      "peer_wait",
+      "peer_close",
+    ]);
+    expect(tools[0].inputSchema.required).toEqual(["agent", "label", "prompt"]);
+    expect(tools[0].inputSchema.properties.agent.enum).toEqual([
+      "claude",
+      "antigravity",
+    ]);
+    expect(tools[1].inputSchema.required).toEqual(["peer"]);
+    expect(tools[2].inputSchema.required).toEqual(["peer"]);
+    expect(tools[0].description).toMatch(/read-only/);
+    expect(tools[1].description).toMatch(/timeout/);
+    expect(tools[2].description).toMatch(/peer_close/);
+  });
+
+  it("posts each tool to its route with the session headers", async () => {
+    const { seen, port } = await startStub({ ok: true, peer: "p1" });
+    const request = startPeer(port, "sess-7");
+    await request(
+      call("peer_open", { agent: "claude", label: "rev", prompt: "look" }),
+    );
+    await request(call("peer_wait", { peer: "p1", timeout_seconds: 5 }));
+    await request(call("peer_close", { peer: "p1" }));
+    expect(seen.map((s) => s.url)).toEqual([
+      "/peer/open",
+      "/peer/wait",
+      "/peer/close",
+    ]);
+    expect(seen[0].body).toEqual({
+      agent: "claude",
+      label: "rev",
+      prompt: "look",
+    });
+    expect(seen[1].body).toEqual({ peer: "p1", timeout_seconds: 5 });
+    expect(seen[2].body).toEqual({ peer: "p1" });
+    for (const s of seen) {
+      expect(s.headers["x-jarvis"]).toBe("1");
+      expect(s.headers["x-jarvis-session"]).toBe("sess-7");
+    }
+  });
+
+  it("returns an error and sends nothing without JARVIS_SESSION", async () => {
+    const { seen, port } = await startStub({ ok: true });
+    const request = startPeer(port, null);
+    const res = await request(call("peer_close", { peer: "p1" }));
+    expect(res.result.isError).toBe(true);
+    expect(seen).toEqual([]);
+  });
+
+  it("reports an app error as a tool error", async () => {
+    const { port } = await startStub({ ok: false, error: "no such peer" });
+    const request = startPeer(port, "s1");
+    const res = await request(call("peer_close", { peer: "zz" }));
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toBe("no such peer");
+  });
+});
