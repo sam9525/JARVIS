@@ -12,8 +12,11 @@ export function claudeCommand(
   dangerous = false,
   model?: string,
   resume: boolean | string = false,
+  readOnly = false,
 ): { file: string; args: string[] } {
   const flags = dangerous ? ["--dangerously-skip-permissions"] : [];
+  // plan mode lets Claude read and search but asks before any edit
+  if (readOnly) flags.push("--permission-mode", "plan");
   if (model && (CLAUDE_MODELS as readonly string[]).includes(model))
     flags.push("--model", model);
   // true resumes the newest conversation in this cwd, a string resumes that
@@ -37,8 +40,8 @@ export const claudeAdapter: AgentAdapter = {
     trustCheck: true,
     resume: true,
   },
-  command: async ({ dangerous, model, resume }) =>
-    claudeCommand(dangerous, model, resume),
+  command: async ({ dangerous, model, resume, readOnly }) =>
+    claudeCommand(dangerous, model, resume, readOnly),
   prepare: async ({ cwd, ws, forwardPath, mcpPath }) => {
     const hooksOk = await ensureHooks(cwd, forwardPath);
     const mcpOk = await ensureMcp(ws, mcpPath);

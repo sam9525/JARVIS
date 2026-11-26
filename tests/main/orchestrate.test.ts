@@ -10,6 +10,8 @@ import {
   QUEUE_MAX,
   QUIET_MS,
   sendPayload,
+  submitPrompt,
+  type TabOptions,
 } from "../../src/main/orchestrate";
 import { reconcileWorkspaces } from "../../src/main/workspace-reconcile";
 import type { Finish } from "../../src/main/orchestrate";
@@ -167,6 +169,7 @@ function setup(
   const launched: Array<[string, string | undefined]> = [];
   const resumedIds: Array<string | undefined> = [];
   const launchedAgents: Array<AgentId | undefined> = [];
+  const launchedTabs: Array<TabOptions | undefined> = [];
   const closed: string[] = [];
   const trustChecked: string[] = [];
   const agentTrustChecked: Array<[AgentId | undefined, string]> = [];
@@ -216,8 +219,9 @@ function setup(
     // refused as "cap" at four live sessions
     closedOf: (id) =>
       (over.closedSessions ?? []).filter((c) => c.workspaceId === id),
-    launch: async (ws, label, resumeId, agent) => {
+    launch: async (ws, label, resumeId, agent, tab) => {
       launched.push([ws.id, label]);
+      launchedTabs.push(tab);
       resumedIds.push(resumeId);
       launchedAgents.push(agent);
       if (over.launchFails)
@@ -304,6 +308,7 @@ function setup(
     launched,
     resumedIds,
     launchedAgents,
+    launchedTabs,
     closed,
     trustChecked,
     agentTrustChecked,
@@ -2965,5 +2970,80 @@ describe("orchestrate auto-approved gates", () => {
     orch.forgetSend("d:/aero");
     orch.publishFinish("d:/aero", "done");
     expect(((await orch.watch(1)) as Finish).autoApproved).toBeUndefined();
+  });
+});
+
+describe("openPeer", () => {
+  const aero = workspaces.find((w) => w.id === "d:/aero") as Workspace;
+  const tab: TabOptions = {
+    cwd: "D:\\aero\\.worktrees\\first",
+    model: "sonnet",
+    readOnly: true,
+  };
+
+  it("launches with the tab options, waits for quiet and types nothing", async () => {
+    const { orch, launchedTabs, launchedAgents, writes, delegated } = setup();
+    const out = await orch.openPeer(aero, "first-review-claude", "claude", tab);
+    expect(out).toEqual({ ok: true, key: "d:/aero#first-review-claude" });
+    expect(launchedTabs).toEqual([tab]);
+    expect(launchedAgents).toEqual(["claude"]);
+    expect(writes).toEqual([["d:/aero#first-review-claude", "<wait>"]]);
+    expect(delegated).toEqual([]);
+  });
+
+  it("at the cap refuses with the jarvis_launch wording", async () => {
+    const { orch } = setup({
+      sessions: [
+        mainOf("d:/aero"),
+        worktreeOf("d:/aero", "1"),
+        worktreeOf("d:/aero", "2"),
+        worktreeOf("d:/aero", "3"),
+      ],
+    });
+    expect(await orch.openPeer(aero, "1-review-claude", "claude", tab)).toEqual(
+      {
+        ok: false,
+        error:
+          "AeroGraph has 4 sessions: main (none), 1 (none), 2 (none), 3 (none) — ask the user which to close",
+      },
+    );
+  });
+
+  it("closes a tab that did not settle and refuses", async () => {
+    const { orch, closed } = setup({ settles: false });
+    const out = await orch.openPeer(aero, "first-review-claude", "claude", tab);
+    expect(out.ok).toBe(false);
+    expect(closed).toEqual(["d:/aero#first-review-claude"]);
+  });
+
+  it("reads the agent's trust for the tab's folder and closes a tab left on it", async () => {
+    const { orch, closed, agentTrustChecked } = setup({ agentTrusted: false });
+    const out = await orch.openPeer(aero, "first-review-agy", "antigravity", {
+      cwd: tab.cwd,
+      readOnly: true,
+    });
+    expect(out.ok).toBe(false);
+    expect(agentTrustChecked).toEqual([["antigravity", tab.cwd]]);
+    expect(closed).toEqual(["d:/aero#first-review-agy"]);
+  });
+});
+
+describe("submitPrompt", () => {
+  it("writes the prompt, then Enter as its own write", async () => {
+    vi.useFakeTimers();
+    try {
+      const writes: string[] = [];
+      const write = (_k: string, d: string) => (writes.push(d), true);
+      expect(submitPrompt(write, "k", "a\nb")).toBe(true);
+      expect(writes).toEqual([sendPayload("a\nb")]);
+      vi.advanceTimersByTime(100);
+      expect(writes).toEqual([sendPayload("a\nb"), "\r"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports a session with no terminal", () => {
+    expect(submitPrompt(() => false, "k", "a")).toBe(false);
   });
 });

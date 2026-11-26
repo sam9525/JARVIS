@@ -54,6 +54,18 @@ describe("antigravityArgs", () => {
     ]);
   });
 
+  it("a read-only launch runs in plan mode", () => {
+    const args = antigravityArgs({
+      dangerous: false,
+      resume: false,
+      hooksRoot: "R",
+      readOnly: true,
+    });
+    const mode = args.indexOf("--mode");
+    expect(args.slice(mode, mode + 2)).toEqual(["--mode", "plan"]);
+    expect(args).not.toContain("--dangerously-skip-permissions");
+  });
+
   it("drops a resume value that is not a session id", () => {
     expect(
       antigravityArgs({ dangerous: false, resume: "x & calc", hooksRoot: "R" }),

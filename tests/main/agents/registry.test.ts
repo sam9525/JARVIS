@@ -27,6 +27,29 @@ describe("agent registry", () => {
     expect(cmd).toEqual(claudeCommand(true, "opus", false));
   });
 
+  it("a read-only claude review launches in plan mode on Sonnet", async () => {
+    const cmd = await agentById("claude").command({
+      dangerous: false,
+      model: "sonnet",
+      resume: false,
+      readOnly: true,
+      forwardPath: "x",
+      hooksRoot: "",
+    });
+    const args = cmd?.args ?? [];
+    const mode = args.indexOf("--permission-mode");
+    expect(args.slice(mode, mode + 2)).toEqual(["--permission-mode", "plan"]);
+    const model = args.indexOf("--model");
+    expect(args.slice(model, model + 2)).toEqual(["--model", "sonnet"]);
+    expect(args).not.toContain("--dangerously-skip-permissions");
+  });
+
+  it("a plain claude launch has no permission mode", () => {
+    expect(claudeCommand(false, "opus", false).args).not.toContain(
+      "--permission-mode",
+    );
+  });
+
   it("finds antigravity", () => {
     expect(agentById("antigravity").id).toBe("antigravity");
   });

@@ -1,7 +1,7 @@
 export const MAIN_LABEL = "main";
 export const MAX_SESSIONS = 4;
 
-const LABEL_MAX_LENGTH = 20;
+export const LABEL_MAX_LENGTH = 20;
 const KEY_SEPARATOR = "#";
 
 export function sessionKey(workspaceId: string, label: string): string {

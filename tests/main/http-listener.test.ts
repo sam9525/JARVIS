@@ -1692,3 +1692,170 @@ describe("startListener with a real Antigravity Stop", () => {
     expect(cancelled.message).toBeUndefined();
   });
 });
+
+describe("/peer routes", () => {
+  const PARENT = "d:/aero#first";
+
+  function peerStub() {
+    return {
+      opens: [] as Array<[string, string, string, string]>,
+      waits: [] as Array<[string, string, number]>,
+      closes: [] as Array<[string, string]>,
+      signal: undefined as AbortSignal | undefined,
+      canOpenPeers: (key: string) => key === PARENT,
+      open(parent: string, agent: string, label: string, prompt: string) {
+        this.opens.push([parent, agent, label, prompt]);
+        return Promise.resolve({ ok: true, peer: `${PARENT}-review-claude` });
+      },
+      wait(
+        parent: string,
+        peer: string,
+        secs: number,
+        signal: AbortSignal,
+      ): Promise<unknown> {
+        this.waits.push([parent, peer, secs]);
+        this.signal = signal;
+        return Promise.resolve({ message: "LGTM", ended: "finished" });
+      },
+      close(parent: string, peer: string) {
+        this.closes.push([parent, peer]);
+        return Promise.resolve({ ok: true });
+      },
+    };
+  }
+
+  async function startPeers() {
+    const peers = peerStub();
+    const server = startListener(
+      0,
+      () => undefined,
+      () => undefined,
+      () => workspaces,
+      stubOrchestrator(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      peers,
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    return { port, peers, close: () => server.close() };
+  }
+
+  const call = (
+    port: number,
+    route: string,
+    body: unknown,
+    headers: Record<string, string> = {
+      "x-jarvis": "1",
+      "x-jarvis-session": PARENT,
+    },
+    signal?: AbortSignal,
+  ) =>
+    fetch(`http://127.0.0.1:${port}${route}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+      signal,
+    });
+
+  it("refuses a missing, unknown or main-agent session header with 403", async () => {
+    const s = await startPeers();
+    const body = { agent: "claude", label: "", prompt: "p" };
+    const missing = await call(s.port, "/peer/open", body, { "x-jarvis": "1" });
+    const unknown = await call(s.port, "/peer/open", body, {
+      "x-jarvis": "1",
+      "x-jarvis-session": "d:/aero#nope",
+    });
+    const main = await call(s.port, "/peer/open", body, {
+      "x-jarvis": "1",
+      "x-jarvis-session": "main-agent",
+    });
+    const noJarvis = await call(s.port, "/peer/open", body, {
+      "x-jarvis-session": PARENT,
+    });
+    expect([missing, unknown, main, noJarvis].map((r) => r.status)).toEqual([
+      403, 403, 403, 403,
+    ]);
+    expect(s.peers.opens).toEqual([]);
+    s.close();
+  });
+
+  it("open hands the caller's key to peers.open", async () => {
+    const s = await startPeers();
+    const res = await call(s.port, "/peer/open", {
+      agent: "antigravity",
+      label: "x",
+      prompt: "Review.",
+    });
+    expect(await res.json()).toEqual({
+      ok: true,
+      peer: `${PARENT}-review-claude`,
+    });
+    expect(s.peers.opens).toEqual([[PARENT, "antigravity", "x", "Review."]]);
+    s.close();
+  });
+
+  it("open refuses an agent other than claude or antigravity", async () => {
+    const s = await startPeers();
+    const res = await call(s.port, "/peer/open", {
+      agent: "codex",
+      prompt: "Review.",
+    });
+    expect(await res.json()).toMatchObject({ ok: false });
+    expect(s.peers.opens).toEqual([]);
+    s.close();
+  });
+
+  it("wait forwards the peer and timeout and answers the finish", async () => {
+    const s = await startPeers();
+    const res = await call(s.port, "/peer/wait", {
+      peer: "d:/aero#p",
+      timeout_seconds: 30,
+    });
+    expect(await res.json()).toEqual({ message: "LGTM", ended: "finished" });
+    expect(s.peers.waits).toEqual([[PARENT, "d:/aero#p", 30]]);
+    s.close();
+  });
+
+  it("wait defaults its timeout to 600 seconds", async () => {
+    const s = await startPeers();
+    await call(s.port, "/peer/wait", { peer: "d:/aero#p" });
+    expect(s.peers.waits[0][2]).toBe(600);
+    s.close();
+  });
+
+  it("aborts the parked wait when the client hangs up", async () => {
+    const s = await startPeers();
+    s.peers.wait = function (_p, _peer, _secs, signal) {
+      this.signal = signal;
+      return new Promise<never>(() => {
+        /* parks: the finish never arrives */
+      });
+    };
+    const ctl = new AbortController();
+    const hangup = call(
+      s.port,
+      "/peer/wait",
+      { peer: "d:/aero#p" },
+      undefined,
+      ctl.signal,
+    ).catch(() => undefined);
+    await vi.waitFor(() => expect(s.peers.signal).toBeDefined());
+    expect(s.peers.signal?.aborted).toBe(false);
+    ctl.abort();
+    await hangup;
+    await vi.waitFor(() => expect(s.peers.signal?.aborted).toBe(true));
+    s.close();
+  });
+
+  it("close hands the caller's key and the peer to peers.close", async () => {
+    const s = await startPeers();
+    const res = await call(s.port, "/peer/close", { peer: "d:/aero#p" });
+    expect(await res.json()).toEqual({ ok: true });
+    expect(s.peers.closes).toEqual([[PARENT, "d:/aero#p"]]);
+    s.close();
+  });
+});

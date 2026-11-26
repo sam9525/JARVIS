@@ -43,16 +43,19 @@ export async function ensureAntigravityHooks(
   return true;
 }
 
-/** The `agy` arguments: `--add-dir` loads the hooks folder, and the
- * notifications setting makes `agy` send its OSC 9 texts. */
+/** The `agy` arguments: `--add-dir` loads the hooks folder, the
+ * notifications setting makes `agy` send its OSC 9 texts, and `readOnly`
+ * starts it in its plan mode. */
 export function antigravityArgs(opts: {
   dangerous: boolean;
   resume: boolean | string;
   hooksRoot: string;
+  readOnly?: boolean;
 }): string[] {
-  const { dangerous, resume, hooksRoot } = opts;
+  const { dangerous, resume, hooksRoot, readOnly } = opts;
   return [
     ...(dangerous ? ["--dangerously-skip-permissions"] : []),
+    ...(readOnly ? ["--mode", "plan"] : []),
     "--add-dir",
     hooksRoot,
     "--settings",

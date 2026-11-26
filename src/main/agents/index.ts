@@ -22,6 +22,8 @@ export interface AgentCommandOpts {
   dangerous: boolean;
   model?: string;
   resume: boolean | string;
+  /** a review peer: the agent's own plan mode, where it has one */
+  readOnly?: boolean;
   forwardPath: string;
   hooksRoot: string;
 }

@@ -18,6 +18,7 @@ import type {
   Workspace,
 } from "../shared/types";
 import { agentById } from "./agents";
+import type { PeerAgent } from "./peers";
 
 export const DEFAULT_PORT = 4599;
 
@@ -36,6 +37,9 @@ const ORCHESTRATE = [
   "/orchestrate/preview",
   "/orchestrate/todos",
 ];
+
+const PEER = ["/peer/open", "/peer/wait", "/peer/close"];
+const PEER_WAIT_DEFAULT_S = 600;
 
 const optionalString = (v: unknown): string | undefined =>
   typeof v === "string" ? v : undefined;
@@ -145,6 +149,97 @@ export interface OrchestratorLike {
   todos(): Promise<unknown>;
 }
 
+/** The `/peer/*` routes' handlers, keyed by the calling session. */
+export interface PeerRoutes {
+  /** false for the main agent and for any key that is not a live session */
+  canOpenPeers(sessionKey: string): boolean;
+  open(
+    parentKey: string,
+    agent: PeerAgent,
+    label: string,
+    prompt: string,
+  ): Promise<unknown>;
+  wait(
+    parentKey: string,
+    peer: string,
+    timeoutSeconds: number,
+    signal: AbortSignal,
+  ): Promise<unknown>;
+  close(parentKey: string, peer: string): Promise<unknown>;
+}
+
+// one reply for every route: a request that resolves after its client hung up
+// has no one to answer
+function answer(res: http.ServerResponse, work: Promise<unknown>): void {
+  work
+    .then((out) => {
+      if (res.writableEnded || res.destroyed) return;
+      const json = JSON.stringify(out); // before writeHead
+      res.writeHead(200).end(json);
+    })
+    .catch((err: unknown) => {
+      if (res.writableEnded || res.destroyed) return;
+      res.writeHead(500).end(JSON.stringify({ error: String(err) }));
+    });
+}
+
+function handlePeer(
+  route: string,
+  caller: string,
+  body: string,
+  res: http.ServerResponse,
+  peers: PeerRoutes,
+): void {
+  res.setHeader("content-type", "application/json");
+  let p: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(body || "{}");
+    p =
+      typeof parsed === "object" && parsed !== null
+        ? (parsed as Record<string, unknown>)
+        : {};
+  } catch (err) {
+    const out = { ok: false, error: `malformed request: ${String(err)}` };
+    res.writeHead(200).end(JSON.stringify(out));
+    return;
+  }
+  const peer = String(p.peer ?? "");
+  if (route === "/peer/open") {
+    const agent = p.agent;
+    const prompt = optionalString(p.prompt) ?? "";
+    if (agent !== "claude" && agent !== "antigravity") {
+      const out = { ok: false, error: "agent must be claude or antigravity" };
+      res.writeHead(200).end(JSON.stringify(out));
+      return;
+    }
+    if (!prompt.trim()) {
+      const out = { ok: false, error: "prompt is empty" };
+      res.writeHead(200).end(JSON.stringify(out));
+      return;
+    }
+    answer(
+      res,
+      peers.open(caller, agent, optionalString(p.label) ?? "", prompt),
+    );
+    return;
+  }
+  if (route === "/peer/wait") {
+    const raw = p.timeout_seconds;
+    const n = Number(raw);
+    // Number(null) is 0, so an explicit null reads as absent, like watch's
+    const secs = raw != null && Number.isFinite(n) ? n : PEER_WAIT_DEFAULT_S;
+    // the response's close, not the request's: the request closes as soon as
+    // its body is read, which would release the wait at once
+    const ctl = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) ctl.abort();
+    });
+    answer(res, peers.wait(caller, peer, secs, ctl.signal));
+    return;
+  }
+  answer(res, peers.close(caller, peer));
+}
+
 export function startListener(
   port: number,
   onEvent: (e: ToolEvent) => void,
@@ -160,6 +255,7 @@ export function startListener(
   // the user; the reply to /event carries it back to forward.mjs
   autoAnswer?: (raw: RawHookEvent) => unknown | null,
   onHook?: (sessionKey: string, hookEventName: string) => void,
+  peers?: PeerRoutes,
 ): http.Server {
   const sinks: MapperSinks = {
     onEvent,
@@ -511,6 +607,30 @@ export function startListener(
           out = { ok: false, error: `malformed request: ${String(err)}` };
         }
         res.writeHead(200).end(JSON.stringify(out));
+      });
+      return;
+    }
+    if (PEER.includes(req.url ?? "")) {
+      // the same header rule as /orchestrate/*, plus the caller's own key:
+      // only a live project session may open, wait on or close its peers
+      const caller = req.headers["x-jarvis-session"];
+      if (
+        req.headers["x-jarvis"] !== "1" ||
+        typeof caller !== "string" ||
+        !peers?.canOpenPeers(caller)
+      ) {
+        res.writeHead(403).end();
+        return;
+      }
+      const route = req.url ?? "";
+      readBody(req, (body) => {
+        // a throw inside an http handler is uncaught and kills Electron main
+        try {
+          handlePeer(route, caller, body, res, peers);
+        } catch (err) {
+          if (res.writableEnded || res.destroyed) return;
+          res.writeHead(500).end(JSON.stringify({ error: String(err) }));
+        }
       });
       return;
     }

@@ -2,6 +2,7 @@ import {
   cleanLabel,
   MAIN_LABEL,
   parseSessionKey,
+  sessionKey,
   shownName,
 } from "../shared/session-key";
 import type {
@@ -53,6 +54,7 @@ export interface OrchestrateDeps {
     label: string | undefined,
     resumeId?: string,
     agent?: AgentId,
+    tab?: TabOptions,
   ) => Promise<{
     ok: boolean;
     key?: string;
@@ -167,6 +169,14 @@ export type LaunchResult =
 export type CloseResult =
   { ok: true; kept?: string; damaged?: string } | Failure;
 
+/** A review peer's tab: opened in `cwd` (no worktree of its own), on
+ * `model`, in its agent's read-only mode. */
+export interface TabOptions {
+  cwd: string;
+  model?: string;
+  readOnly: boolean;
+}
+
 export interface SendOptions {
   session?: string;
   fresh?: boolean;
@@ -182,6 +192,19 @@ const KEY_GAP_MS = 80;
 // A prompt over 1024 bytes reaches the TUI in 1024-byte pieces, and a busy TUI
 // can keep only the last piece.
 const MAX_PLAIN_BYTES = 1024;
+
+/** Types a prompt and submits it: the CR goes as its own write a beat
+ * later, since one chunk is read as a paste and a CR inside it is a newline.
+ * False when the session has no terminal. */
+export function submitPrompt(
+  write: (key: string, data: string) => boolean,
+  key: string,
+  prompt: string,
+): boolean {
+  if (!write(key, sendPayload(prompt))) return false;
+  setTimeout(() => write(key, "\r"), KEY_GAP_MS);
+  return true;
+}
 
 /** The bytes to write for a prompt. A paste block has an explicit end marker,
  * so it does not depend on how the TUI reads the pieces. A short single line
@@ -518,8 +541,9 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     topic = "",
     resumeId?: string,
     agent?: AgentId,
+    tab?: TabOptions,
   ) {
-    const out = await deps.launch(ws, label, resumeId, agent);
+    const out = await deps.launch(ws, label, resumeId, agent, tab);
     if (!out.ok || !out.key) {
       if (out.error === "cap") return capError(ws);
       return launchFailure(ws, out.error);
@@ -529,7 +553,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     // cannot run before this continuation: the waiter exists before the first
     // chunk, as the settle needs.
     const quiet = deps.waitQuiet(out.key);
-    const folder = out.worktree ?? ws.rootPath;
+    const folder = tab?.cwd ?? out.worktree ?? ws.rootPath;
     const trusted = agentById(agent).features.trustCheck
       ? await deps.isTrusted(folder)
       : null;
@@ -1013,6 +1037,38 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         };
       }
       return { ...where, ...sent };
+    },
+
+    /** Opens a review peer's tab and waits for it to settle. A tab left on
+     * a trust question or that never settled is closed, since nothing may be
+     * typed into it. The cap refusal reads as jarvis_launch's. */
+    async openPeer(
+      ws: Workspace,
+      label: string,
+      agent: AgentId,
+      tab: TabOptions,
+    ): Promise<{ ok: true; key: string } | Failure> {
+      const opened = await open(ws, label, "", undefined, agent, tab);
+      const agentName = AGENT_LABELS[agentById(agent).id];
+      const name = `${ws.name}'s ${agentName} peer "${label}"`;
+      if (!opened.ok) {
+        // only a trust refusal leaves the tab open
+        const left = "session" in opened ? opened.session : undefined;
+        if (typeof left !== "string") return opened;
+        await deps.close(sessionKey(ws.id, left));
+        return {
+          ok: false,
+          error: `${name} stopped on its trust question — ask the user to trust ${tab.cwd} in ${agentName} first`,
+        };
+      }
+      const refusal = opened.trustPrompt
+        ? `${name} stopped on its trust question — ask the user to trust ${tab.cwd} first`
+        : !opened.settled
+          ? `${name} did not settle`
+          : null;
+      if (refusal === null) return { ok: true, key: opened.key };
+      await deps.close(opened.key);
+      return { ok: false, error: refusal };
     },
 
     /** Ends a session the user named. A turn in flight is never cut off:

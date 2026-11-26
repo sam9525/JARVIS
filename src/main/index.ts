@@ -40,7 +40,8 @@ import {
 import { ensureHooks } from "./hook-install";
 import { ensureMcp } from "./mcp-install";
 import { loginShellPath, windowsPath } from "./shell-path";
-import { createOrchestrator } from "./orchestrate";
+import { createOrchestrator, submitPrompt } from "./orchestrate";
+import { createPeerHost } from "./peer-host";
 import { readFinishes, writeFinishes } from "./finish-store";
 import { createCommandWait } from "./command-wait";
 import { createPendingInput } from "./pending-input";
@@ -630,17 +631,19 @@ app.whenReady().then(async () => {
     write: (key, data) => ptyManager.write(key, data),
     // the terminal's own defaults — Opus, permissions on — at placeholder
     // geometry the panel resizes when it attaches, as with the main agent.
-    // The orchestrator waits for the new TUI to go quiet itself.
-    launch: (ws, label, resumeId, agent) =>
+    // The orchestrator waits for the new TUI to go quiet itself. A review
+    // peer's tab brings its own folder, model and read-only mode.
+    launch: (ws, label, resumeId, agent, tab) =>
       launchSession(ws, {
         label,
         cols: 80,
         rows: 24,
         dangerous: false,
-        model: "opus",
+        model: tab ? tab.model : "opus",
         resumeId,
         delegated: true,
         agent,
+        ...(tab ? { cwd: tab.cwd, readOnly: tab.readOnly } : {}),
       }),
     close: (key) => closeSession(key, true),
     isTrusted: (folder) => isTrusted(folder),
@@ -686,6 +689,29 @@ app.whenReady().then(async () => {
     // No session yet means the write fails and the finish just waits in the
     // queue for whenever one starts.
     nudgeMain: (workspace, tab) => nudgeGate.nudge(finishNudge(workspace, tab)),
+  });
+
+  // review peers: tabs a project session opens over /peer/*, whose finishes
+  // go back to that session and never to the main agent
+  const peerHost = createPeerHost({
+    mainKey: mainAgent.id,
+    sessionOf: (key) => sessions.get(key),
+    workspaceOf: (id) => workspaces.find((w) => w.id === id),
+    hasPty: (key) => ptyManager.has(key),
+    openTab: (ws, label, agent, tab) =>
+      orchestrator.openPeer(ws, label, agent, tab),
+    typePrompt: (key, prompt) =>
+      submitPrompt((k, data) => ptyManager.write(k, data), key, prompt),
+    close: async (key) => {
+      await closeSession(key, true);
+    },
+    publish: (key, finish) =>
+      orchestrator.publishFinish(
+        key,
+        finish.message,
+        finish.ended,
+        finish.error,
+      ),
   });
 
   let savedInbox = "";
@@ -821,6 +847,7 @@ app.whenReady().then(async () => {
         commandWait.forget(id);
         subagentWatch.stop(id);
         orchestrator.resumeMenuEnded(id);
+        void peerHost.gone(id);
         // read before forget: "starting" means no hook was heard
         const gateState = readyGate.state(id);
         readyGate.forget(id);
@@ -868,12 +895,11 @@ app.whenReady().then(async () => {
         // no topic this turn; the finish below is still owed
       }
     }
-    orchestrator.publishFinish(
-      s.sessionKey,
+    peerHost.finish(s.sessionKey, {
       message,
-      s.ended ?? "finished",
-      s.error,
-    );
+      ended: s.ended ?? "finished",
+      ...(s.error ? { error: s.error } : {}),
+    });
   }
 
   // Any session's turn ending can be the merge that finishes a sibling's
@@ -1027,6 +1053,7 @@ app.whenReady().then(async () => {
     listenerSinks.onSessionStart,
     hookReply.reply,
     (key, hookEventName) => readyGate.note(key, hookEventName),
+    peerHost,
   );
 
   // Claude Code spawns both of these as its own child processes, so they must
@@ -1061,6 +1088,10 @@ app.whenReady().then(async () => {
       resumeId?: string;
       delegated?: boolean;
       agent?: AgentId;
+      // a review peer: opened in this folder (no worktree of its own), in its
+      // agent's read-only mode
+      cwd?: string;
+      readOnly?: boolean;
     },
   ): Promise<{
     ok: boolean;
@@ -1103,8 +1134,8 @@ app.whenReady().then(async () => {
     gitRepo: boolean,
     opts: Parameters<typeof launchSession>[1],
   ): ReturnType<typeof launchSession> {
-    const useWorktree = label !== MAIN_LABEL && gitRepo;
-    let cwd = ws.rootPath;
+    const useWorktree = !opts.cwd && label !== MAIN_LABEL && gitRepo;
+    let cwd = opts.cwd ?? ws.rootPath;
     let created = false;
     if (useWorktree) {
       cwd = worktreePath(ws.rootPath, label);
@@ -1163,6 +1194,7 @@ app.whenReady().then(async () => {
       dangerous: opts.dangerous,
       model: opts.model,
       resume,
+      readOnly: opts.readOnly,
       forwardPath,
       hooksRoot,
     });
@@ -1299,6 +1331,8 @@ app.whenReady().then(async () => {
     antigravityTerminal.forget(key);
     codexResumes.delete(key);
     stopFeed(key);
+    // a parent's peers read its folder, so they close before its worktree goes
+    await peerHost.gone(key);
     const killed = await ptyManager.kill(key);
     // a crashed session has nothing to kill, and this is what ends its tab
     pushStatus(status.ptyExited(key, Date.now(), 0));
