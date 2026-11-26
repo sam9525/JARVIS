@@ -18,7 +18,7 @@ import type {
   Workspace,
 } from "../shared/types";
 import { agentById } from "./agents";
-import type { PeerAgent } from "./peers";
+import type { PeerAgent, PeerRole } from "./peers";
 
 export const DEFAULT_PORT = 4599;
 
@@ -39,7 +39,8 @@ const ORCHESTRATE = [
 ];
 
 const PEER = ["/peer/open", "/peer/wait", "/peer/close"];
-const PEER_WAIT_DEFAULT_S = 600;
+const PEER_AGENTS: readonly PeerAgent[] = ["claude", "codex", "antigravity"];
+const PEER_ROLES: readonly PeerRole[] = ["review", "build"];
 
 const optionalString = (v: unknown): string | undefined =>
   typeof v === "string" ? v : undefined;
@@ -159,11 +160,13 @@ export interface PeerRoutes {
     agent: PeerAgent,
     label: string,
     prompt: string,
+    role: PeerRole,
   ): Promise<unknown>;
+  /** an undefined timeout is the peer's role default */
   wait(
     parentKey: string,
     peer: string,
-    timeoutSeconds: number,
+    timeoutSeconds: number | undefined,
     signal: AbortSignal,
   ): Promise<unknown>;
   close(parentKey: string, peer: string): Promise<unknown>;
@@ -206,10 +209,20 @@ function handlePeer(
   }
   const peer = String(p.peer ?? "");
   if (route === "/peer/open") {
-    const agent = p.agent;
+    const agent = PEER_AGENTS.find((a) => a === p.agent);
+    const role =
+      p.role == null ? "review" : PEER_ROLES.find((r) => r === p.role);
     const prompt = optionalString(p.prompt) ?? "";
-    if (agent !== "claude" && agent !== "antigravity") {
-      const out = { ok: false, error: "agent must be claude or antigravity" };
+    if (!agent) {
+      const out = {
+        ok: false,
+        error: "agent must be claude, codex or antigravity",
+      };
+      res.writeHead(200).end(JSON.stringify(out));
+      return;
+    }
+    if (!role) {
+      const out = { ok: false, error: "role must be review or build" };
       res.writeHead(200).end(JSON.stringify(out));
       return;
     }
@@ -220,15 +233,16 @@ function handlePeer(
     }
     answer(
       res,
-      peers.open(caller, agent, optionalString(p.label) ?? "", prompt),
+      peers.open(caller, agent, optionalString(p.label) ?? "", prompt, role),
     );
     return;
   }
   if (route === "/peer/wait") {
     const raw = p.timeout_seconds;
     const n = Number(raw);
-    // Number(null) is 0, so an explicit null reads as absent, like watch's
-    const secs = raw != null && Number.isFinite(n) ? n : PEER_WAIT_DEFAULT_S;
+    // Number(null) is 0, so an explicit null reads as absent, like watch's;
+    // absent leaves the default to the peer's role
+    const secs = raw != null && Number.isFinite(n) ? n : undefined;
     // the response's close, not the request's: the request closes as soon as
     // its body is read, which would release the wait at once
     const ctl = new AbortController();

@@ -91,7 +91,10 @@ import {
 } from "./closed-sessions";
 import {
   createWorktree,
+  deletePeerBranch,
   existingWorktreeFolders,
+  freePeerBranch,
+  headCommit,
   isGitRepo,
   removeWorktreeIfDone,
   worktreeCheck,
@@ -638,20 +641,25 @@ app.whenReady().then(async () => {
     write: (key, data) => ptyManager.write(key, data),
     // the terminal's own defaults — Opus, permissions on — at placeholder
     // geometry the panel resizes when it attaches, as with the main agent.
-    // The orchestrator waits for the new TUI to go quiet itself. A review
-    // peer's tab brings its own folder, model and read-only mode.
+    // The orchestrator waits for the new TUI to go quiet itself. A peer's
+    // tab brings its own branch, model and permission mode.
     launch: (ws, label, resumeId, agent, tab, model) =>
       launchSession(ws, {
         label,
         cols: 80,
         rows: 24,
-        dangerous: false,
+        dangerous: tab?.dangerous ?? false,
         model: tab ? tab.model : (model ?? "opus"),
         resumeId,
         delegated: true,
         agent,
         ...(tab
-          ? { cwd: tab.cwd, readOnly: tab.readOnly, peerOf: tab.peerOf }
+          ? {
+              readOnly: tab.readOnly,
+              peerOf: tab.peerOf,
+              branch: tab.branch,
+              startPoint: tab.startPoint,
+            }
           : {}),
       }),
     close: (key) => closeSession(key, true),
@@ -700,19 +708,28 @@ app.whenReady().then(async () => {
     nudgeMain: (workspace, tab) => nudgeGate.nudge(finishNudge(workspace, tab)),
   });
 
-  // review peers: tabs a project session opens over /peer/*, whose finishes
-  // go back to that session and never to the main agent
+  // peers: tabs a project session opens over /peer/*, whose finishes go back
+  // to that session and never to the main agent
   const peerHost = createPeerHost({
     mainKey: mainAgent.id,
     sessionOf: (key) => sessions.get(key),
     workspaceOf: (id) => workspaces.find((w) => w.id === id),
     hasPty: (key) => ptyManager.has(key),
+    headOf: (cwd) => headCommit(cwd),
+    freeBranch: (root, base) => freePeerBranch(root, base),
+    deleteBranch: (cwd, branch) => deletePeerBranch(cwd, branch),
     openTab: (ws, label, agent, tab) =>
       orchestrator.openPeer(ws, label, agent, tab),
     typePrompt: (key, prompt) =>
       submitPrompt((k, data) => ptyManager.write(k, data), key, prompt),
-    close: async (key) => {
-      await closeSession(key, true);
+    close: async (key, against) => {
+      const hadWorktree = sessions.get(key)?.worktree === true;
+      const closed = await closeSession(key, true, against);
+      // closeSession reports `kept` whenever a worktree stays on disk
+      return {
+        removed: hadWorktree && closed.ok && !closed.kept,
+        ...(closed.kept ? { kept: closed.kept } : {}),
+      };
     },
     publish: (key, finish) =>
       orchestrator.publishFinish(
@@ -904,7 +921,7 @@ app.whenReady().then(async () => {
         // no topic this turn; the finish below is still owed
       }
     }
-    peerHost.finish(s.sessionKey, {
+    await peerHost.finish(s.sessionKey, {
       message,
       ended: s.ended ?? "finished",
       ...(s.error ? { error: s.error } : {}),
@@ -1098,11 +1115,9 @@ app.whenReady().then(async () => {
       resumeId?: string;
       delegated?: boolean;
       agent?: AgentId;
-      // a review peer: opened in this folder (no worktree of its own), in its
-      // agent's read-only mode
-      cwd?: string;
+      // a review peer: in its agent's read-only mode
       readOnly?: boolean;
-      // the label of the session that opened this review peer
+      // the label of the session that opened this peer
       peerOf?: string;
       // a peer's worktree branch and the commit it starts from
       branch?: string;
@@ -1149,14 +1164,21 @@ app.whenReady().then(async () => {
     gitRepo: boolean,
     opts: Parameters<typeof launchSession>[1],
   ): ReturnType<typeof launchSession> {
-    const useWorktree = !opts.cwd && label !== MAIN_LABEL && gitRepo;
-    let cwd = opts.cwd ?? ws.rootPath;
+    const useWorktree = label !== MAIN_LABEL && gitRepo;
+    let cwd = ws.rootPath;
     let created = false;
     if (useWorktree) {
       cwd = worktreePath(ws.rootPath, label);
       try {
+        const kept = await isDirectory(cwd);
+        // a peer must start on its own new branch, never in an earlier
+        // peer's kept folder
+        if (kept && opts.branch)
+          throw new Error(
+            `${cwd} holds a kept worktree — merge or remove it, or pass another label`,
+          );
         // a folder kept at an earlier close is reopened, not recreated
-        if (!(await isDirectory(cwd))) {
+        if (!kept) {
           await createWorktree(ws.rootPath, label, {
             branch: opts.branch,
             startPoint: opts.startPoint,
@@ -1326,10 +1348,12 @@ app.whenReady().then(async () => {
   // exit, because a live cwd cannot be deleted on Windows. `damaged` names a
   // link target that lost entries during the removal. Unless `force`, a
   // worktree holding work stops the close before anything changes and `dirty`
-  // says why.
+  // says why. `against`, a commit sha, replaces the start point the worktree's
+  // commits must already be in before it is removed (a peer's opener HEAD).
   async function closeSession(
     key: string,
     force = false,
+    against?: string,
   ): Promise<{
     ok: boolean;
     kept?: string;
@@ -1355,7 +1379,8 @@ app.whenReady().then(async () => {
     antigravityTerminal.forget(key);
     codexResumes.delete(key);
     stopFeed(key);
-    // a parent's peers read its folder, so they close before its worktree goes
+    // a parent's peers are judged against its HEAD, so they close before its
+    // worktree goes
     await peerHost.gone(key);
     const killed = await ptyManager.kill(key);
     // a crashed session has nothing to kill, and this is what ends its tab
@@ -1366,7 +1391,12 @@ app.whenReady().then(async () => {
     const ws = workspaces.find((w) => w.id === info.workspaceId);
     if (!ws) return { ok: true, kept: `${info.cwd} (unknown workspace)` };
     try {
-      const removed = await removeWorktreeIfDone(ws.rootPath, info.cwd);
+      const removed = await removeWorktreeIfDone(
+        ws.rootPath,
+        info.cwd,
+        {},
+        against,
+      );
       if (!removed.removed)
         return { ok: true, kept: `${info.cwd} (${removed.reason})` };
       if (!removed.damaged) return { ok: true };

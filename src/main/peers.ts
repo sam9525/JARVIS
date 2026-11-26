@@ -1,9 +1,15 @@
-export type PeerAgent = "claude" | "antigravity";
+export type PeerAgent = "claude" | "codex" | "antigravity";
+
+/** A review reads and answers; a build writes on its own branch. */
+export type PeerRole = "review" | "build";
 
 export interface PeerFinish {
   message: string;
   ended: "finished" | "question" | "failed";
   error?: string;
+  /** a build peer's branch and its head commit when it finished */
+  branch?: string;
+  head?: string;
 }
 
 export interface PeersDeps {
@@ -11,19 +17,23 @@ export interface PeersDeps {
     parentKey: string,
     agent: PeerAgent,
     label: string,
+    role: PeerRole,
   ): Promise<{ ok: true; key: string } | { ok: false; error: string }>;
   send(key: string, prompt: string): Promise<boolean>;
-  close(key: string): Promise<void>;
+  /** Closes the tab; a string names what the close kept and why. */
+  close(key: string): Promise<string | void>;
 }
 
 export type PeerWaitResult = PeerFinish | { timeout: true } | { error: string };
 
 const WAIT_MIN_S = 1;
-const WAIT_MAX_S = 600;
+// a build edits, tests and commits, so it may take far longer than a review
+const WAIT_MAX_S: Record<PeerRole, number> = { review: 600, build: 1800 };
 const DROPPED_MEMORY_MS = 60_000;
 
 interface PeerEntry {
   parent: string;
+  role: PeerRole;
   finish: PeerFinish | null;
   release: ((result: PeerWaitResult) => void) | null;
   // the tab is gone; the entry stays only until its finish is read
@@ -45,16 +55,21 @@ export function createPeers(deps: PeersDeps) {
     return entry && entry.parent === parentKey ? entry : null;
   };
 
-  async function drop(key: string): Promise<string | null> {
+  type Dropped = { ok: true; kept?: string } | { ok: false; error: string };
+
+  async function drop(key: string): Promise<Dropped> {
     const entry = peers.get(key);
     peers.delete(key);
     dropped.set(key, Date.now());
     entry?.release?.({ error: "closed" });
     try {
-      await deps.close(key);
-      return null;
+      const kept = await deps.close(key);
+      return kept ? { ok: true, kept } : { ok: true };
     } catch (err) {
-      return err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
   }
 
@@ -64,13 +79,14 @@ export function createPeers(deps: PeersDeps) {
       agent: PeerAgent,
       label: string,
       prompt: string,
+      role: PeerRole = "review",
     ): Promise<{ ok: true; peer: string } | { ok: false; error: string }> {
       if (peers.has(parentKey)) {
-        return { ok: false, error: "A review peer cannot open peers." };
+        return { ok: false, error: "A peer cannot open peers." };
       }
       const epoch = parentEpoch.get(parentKey) ?? 0;
       const parentLeft = () => (parentEpoch.get(parentKey) ?? 0) !== epoch;
-      const launched = await deps.launch(parentKey, agent, label);
+      const launched = await deps.launch(parentKey, agent, label, role);
       if (!launched.ok) return launched;
       dropped.delete(launched.key);
       if (parentLeft()) {
@@ -80,6 +96,7 @@ export function createPeers(deps: PeersDeps) {
       // registered before the prompt goes out, so a fast finish is kept
       peers.set(launched.key, {
         parent: parentKey,
+        role,
         finish: null,
         release: null,
       });
@@ -103,7 +120,7 @@ export function createPeers(deps: PeersDeps) {
     wait(
       parentKey: string,
       peer: string,
-      timeoutSeconds: number,
+      timeoutSeconds: number | undefined,
       signal?: AbortSignal,
     ): Promise<PeerWaitResult> {
       const entry = owned(parentKey, peer);
@@ -114,9 +131,10 @@ export function createPeers(deps: PeersDeps) {
         if (entry.closed) peers.delete(peer);
         return Promise.resolve(finish);
       }
+      const max = WAIT_MAX_S[entry.role];
       const secs = Math.min(
-        Math.max(Number(timeoutSeconds) || WAIT_MAX_S, WAIT_MIN_S),
-        WAIT_MAX_S,
+        Math.max(Number(timeoutSeconds) || max, WAIT_MIN_S),
+        max,
       );
       return new Promise<PeerWaitResult>((resolve) => {
         if (signal?.aborted) return resolve({ timeout: true });
@@ -135,21 +153,14 @@ export function createPeers(deps: PeersDeps) {
       });
     },
 
-    async close(
-      parentKey: string,
-      peer: string,
-    ): Promise<{ ok: boolean; error?: string }> {
+    async close(parentKey: string, peer: string): Promise<Dropped> {
       const exited = gone.get(peer);
       if (!owned(parentKey, peer) && exited?.parent === parentKey) {
         gone.delete(peer);
-        if (Date.now() - exited.at < DROPPED_MEMORY_MS) {
-          const error = await drop(peer);
-          return error ? { ok: false, error } : { ok: true };
-        }
+        if (Date.now() - exited.at < DROPPED_MEMORY_MS) return drop(peer);
       }
       if (!owned(parentKey, peer)) return { ok: false, error: "No such peer." };
-      const error = await drop(peer);
-      return error ? { ok: false, error } : { ok: true };
+      return drop(peer);
     },
 
     isPeer(key: string): boolean {

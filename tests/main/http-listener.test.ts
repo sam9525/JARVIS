@@ -1733,19 +1733,25 @@ describe("/peer routes", () => {
 
   function peerStub() {
     return {
-      opens: [] as Array<[string, string, string, string]>,
-      waits: [] as Array<[string, string, number]>,
+      opens: [] as Array<[string, string, string, string, string]>,
+      waits: [] as Array<[string, string, number | undefined]>,
       closes: [] as Array<[string, string]>,
       signal: undefined as AbortSignal | undefined,
       canOpenPeers: (key: string) => key === PARENT,
-      open(parent: string, agent: string, label: string, prompt: string) {
-        this.opens.push([parent, agent, label, prompt]);
+      open(
+        parent: string,
+        agent: string,
+        label: string,
+        prompt: string,
+        role: string,
+      ) {
+        this.opens.push([parent, agent, label, prompt, role]);
         return Promise.resolve({ ok: true, peer: `${PARENT}-review-claude` });
       },
       wait(
         parent: string,
         peer: string,
-        secs: number,
+        secs: number | undefined,
         signal: AbortSignal,
       ): Promise<unknown> {
         this.waits.push([parent, peer, secs]);
@@ -1829,17 +1835,36 @@ describe("/peer routes", () => {
       ok: true,
       peer: `${PARENT}-review-claude`,
     });
-    expect(s.peers.opens).toEqual([[PARENT, "antigravity", "x", "Review."]]);
+    expect(s.peers.opens).toEqual([
+      [PARENT, "antigravity", "x", "Review.", "review"],
+    ]);
     s.close();
   });
 
-  it("open refuses an agent other than claude or antigravity", async () => {
+  it("open accepts a codex build", async () => {
     const s = await startPeers();
-    const res = await call(s.port, "/peer/open", {
+    await call(s.port, "/peer/open", {
       agent: "codex",
+      role: "build",
+      prompt: "Build.",
+    });
+    expect(s.peers.opens).toEqual([[PARENT, "codex", "", "Build.", "build"]]);
+    s.close();
+  });
+
+  it("open refuses an unknown agent or role", async () => {
+    const s = await startPeers();
+    const agent = await call(s.port, "/peer/open", {
+      agent: "gpt",
       prompt: "Review.",
     });
-    expect(await res.json()).toMatchObject({ ok: false });
+    const role = await call(s.port, "/peer/open", {
+      agent: "codex",
+      role: "merge",
+      prompt: "Review.",
+    });
+    expect(await agent.json()).toMatchObject({ ok: false });
+    expect(await role.json()).toMatchObject({ ok: false });
     expect(s.peers.opens).toEqual([]);
     s.close();
   });
@@ -1855,10 +1880,14 @@ describe("/peer routes", () => {
     s.close();
   });
 
-  it("wait defaults its timeout to 600 seconds", async () => {
+  it("wait leaves an absent timeout to the peer's role", async () => {
     const s = await startPeers();
     await call(s.port, "/peer/wait", { peer: "d:/aero#p" });
-    expect(s.peers.waits[0][2]).toBe(600);
+    await call(s.port, "/peer/wait", {
+      peer: "d:/aero#p",
+      timeout_seconds: null,
+    });
+    expect(s.peers.waits.map((w) => w[2])).toEqual([undefined, undefined]);
     s.close();
   });
 

@@ -176,14 +176,17 @@ export type LaunchResult =
 export type CloseResult =
   { ok: true; kept?: string; damaged?: string } | Failure;
 
-/** A review peer's tab: opened in `cwd` (no worktree of its own), on
- * `model`, in its agent's read-only mode. */
+/** A peer's tab: its own worktree on `branch` from `startPoint`, on `model`,
+ * in its agent's read-only mode (a review) or full bypass (a build). */
 export interface TabOptions {
-  cwd: string;
   model?: string;
   readOnly: boolean;
+  dangerous: boolean;
   /** the label of the session that opened the peer */
   peerOf: string;
+  branch: string;
+  /** the opener's HEAD commit sha */
+  startPoint: string;
 }
 
 export interface SendOptions {
@@ -580,7 +583,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     // cannot run before this continuation: the waiter exists before the first
     // chunk, as the settle needs.
     const quiet = deps.waitQuiet(out.key);
-    const folder = tab?.cwd ?? out.worktree ?? ws.rootPath;
+    const folder = out.worktree ?? ws.rootPath;
     const trusted = agentById(agent).features.trustCheck
       ? await deps.isTrusted(folder)
       : null;
@@ -1099,7 +1102,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       return { ...where, ...sent };
     },
 
-    /** Opens a review peer's tab and waits for it to settle. A tab left on
+    /** Opens a peer's tab and waits for it to settle. A tab left on
      * a trust question or that never settled is closed, since nothing may be
      * typed into it. The cap refusal reads as jarvis_launch's. */
     async openPeer(
@@ -1116,13 +1119,14 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         const left = "session" in opened ? opened.session : undefined;
         if (typeof left !== "string") return opened;
         await deps.close(sessionKey(ws.id, left));
+        const folder = ("worktree" in opened && opened.worktree) || ws.rootPath;
         return {
           ok: false,
-          error: `${name} stopped on its trust question — ask the user to trust ${tab.cwd} in ${agentName} first`,
+          error: `${name} stopped on its trust question — ask the user to trust ${folder} in ${agentName} first`,
         };
       }
       const refusal = opened.trustPrompt
-        ? `${name} stopped on its trust question — ask the user to trust ${tab.cwd} first`
+        ? `${name} stopped on its trust question — ask the user to trust ${opened.trustPrompt} first`
         : !opened.settled
           ? `${name} did not settle`
           : null;

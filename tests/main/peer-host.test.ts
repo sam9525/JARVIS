@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUILD_RULE,
   createPeerHost,
   peerLabel,
   READ_ONLY_RULE,
@@ -23,29 +24,47 @@ const self = {
 } as Workspace;
 
 const PARENT = "d:/aero#first";
+const PARENT_CWD = "d:/aero/.worktrees/first";
+const OPENER_HEAD = "a".repeat(40);
+const PEER_HEAD = "b".repeat(40);
 
 function setup(over: Partial<PeerHostDeps> = {}) {
   const sessions = new Map([
-    [
-      PARENT,
-      { workspaceId: aero.id, label: "first", cwd: "d:/aero/.worktrees/first" },
-    ],
+    [PARENT, { workspaceId: aero.id, label: "first", cwd: PARENT_CWD }],
     ["main-agent", { workspaceId: self.id, label: "main", cwd: self.rootPath }],
   ]);
   const live = new Set([PARENT, "main-agent"]);
   const opened: Array<{ label: string; agent: string; opts: unknown }> = [];
   const typed: Array<[string, string]> = [];
   const closed: string[] = [];
+  const closedAgainst: Array<string | undefined> = [];
+  const deleted: Array<[string, string]> = [];
   const published: Array<[string, PeerFinish]> = [];
+  const branches = new Set<string>();
   const deps: PeerHostDeps = {
     mainKey: "main-agent",
     sessionOf: (key) => sessions.get(key),
     workspaceOf: (id) => [aero, self].find((w) => w.id === id),
     hasPty: (key) => live.has(key),
+    headOf: async (cwd) => (cwd === PARENT_CWD ? OPENER_HEAD : PEER_HEAD),
+    freeBranch: async (_root, base) => {
+      let name = base;
+      for (let n = 2; branches.has(name); n += 1) name = `${base}-${n}`;
+      branches.add(name);
+      return name;
+    },
+    deleteBranch: async (cwd, branch) => {
+      deleted.push([cwd, branch]);
+      return true;
+    },
     openTab: async (ws, label, agent, opts) => {
       opened.push({ label, agent, opts });
       const key = `${ws.id}#${label}`;
-      sessions.set(key, { workspaceId: ws.id, label, cwd: opts.cwd });
+      sessions.set(key, {
+        workspaceId: ws.id,
+        label,
+        cwd: `d:/aero/.worktrees/${label}`,
+      });
       live.add(key);
       return { ok: true, key };
     },
@@ -53,9 +72,12 @@ function setup(over: Partial<PeerHostDeps> = {}) {
       typed.push([key, prompt]);
       return true;
     },
-    close: async (key) => {
+    close: async (key, against) => {
       closed.push(key);
+      closedAgainst.push(against);
       live.delete(key);
+      sessions.delete(key);
+      return { removed: true };
     },
     publish: (key, finish) => published.push([key, finish]),
     ...over,
@@ -66,6 +88,8 @@ function setup(over: Partial<PeerHostDeps> = {}) {
     opened,
     typed,
     closed,
+    closedAgainst,
+    deleted,
     published,
   };
 }
@@ -88,6 +112,7 @@ describe("peerLabel", () => {
   it("names the parent, the role and the agent", () => {
     expect(peerLabel("first", "claude", "")).toBe("first-review-claude");
     expect(peerLabel("main", "antigravity", "")).toBe("main-review-agy");
+    expect(peerLabel("first", "codex", "", "build")).toBe("first-build-codex");
   });
 
   it("trims the parent so the suffix fits the label limit", () => {
@@ -102,7 +127,7 @@ describe("peerLabel", () => {
 });
 
 describe("open", () => {
-  it("opens a claude review on Sonnet, read-only, in the parent's folder", async () => {
+  it("opens a claude review on Sonnet, read-only, on a peer branch from the opener's HEAD", async () => {
     const { host, opened, typed } = setup();
     const out = await host.open(PARENT, "claude", "", "Review the diff.");
     expect(out).toEqual({ ok: true, peer: "d:/aero#first-review-claude" });
@@ -111,10 +136,12 @@ describe("open", () => {
         label: "first-review-claude",
         agent: "claude",
         opts: {
-          cwd: "d:/aero/.worktrees/first",
           model: "sonnet",
           readOnly: true,
+          dangerous: false,
           peerOf: "first",
+          branch: "peer/first-review-claude",
+          startPoint: OPENER_HEAD,
         },
       },
     ]);
@@ -125,10 +152,23 @@ describe("open", () => {
     const { host, opened } = setup();
     await host.open(PARENT, "antigravity", "", "Review.");
     expect(opened[0].opts).toEqual({
-      cwd: "d:/aero/.worktrees/first",
       readOnly: true,
+      dangerous: false,
       peerOf: "first",
+      branch: "peer/first-review-agy",
+      startPoint: OPENER_HEAD,
     });
+  });
+
+  it("opens a codex review read-only", async () => {
+    const { host, opened, typed } = setup();
+    await host.open(PARENT, "codex", "", "Review.");
+    expect(opened[0]).toMatchObject({
+      label: "first-review-codex",
+      agent: "codex",
+      opts: { readOnly: true, dangerous: false },
+    });
+    expect(typed[0][1].endsWith(READ_ONLY_RULE)).toBe(true);
   });
 
   it("appends the read-only rule even when the caller wrote its own", async () => {
@@ -154,6 +194,121 @@ describe("open", () => {
       error: "AeroGraph has 4 sessions",
     });
   });
+
+  it("refuses when the opener's HEAD cannot be read", async () => {
+    const { host, opened } = setup({ headOf: async () => null });
+    const out = await host.open(PARENT, "claude", "", "a");
+    expect(out.ok).toBe(false);
+    expect(opened).toEqual([]);
+  });
+});
+
+describe("build peers", () => {
+  for (const agent of ["claude", "codex", "antigravity"] as const) {
+    it(`a ${agent} build runs with the full bypass, never read-only`, async () => {
+      const { host, opened, typed } = setup();
+      await host.open(PARENT, agent, "", "Build task 3.", "build");
+      expect(opened[0].opts).toMatchObject({
+        readOnly: false,
+        dangerous: true,
+        branch: `peer/${opened[0].label}`,
+        startPoint: OPENER_HEAD,
+      });
+      expect(typed[0][1]).toBe(`Build task 3.\n\n${BUILD_RULE}`);
+      expect(typed[0][1]).not.toContain(READ_ONLY_RULE);
+    });
+  }
+
+  it("a claude build keeps the default model, not sonnet", async () => {
+    const { host, opened } = setup();
+    await host.open(PARENT, "claude", "", "Build.", "build");
+    expect(opened[0].opts).toMatchObject({ model: "opus" });
+  });
+
+  it("the build rule says to commit on the branch and never merge or push", () => {
+    expect(BUILD_RULE).toBe(
+      "Work only in this folder. Commit your work on this branch. Do not merge, rebase onto another branch, or push. End with a short summary of what changed and how you tested it.",
+    );
+  });
+
+  it("two build peers get distinct branches", async () => {
+    const { host, opened } = setup();
+    await host.open(PARENT, "codex", "a", "x", "build");
+    await host.open(PARENT, "antigravity", "b", "x", "build");
+    const branches = opened.map((o) => (o.opts as { branch: string }).branch);
+    expect(branches).toEqual(["peer/first-a", "peer/first-b"]);
+  });
+
+  it("a branch name kept from an earlier peer is not reused", async () => {
+    const { host, opened } = setup();
+    await host.open(PARENT, "codex", "a", "x", "build");
+    await host.close(PARENT, "d:/aero#first-a");
+    await host.open(PARENT, "codex", "a", "x", "build");
+    expect((opened[1].opts as { branch: string }).branch).toBe(
+      "peer/first-a-2",
+    );
+  });
+
+  it("a build finish carries its branch and head commit", async () => {
+    const { host } = setup();
+    const out = await host.open(PARENT, "codex", "", "Build.", "build");
+    if (!out.ok) throw new Error("open failed");
+    const waiting = host.wait(PARENT, out.peer, 30);
+    await host.finish(out.peer, { message: "done", ended: "finished" });
+    expect(await waiting).toEqual({
+      message: "done",
+      ended: "finished",
+      branch: "peer/first-build-codex",
+      head: PEER_HEAD,
+    });
+  });
+
+  it("a review finish carries no branch", async () => {
+    const { host } = setup();
+    const out = await host.open(PARENT, "codex", "", "Review.");
+    if (!out.ok) throw new Error("open failed");
+    const waiting = host.wait(PARENT, out.peer, 30);
+    await host.finish(out.peer, { message: "LGTM", ended: "finished" });
+    expect(await waiting).toEqual({ message: "LGTM", ended: "finished" });
+  });
+});
+
+describe("close", () => {
+  it("judges the worktree against the opener's HEAD and deletes the merged branch from the opener's folder", async () => {
+    const { host, closedAgainst, deleted } = setup();
+    const out = await host.open(PARENT, "codex", "", "Build.", "build");
+    if (!out.ok) throw new Error("open failed");
+    expect(await host.close(PARENT, out.peer)).toEqual({ ok: true });
+    expect(closedAgainst).toEqual([OPENER_HEAD]);
+    expect(deleted).toEqual([[PARENT_CWD, "peer/first-build-codex"]]);
+  });
+
+  it("an unmerged build worktree is kept with its reason and its branch stays", async () => {
+    const { host, deleted } = setup({
+      close: async () => ({
+        removed: false,
+        kept: "d:/aero/.worktrees/first-build-codex (commits not merged into the start point)",
+      }),
+    });
+    const out = await host.open(PARENT, "codex", "", "Build.", "build");
+    if (!out.ok) throw new Error("open failed");
+    expect(await host.close(PARENT, out.peer)).toEqual({
+      ok: true,
+      kept: "d:/aero/.worktrees/first-build-codex (commits not merged into the start point)",
+    });
+    expect(deleted).toEqual([]);
+  });
+
+  it("names the branch when git refuses to delete it", async () => {
+    const { host } = setup({ deleteBranch: async () => false });
+    const out = await host.open(PARENT, "codex", "", "Build.", "build");
+    if (!out.ok) throw new Error("open failed");
+    const closed = await host.close(PARENT, out.peer);
+    expect(closed).toMatchObject({ ok: true });
+    expect((closed as { kept?: string }).kept).toContain(
+      "peer/first-build-codex",
+    );
+  });
 });
 
 describe("finishes", () => {
@@ -162,14 +317,14 @@ describe("finishes", () => {
     const opened = await host.open(PARENT, "claude", "", "a");
     if (!opened.ok) throw new Error("open failed");
     const waiting = host.wait(PARENT, opened.peer, 600);
-    host.finish(opened.peer, { message: "LGTM", ended: "finished" });
+    await host.finish(opened.peer, { message: "LGTM", ended: "finished" });
     expect(await waiting).toEqual({ message: "LGTM", ended: "finished" });
     expect(published).toEqual([]);
   });
 
-  it("any other session's Stop is published", () => {
+  it("any other session's Stop is published", async () => {
     const { host, published } = setup();
-    host.finish(PARENT, { message: "done", ended: "finished" });
+    await host.finish(PARENT, { message: "done", ended: "finished" });
     expect(published).toEqual([
       [PARENT, { message: "done", ended: "finished" }],
     ]);
@@ -191,7 +346,7 @@ describe("finishes", () => {
     await host.gone(PARENT);
     expect(closed).toEqual([opened.peer]);
     // a dying peer's late Stop is swallowed, not handed to the main agent
-    host.finish(opened.peer, { message: "late", ended: "finished" });
+    await host.finish(opened.peer, { message: "late", ended: "finished" });
     expect(published).toEqual([]);
   });
 });
@@ -264,7 +419,7 @@ describe("fix round 1", () => {
     const { host } = setup();
     const out = await host.open(PARENT, "claude", "", "a");
     if (!out.ok) throw new Error("open failed");
-    host.finish(out.peer, { message: "LGTM", ended: "finished" });
+    await host.finish(out.peer, { message: "LGTM", ended: "finished" });
     await host.gone(out.peer);
     expect(await host.wait(PARENT, out.peer, 1)).toEqual({
       message: "LGTM",

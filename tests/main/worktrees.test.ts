@@ -7,6 +7,8 @@ import {
   createWorktree,
   deletePeerBranch,
   existingWorktreeFolders,
+  freePeerBranch,
+  headCommit,
   isGitRepo,
   removeWorktreeIfDone,
   worktreeCheck,
@@ -758,5 +760,71 @@ describe("peer worktrees on a branch", () => {
   it("refuses a branch name outside peer/", async () => {
     expect(await deletePeerBranch(root, "develop")).toBe(false);
     expect(git(root, "branch", "--list", "develop")).toContain("develop");
+  });
+});
+
+describe("peer branches judged against the opener", () => {
+  it("reads a folder's HEAD, or null outside a repo", async () => {
+    expect(await headCommit(root)).toBe(git(root, "rev-parse", "HEAD"));
+    const bare = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-nogit-"));
+    try {
+      expect(await headCommit(bare)).toBeNull();
+    } finally {
+      await fs.rm(bare, { recursive: true, force: true });
+    }
+  });
+
+  it("picks a free branch name, adding -2, -3 when taken", async () => {
+    expect(await freePeerBranch(root, "peer/main-x")).toBe("peer/main-x");
+    git(root, "branch", "peer/main-x");
+    expect(await freePeerBranch(root, "peer/main-x")).toBe("peer/main-x-2");
+    git(root, "branch", "peer/main-x-2");
+    expect(await freePeerBranch(root, "peer/main-x")).toBe("peer/main-x-3");
+  });
+
+  it("keeps a peer worktree until its commits are in the opener's HEAD, then its branch goes from the opener's folder", async () => {
+    const opener = await createWorktree(root, "first");
+    await fs.writeFile(path.join(opener, "o.txt"), "o");
+    git(opener, "add", "o.txt");
+    git(opener, "commit", "-m", "opener work");
+    const peer = await createWorktree(root, "first-x", {
+      branch: "peer/first-x",
+      startPoint: git(opener, "rev-parse", "HEAD"),
+    });
+    await fs.writeFile(path.join(peer, "p.txt"), "p");
+    git(peer, "add", "p.txt");
+    git(peer, "commit", "-m", "peer work");
+    const before = await removeWorktreeIfDone(
+      root,
+      peer,
+      {},
+      git(opener, "rev-parse", "HEAD"),
+    );
+    expect(before).toMatchObject({ removed: false });
+    git(opener, "merge", "--ff-only", "peer/first-x");
+    const after = await removeWorktreeIfDone(
+      root,
+      peer,
+      {},
+      git(opener, "rev-parse", "HEAD"),
+    );
+    expect(after).toEqual({ removed: true });
+    expect(await deletePeerBranch(opener, "peer/first-x")).toBe(true);
+  });
+
+  it("an unchanged review worktree from the opener's HEAD is removed against it", async () => {
+    const opener = await createWorktree(root, "first");
+    await fs.writeFile(path.join(opener, "o.txt"), "o");
+    git(opener, "add", "o.txt");
+    git(opener, "commit", "-m", "opener work");
+    const head = git(opener, "rev-parse", "HEAD");
+    const peer = await createWorktree(root, "first-r", {
+      branch: "peer/first-r",
+      startPoint: head,
+    });
+    expect(await removeWorktreeIfDone(root, peer, {}, head)).toEqual({
+      removed: true,
+    });
+    expect(await deletePeerBranch(opener, "peer/first-r")).toBe(true);
   });
 });

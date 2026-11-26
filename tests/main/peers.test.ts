@@ -272,3 +272,57 @@ describe("peers", () => {
     expect(peers.finished("peer-1", done)).toBe(true);
   });
 });
+
+describe("peer roles", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("hands the role to launch, review by default", async () => {
+    const { deps, peers } = setup();
+    await peers.open("p", "codex", "a", "x");
+    await peers.open("p", "codex", "b", "x", "build");
+    expect(deps.launch.mock.calls.map((c) => (c as unknown[])[3])).toEqual([
+      "review",
+      "build",
+    ]);
+  });
+
+  it("a build wait clamps to 1800 seconds and defaults to it", async () => {
+    const { peers } = setup();
+    await peers.open("p", "codex", "a", "x", "build");
+    let out: unknown = null;
+    void peers.wait("p", "peer-1", 99999).then((r) => (out = r));
+    await vi.advanceTimersByTimeAsync(1_799_000);
+    expect(out).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(out).toEqual({ timeout: true });
+
+    out = null;
+    void peers.wait("p", "peer-1", undefined).then((r) => (out = r));
+    await vi.advanceTimersByTimeAsync(1_799_000);
+    expect(out).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(out).toEqual({ timeout: true });
+  });
+
+  it("a review wait with no timeout defaults to 600 seconds", async () => {
+    const { peers } = setup();
+    await peers.open("p", "claude", "a", "x");
+    let out: unknown = null;
+    void peers.wait("p", "peer-1", undefined).then((r) => (out = r));
+    await vi.advanceTimersByTimeAsync(599_000);
+    expect(out).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(out).toEqual({ timeout: true });
+  });
+
+  it("close reports what the tab's close kept", async () => {
+    const { deps, peers } = setup();
+    deps.close.mockResolvedValueOnce("branch peer/x (not merged)" as never);
+    await peers.open("p", "codex", "a", "x", "build");
+    expect(await peers.close("p", "peer-1")).toEqual({
+      ok: true,
+      kept: "branch peer/x (not merged)",
+    });
+  });
+});

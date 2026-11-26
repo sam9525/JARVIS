@@ -136,12 +136,17 @@ export function createCodexAdapter(
       resume: true,
     },
     // codex.exe is a real program, spawned directly so no shell parses the -c values.
-    command: async ({ dangerous, resume, forwardPath }) => {
+    command: async ({ dangerous, resume, forwardPath, readOnly }) => {
       const file = await locate();
       if (file === null) return null;
-      // the flags go before the `resume <id>` subcommand
+      // the flags go before the `resume <id>` subcommand; a read-only session
+      // never gets the bypass, whatever `dangerous` says
       const args = [
-        ...(dangerous ? ["--dangerously-bypass-approvals-and-sandbox"] : []),
+        ...(readOnly
+          ? ["--sandbox", "read-only", "--ask-for-approval", "never"]
+          : dangerous
+            ? ["--dangerously-bypass-approvals-and-sandbox"]
+            : []),
         // without it Codex holds the session on its "Hooks need review" screen
         "--dangerously-bypass-hook-trust",
         ...codexHookFlags(forwardPath, WITH_INTERRUPT),

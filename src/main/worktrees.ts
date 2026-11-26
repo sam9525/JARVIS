@@ -159,6 +159,29 @@ export async function createWorktree(
   return wtPath;
 }
 
+/** The folder's HEAD commit, or null when it is not in a git repo. */
+export async function headCommit(cwd: string): Promise<string | null> {
+  try {
+    const sha = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
+    return FULL_SHA.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `base`, or `base-2`, `base-3`… when a branch of that name exists: an
+ *  unmerged peer branch is kept at close, so its name can be taken. */
+export async function freePeerBranch(
+  root: string,
+  base: string,
+): Promise<string> {
+  const exists = (name: string) =>
+    succeeds(root, ["show-ref", "--verify", "--quiet", `refs/heads/${name}`]);
+  let name = base;
+  for (let n = 2; await exists(name); n += 1) name = `${base}-${n}`;
+  return name;
+}
+
 /** Deletes a peer branch with `git branch -d`, so git keeps one that holds
  *  unmerged work; false when the name is not a peer branch or git refuses. */
 export async function deletePeerBranch(
@@ -270,11 +293,13 @@ async function hasUncommittedWork(wtPath: string): Promise<boolean> {
 }
 
 /** Whether closing the worktree would lose work: uncommitted changes, ignored
- *  files that cannot be rebuilt, or commits not yet in the start point. A missing folder has nothing to lose;
+ *  files that cannot be rebuilt, or commits not yet in the start point (or in
+ *  `against`, a commit sha, when given). A missing folder has nothing to lose;
  *  a git failure counts as not clean so a close never discards on a guess. */
 export async function worktreeCheck(
   root: string,
   wtPath: string,
+  against?: string,
 ): Promise<{ clean: true } | { clean: false; reason: string }> {
   try {
     await fs.stat(wtPath);
@@ -292,7 +317,7 @@ export async function worktreeCheck(
         reason: `gitignored files (${ignored.join(", ")})`,
       };
     }
-    const start = await startPoint(root);
+    const start = against ?? (await startPoint(root));
     const merged = await succeeds(wtPath, [
       "merge-base",
       "--is-ancestor",
@@ -358,11 +383,13 @@ export interface RemoveDeps {
 }
 
 /** Removes the worktree only when nothing would be lost: no uncommitted
- *  changes or ignored work, and its commits are already in the start point (or it has none). */
+ *  changes or ignored work, and its commits are already in the start point, or
+ *  in `against` when given (or it has none). */
 export async function removeWorktreeIfDone(
   root: string,
   wtPath: string,
   deps: RemoveDeps = {},
+  against?: string,
 ): Promise<
   { removed: true; damaged?: string } | { removed: false; reason: string }
 > {
@@ -371,7 +398,7 @@ export async function removeWorktreeIfDone(
   } catch {
     return { removed: false, reason: "worktree folder is missing" };
   }
-  const check = await worktreeCheck(root, wtPath);
+  const check = await worktreeCheck(root, wtPath, against);
   if (!check.clean) return { removed: false, reason: check.reason };
   if (deps.isInUse?.()) return { removed: false, reason: "in use" };
   // git for Windows follows a junction and deletes the files behind it, so

@@ -3003,10 +3003,12 @@ describe("orchestrate auto-approved gates", () => {
 describe("openPeer", () => {
   const aero = workspaces.find((w) => w.id === "d:/aero") as Workspace;
   const tab: TabOptions = {
-    cwd: "D:\\aero\\.worktrees\\first",
     model: "sonnet",
     readOnly: true,
+    dangerous: false,
     peerOf: "first",
+    branch: "peer/first-review-claude",
+    startPoint: "a".repeat(40),
   };
 
   it("launches with the tab options, waits for quiet and types nothing", async () => {
@@ -3044,15 +3046,19 @@ describe("openPeer", () => {
     expect(closed).toEqual(["d:/aero#first-review-claude"]);
   });
 
-  it("reads the agent's trust for the tab's folder and closes a tab left on it", async () => {
+  it("reads the agent's trust for the peer's worktree and closes a tab left on it", async () => {
     const { orch, closed, agentTrustChecked } = setup({ agentTrusted: false });
     const out = await orch.openPeer(aero, "first-review-agy", "antigravity", {
-      cwd: tab.cwd,
       readOnly: true,
+      dangerous: false,
       peerOf: "first",
+      branch: "peer/first-review-agy",
+      startPoint: "a".repeat(40),
     });
+    const folder = "D:\\aero\\.worktrees\\first-review-agy";
     expect(out.ok).toBe(false);
-    expect(agentTrustChecked).toEqual([["antigravity", tab.cwd]]);
+    expect(agentTrustChecked).toEqual([["antigravity", folder]]);
+    expect(out).toMatchObject({ error: expect.stringContaining(folder) });
     expect(closed).toEqual(["d:/aero#first-review-agy"]);
   });
 });

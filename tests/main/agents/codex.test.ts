@@ -268,6 +268,20 @@ describe("codex command", () => {
     expect(cmd?.args[0]).toBe(SANDBOX_FLAG);
   });
 
+  it("runs read-only with no approvals and never the bypass when readOnly", async () => {
+    for (const dangerous of [false, true]) {
+      const cmd = await adapter.command({ ...opts, dangerous, readOnly: true });
+      const args = cmd?.args ?? [];
+      expect(args.slice(0, 4)).toEqual([
+        "--sandbox",
+        "read-only",
+        "--ask-for-approval",
+        "never",
+      ]);
+      expect(args).not.toContain(SANDBOX_FLAG);
+    }
+  });
+
   it("resumes a session id and ignores anything else", async () => {
     const byId = await adapter.command({ ...opts, resume: UUID });
     const args = byId?.args ?? [];
