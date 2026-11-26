@@ -36,6 +36,12 @@ describe("approvedGates", () => {
       approvedGates(ask(["Spec", "Plan gate", "Release note", "Pick one"])),
     ).toEqual(["spec", "plan", "release"]);
   });
+  it("records a Review findings question as the review gate", () => {
+    expect(approvedGates(ask(["Review findings", "Plan"]))).toEqual([
+      "review",
+      "plan",
+    ]);
+  });
   it("is empty without a doc header", () => {
     expect(approvedGates(ask(["Pick one"]))).toEqual([]);
   });

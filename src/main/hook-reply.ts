@@ -63,6 +63,7 @@ export function createHookReply(deps: HookReplyDeps) {
         at,
       })),
     );
-    deps.noteAutoApproved(key, gates);
+    const docGates = gates.filter((g): g is DocKind => g !== "review");
+    if (docGates.length > 0) deps.noteAutoApproved(key, docGates);
   }
 }

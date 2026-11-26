@@ -396,6 +396,29 @@ describe("mcp.mjs", () => {
     expect(description).not.toContain("repo: JARVIS");
   });
 
+  it("jarvis_send's pipelines review each spec and plan with two peers before its gate", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 45, method: "tools/list" });
+    const description: string = res.result.tools[1].description;
+    expect(description.split("peer_open")).toHaveLength(5);
+    expect(description.split('header "Review findings"')).toHaveLength(5);
+    expect(description.split('"Fix none (Recommended)"')).toHaveLength(5);
+    expect(description.split("peer_wait")).toHaveLength(5);
+    expect(description.split("peer_close")).toHaveLength(5);
+    expect(description.split("one line and go on to the gate")).toHaveLength(5);
+    const gates = [
+      ...description.matchAll(/header "Spec"/g),
+      ...description.matchAll(/header "Plan"/g),
+    ];
+    expect(gates).toHaveLength(4);
+    for (const gate of gates) {
+      const before = description.slice(0, gate.index);
+      const lastReview = before.lastIndexOf('header "Review findings"');
+      expect(lastReview).toBeGreaterThan(-1);
+      expect(before.lastIndexOf("peer_open")).toBeLessThan(lastReview);
+    }
+  });
+
   it("jarvis_send tells the agent to confirm a send in a few words, like the guide", async () => {
     const { request } = startMcp(1);
     const res = await request({ jsonrpc: "2.0", id: 42, method: "tools/list" });

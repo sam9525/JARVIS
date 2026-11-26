@@ -36,6 +36,17 @@ const MERGE_STEP =
   '   header "Merge", the problem in the question, options\n' +
   '   "Stop here" and "Fix and retry".\n';
 
+// Before a gate, two other AIs read the doc; the user picks which findings to fix.
+const reviewStep = (doc) =>
+  `Review the ${doc} first: open two review peers with peer_open, claude and\n` +
+  `   antigravity, each told the file path and: read it and the files it\n` +
+  `   touches; report gaps, wrong assumptions about the code, risks and simpler\n` +
+  `   options. peer_wait for both, then peer_close both. Then ask me with\n` +
+  `   AskUserQuestion, header "Review findings", multiSelect, one option per\n` +
+  `   finding plus "Fix none (Recommended)"; revise the ${doc} only for the\n` +
+  `   findings I choose. If a peer is refused (cap or missing CLI), say so in\n` +
+  `   one line and go on to the gate.\n   `;
+
 const TOOLS = [
   {
     name: "jarvis_list",
@@ -112,12 +123,16 @@ const TOOLS = [
       "To-do task: <task text, verbatim from TODO.md>\n\n" +
       "Run this pipeline. Stop at each gate and wait for my answer.\n" +
       "1. Use superpowers:brainstorming to write a spec for this task.\n" +
-      '2. Gate: ask me with AskUserQuestion, header "Spec", options\n' +
+      "2. " +
+      reviewStep("spec") +
+      'Gate: ask me with AskUserQuestion, header "Spec", options\n' +
       '   "Approve" and "Review in browser". "Review in browser" means run\n' +
       "   interactive-html-review on the spec, then ask this gate again.\n" +
       "   Typed feedback means revise the spec, then ask this gate again.\n" +
       '3. On "Approve", use superpowers:writing-plans to write the plan.\n' +
-      '4. Gate: the same question with header "Plan", for the plan.\n' +
+      "4. " +
+      reviewStep("plan") +
+      'Gate: the same question with header "Plan", for the plan.\n' +
       '5. On "Approve", use superpowers:subagent-driven-development to build it.\n' +
       "   Put this in the prompt of every implementer or fix subagent:\n" +
       "   Before editing any existing function, class or method, run GitNexus\n" +
@@ -142,12 +157,16 @@ const TOOLS = [
       "   end your turn with a message whose first line is Split into N specs.,\n" +
       "   then one line Spec K: <one-word label> per spec, each followed by its\n" +
       "   task lines verbatim. Then wait for my next prompt.\n" +
-      '2. Gate: ask me with AskUserQuestion, header "Spec", options\n' +
+      "2. " +
+      reviewStep("spec") +
+      'Gate: ask me with AskUserQuestion, header "Spec", options\n' +
       '   "Approve" and "Review in browser". "Review in browser" means run\n' +
       "   interactive-html-review on the spec, then ask this gate again.\n" +
       "   Typed feedback means revise the spec, then ask this gate again.\n" +
       '3. On "Approve", for each spec in order: use superpowers:writing-plans to write\n' +
-      '   its plan; gate with the same question, header "Plan"; on "Approve",\n' +
+      "   its plan; " +
+      reviewStep("plan") +
+      'gate with the same question, header "Plan"; on "Approve",\n' +
       "   use superpowers:subagent-driven-development to build it.\n" +
       "   Put this in the prompt of every implementer or fix subagent:\n" +
       "   Before editing any existing function, class or method, run GitNexus\n" +

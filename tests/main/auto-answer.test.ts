@@ -84,6 +84,24 @@ describe("autoAnswerOutput", () => {
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 
+  it("answers a multiSelect Review findings question with Fix none", () => {
+    const raw = ask([
+      q("Review findings", ["Gap in X", "Fix none (Recommended)", "Risk Y"], {
+        multiSelect: true,
+      }),
+    ]);
+    expect(answersOf(raw)).toEqual({
+      "Review findings?": "Fix none (Recommended)",
+    });
+  });
+
+  it("leaves a Review findings question with no Fix none option", () => {
+    const raw = ask([
+      q("Review findings", ["Gap in X", "Risk Y"], { multiSelect: true }),
+    ]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
   it("does not approve outside a gate", () => {
     expect(
       autoAnswerOutput(

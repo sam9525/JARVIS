@@ -1,6 +1,7 @@
 import { docKindOf, toQuestions, type AskQuestion } from "./ask-mapper";
 import type { RawHookEvent } from "./event-mapper";
 import type { Workspace } from "../shared/types";
+import { isReviewHeader, REVIEW_FIX_NONE } from "../shared/review-header";
 import { resolveWorkspace } from "./workspaces";
 
 export interface AutoAnswerOutput {
@@ -16,6 +17,12 @@ export interface AutoAnswerOutput {
 const MAX_EVENT_AGE_MS = 1000;
 
 function chooseLabel(q: AskQuestion): string | null {
+  // the one multi-select question auto mode answers, with just its one option
+  if (isReviewHeader(q.header)) {
+    return q.options.some((o) => o.label === REVIEW_FIX_NONE)
+      ? REVIEW_FIX_NONE
+      : null;
+  }
   if (q.multiSelect) return null;
   if (docKindOf(q.header) !== null) {
     const approve = q.options.find((o) =>
