@@ -39,6 +39,11 @@ import {
 } from "./card-snapshots";
 import { ensureHooks } from "./hook-install";
 import { ensureMcp } from "./mcp-install";
+import {
+  PEER_CONFIG_NAME,
+  usesPeerServer,
+  writePeerConfig,
+} from "./peer-config";
 import { loginShellPath, windowsPath } from "./shell-path";
 import { createOrchestrator, submitPrompt } from "./orchestrate";
 import { createPeerHost } from "./peer-host";
@@ -1067,6 +1072,7 @@ app.whenReady().then(async () => {
     : path.join(app.getAppPath(), "src", "hook");
   const forwardPath = path.join(hookDir, "forward.mjs");
   const mcpPath = path.join(hookDir, "mcp.mjs");
+  const peerConfigPath = path.join(userData, PEER_CONFIG_NAME);
   // agy reads its hooks from a folder JARVIS owns, never from the user's repo
   const hooksRoot = path.join(userData, HOOKS_DIR_NAME);
   const sessions = createSessionRegistry();
@@ -1200,6 +1206,7 @@ app.whenReady().then(async () => {
       model: opts.model,
       resume,
       readOnly: opts.readOnly,
+      peerConfigPath: usesPeerServer(ws) ? peerConfigPath : undefined,
       forwardPath,
       hooksRoot,
     });
@@ -1534,6 +1541,7 @@ app.whenReady().then(async () => {
     });
     await ensureHooks(mainAgent.rootPath, forwardPath);
     await ensureMcp(mainAgent, mcpPath);
+    await writePeerConfig(peerConfigPath, path.join(hookDir, "peer.mjs"));
     // a fresh install has no conversation to continue, and no history to brief
     const hasHistory = await hasTranscript(
       transcriptDir(os.homedir(), mainAgent.rootPath),

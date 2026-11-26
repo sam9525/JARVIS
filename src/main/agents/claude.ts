@@ -13,6 +13,7 @@ export function claudeCommand(
   model?: string,
   resume: boolean | string = false,
   readOnly = false,
+  peerConfig?: string,
 ): { file: string; args: string[] } {
   const flags = dangerous ? ["--dangerously-skip-permissions"] : [];
   // plan mode lets Claude read and search but asks before any edit.
@@ -33,6 +34,8 @@ export function claudeCommand(
   if (resume === true) flags.push("--continue");
   else if (typeof resume === "string" && isSessionId(resume))
     flags.push("--resume", resume);
+  // last, because --mcp-config takes every argument that follows it
+  if (peerConfig && !readOnly) flags.push("--mcp-config", peerConfig);
   return process.platform === "win32"
     ? { file: "cmd.exe", args: ["/c", "claude", ...flags] }
     : { file: "claude", args: flags };
@@ -48,11 +51,11 @@ export const claudeAdapter: AgentAdapter = {
     trustCheck: true,
     resume: true,
   },
-  command: async ({ dangerous, model, resume, readOnly }) =>
-    claudeCommand(dangerous, model, resume, readOnly),
+  command: async ({ dangerous, model, resume, readOnly, peerConfigPath }) =>
+    claudeCommand(dangerous, model, resume, readOnly, peerConfigPath),
   prepare: async ({ cwd, ws, forwardPath, mcpPath }) => {
     const hooksOk = await ensureHooks(cwd, forwardPath);
-    const mcpOk = await ensureMcp(ws, mcpPath, cwd);
+    const mcpOk = await ensureMcp(ws, mcpPath);
     return hooksOk && mcpOk;
   },
   normalize: (raw) => [raw],

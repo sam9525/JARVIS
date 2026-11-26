@@ -24,6 +24,8 @@ export interface AgentCommandOpts {
   resume: boolean | string;
   /** a review peer: the agent's own plan mode, where it has one */
   readOnly?: boolean;
+  /** the file that holds the peer MCP server; set for project sessions only */
+  peerConfigPath?: string;
   forwardPath: string;
   hooksRoot: string;
 }

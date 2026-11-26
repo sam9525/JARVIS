@@ -70,3 +70,48 @@ describe("agent registry", () => {
     expect(enabled).toEqual(["resume"]);
   });
 });
+
+describe("peer MCP config flag", () => {
+  const CFG = "C:/userData/peer-mcp.json";
+  const flag = (args: string[]) => {
+    const i = args.indexOf("--mcp-config");
+    return i === -1 ? null : args[i + 1];
+  };
+
+  it("a project session gets --mcp-config with the file path", () => {
+    expect(flag(claudeCommand(false, "opus", "", false, CFG).args)).toBe(CFG);
+  });
+
+  it("puts it last, since --mcp-config takes every argument after it", () => {
+    const args = claudeCommand(true, "opus", true, false, CFG).args;
+    expect(args.slice(-2)).toEqual(["--mcp-config", CFG]);
+  });
+
+  it("a read-only peer never gets it", () => {
+    expect(claudeCommand(false, "opus", false, true, CFG).args).not.toContain(
+      "--mcp-config",
+    );
+  });
+
+  it("no config path means no flag", () => {
+    expect(claudeCommand().args).not.toContain("--mcp-config");
+  });
+
+  it("the claude adapter passes the path through, and drops it for a peer", async () => {
+    const base = {
+      dangerous: false,
+      resume: false,
+      forwardPath: "",
+      hooksRoot: "",
+    };
+    const adapter = agentById("claude");
+    const project = await adapter.command({ ...base, peerConfigPath: CFG });
+    const peer = await adapter.command({
+      ...base,
+      readOnly: true,
+      peerConfigPath: CFG,
+    });
+    expect(flag(project?.args ?? [])).toBe(CFG);
+    expect(peer?.args).not.toContain("--mcp-config");
+  });
+});

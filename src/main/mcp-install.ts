@@ -13,38 +13,42 @@ const asObject = (value: unknown): Record<string, unknown> | null =>
 // A .mcp.json an earlier topology left in a delegate's root keeps handing that
 // session the jarvis_* tools: orchestrate holds a single waiter slot, so a
 // second jarvis_watch overwrites the orchestrator's park, and a delegate that
-// is no longer isSelf can jarvis_send to itself. Foreign servers stay, and a
-// file that needs no change is left byte-identical — the same shape
-// hook-install uses to clean v1's entry out of a shared settings file. The
-// file itself is never deleted: we did not create it, and mcpServers is only
-// one of its keys. A code workspace also gets the peer server, which lets its
-// sessions open read-only reviewers.
-async function syncDelegateFile(
-  file: string,
-  peerPath: string | null,
-): Promise<void> {
+// is no longer isSelf can jarvis_send to itself. A `peer` entry written by an
+// earlier build goes too: the peer server now comes from --mcp-config, and a
+// project file naming it would show an approval prompt. Foreign servers stay
+// (a `peer` whose command is not our peer.mjs is foreign), and a file with
+// nothing of ours in it is left byte-identical — the same shape hook-install
+// uses to clean v1's entry out of a shared settings file. The file itself is
+// never deleted: we did not create it, and mcpServers is only one of its keys.
+const isOurPeer = (entry: unknown): boolean => {
+  const args = asObject(entry)?.args;
+  return (
+    Array.isArray(args) &&
+    typeof args[0] === "string" &&
+    /peer[.]mjs$/.test(args[0])
+  );
+};
+
+async function removeServer(file: string): Promise<void> {
   const raw = await fs.readFile(file, "utf8").catch(() => null);
-  if (raw === null && peerPath === null) return;
-  let config: Record<string, unknown> = {};
-  if (raw !== null) {
-    try {
-      const parsed = asObject(JSON.parse(raw));
-      if (!parsed) return;
-      config = parsed;
-    } catch {
-      return; // someone else's broken file — not ours to fix
-    }
+  if (raw === null) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return; // someone else's broken file — not ours to fix
   }
-  const servers = asObject(config.mcpServers) ?? {};
-  const next = { ...servers };
-  delete next[SERVER];
-  if (peerPath !== null)
-    next[PEER_SERVER] = { command: "node", args: [peerPath] };
-  if (raw !== null && JSON.stringify(next) === JSON.stringify(servers)) return;
+  const config = asObject(parsed);
+  const servers = config && asObject(config.mcpServers);
+  if (!config || !servers) return;
+  const rest = { ...servers };
+  delete rest[SERVER];
+  if (isOurPeer(rest[PEER_SERVER])) delete rest[PEER_SERVER];
+  if (Object.keys(rest).length === Object.keys(servers).length) return;
   await fs
     .writeFile(
       file,
-      JSON.stringify({ ...config, mcpServers: next }, null, 2) + "\n",
+      JSON.stringify({ ...config, mcpServers: rest }, null, 2) + "\n",
     )
     .catch(() => undefined);
 }
@@ -53,20 +57,14 @@ async function syncDelegateFile(
 // the JARVIS repo: one orchestrator, N delegates. A second workspace holding
 // jarvis_send could delegate back, so this guard is the topology, and it runs
 // in both directions: every other workspace has our entry taken back out.
-// isSelf is dev-only (see index.ts), which matches terminals. cwd is the
-// folder the session runs in: a worktree reads its own .mcp.json.
+// isSelf is dev-only (see index.ts), which matches terminals.
 export async function ensureMcp(
   ws: Workspace,
   mcpPath: string,
-  cwd: string = ws.rootPath,
 ): Promise<boolean> {
-  const file = path.join(cwd, ".mcp.json");
+  const file = path.join(ws.rootPath, ".mcp.json");
   if (!ws.isSelf) {
-    const wantsPeer = ws.kind === "code" && !ws.isScratch;
-    await syncDelegateFile(
-      file,
-      wantsPeer ? path.join(path.dirname(mcpPath), "peer.mjs") : null,
-    );
+    await removeServer(file);
     return true; // nothing to install — not a failure
   }
   let config: Record<string, unknown> = {};
