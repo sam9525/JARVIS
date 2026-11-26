@@ -13,7 +13,7 @@ import type {
   WorkspaceKind,
   WorkspaceStatus,
 } from "../shared/types";
-import type { DocKind } from "../shared/doc-kind";
+import type { ApprovedGate } from "./auto-approvals";
 import { AGENT_LABELS } from "../shared/agent-labels";
 import { agentById } from "./agents";
 import type { ReadyState } from "./agents/ready-gate";
@@ -252,7 +252,7 @@ export interface Finish {
   ended: FinishEnd;
   error?: string;
   /** Doc gates that auto mode approved during this turn. */
-  autoApproved?: DocKind[];
+  autoApproved?: ApprovedGate[];
 }
 
 export type WatchResult = Finish | { timeout: true };
@@ -354,7 +354,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     { workspaceId: string; label: string; quietSince: number | null }
   >();
   // gates auto mode approved, per session, until that session's finish carries them
-  const autoApproved = new Map<string, DocKind[]>();
+  const autoApproved = new Map<string, ApprovedGate[]>();
   const forgetSend = (key: string): void => {
     awaitingFinish.delete(key);
     autoApproved.delete(key);
@@ -1181,7 +1181,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       return { ok: true };
     },
 
-    noteAutoApproved(sessionKey: string, gates: DocKind[]): void {
+    noteAutoApproved(sessionKey: string, gates: ApprovedGate[]): void {
       const noted = autoApproved.get(sessionKey) ?? [];
       autoApproved.set(sessionKey, [...new Set([...noted, ...gates])]);
     },

@@ -105,9 +105,10 @@ say what the user should check by hand, three sentences at most.
 No preamble, no list, no file names, no test names, no markdown. Ignore every
 other workspace and do not call \`jarvis_list\`.
 
-A finish may carry \`autoApproved\` (\`spec\`, \`plan\`, \`release\`): the gates
+A finish may carry \`autoApproved\` (\`spec\`, \`plan\`, \`release\`, \`review\`): the gates
 auto mode approved during that session's work. When it is present, say in a
-few words which gates were approved automatically.
+few words which gates were approved automatically; \`review\` means the review
+findings were skipped, so the spec or plan went on unreviewed.
 
 A finish with \`ended: "quiet"\` is not a report: the session got no finish 10
 minutes after a send, so the work may have been dropped. Say so in one

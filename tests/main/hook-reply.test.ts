@@ -52,7 +52,27 @@ function setup(autoOn: boolean) {
   return { hookReply, noteAutoApproved, appendApprovals };
 }
 
+const reviewGate: RawHookEvent = {
+  ...docGate,
+  tool_input: {
+    questions: [
+      {
+        header: "Review findings",
+        question: "Which findings to fix?",
+        multiSelect: true,
+        options: [{ label: "Fix none (Recommended)" }, { label: "A gap" }],
+      },
+    ],
+  },
+};
+
 describe("createHookReply", () => {
+  it("notes an auto-answered review for the finish", () => {
+    const { hookReply, noteAutoApproved } = setup(true);
+    expect(hookReply.reply(reviewGate)).not.toBeNull();
+    expect(noteAutoApproved).toHaveBeenCalledWith("d:/w#2", ["review"]);
+  });
+
   it("answers a doc gate in auto mode and records it", () => {
     const { hookReply, noteAutoApproved, appendApprovals } = setup(true);
     expect(hookReply.reply(docGate)).not.toBeNull();

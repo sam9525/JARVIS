@@ -2957,6 +2957,16 @@ describe("orchestrate auto-approved gates", () => {
     expect(second.autoApproved).toBeUndefined();
   });
 
+  it("carries an auto-answered review on the next finish", async () => {
+    const { orch } = setup();
+    orch.noteAutoApproved("d:/aero", ["review", "spec"]);
+    orch.publishFinish("d:/aero", "done");
+    expect(((await orch.watch(1)) as Finish).autoApproved).toEqual([
+      "review",
+      "spec",
+    ]);
+  });
+
   it("keeps the gates when the finish is empty", async () => {
     const { orch } = setup();
     orch.noteAutoApproved("d:/aero", ["release"]);

@@ -1,9 +1,12 @@
 import { autoAnswerOutput } from "./auto-answer";
-import { approvedGates, type AutoApproval } from "./auto-approvals";
+import {
+  approvedGates,
+  type ApprovedGate,
+  type AutoApproval,
+} from "./auto-approvals";
 import type { RawHookEvent } from "./event-mapper";
 import { createImpactGate } from "./impact-gate";
 import { parseSessionKey } from "../shared/session-key";
-import type { DocKind } from "../shared/doc-kind";
 import type { Workspace } from "../shared/types";
 
 export interface HookReplyDeps {
@@ -12,7 +15,7 @@ export interface HookReplyDeps {
   sessionOf(key: string): { workspaceId: string; cwd: string } | undefined;
   topicOf(key: string): string;
   exists(absPath: string): boolean;
-  noteAutoApproved(sessionKey: string, gates: DocKind[]): void;
+  noteAutoApproved(sessionKey: string, gates: ApprovedGate[]): void;
   appendApprovals(entries: AutoApproval[]): void;
   now(): number;
 }
@@ -63,7 +66,6 @@ export function createHookReply(deps: HookReplyDeps) {
         at,
       })),
     );
-    const docGates = gates.filter((g): g is DocKind => g !== "review");
-    if (docGates.length > 0) deps.noteAutoApproved(key, docGates);
+    deps.noteAutoApproved(key, gates);
   }
 }
