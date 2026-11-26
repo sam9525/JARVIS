@@ -404,8 +404,15 @@ describe("mcp.mjs", () => {
     expect(description.split('header "Review findings"')).toHaveLength(5);
     expect(description.split('"Fix none (Recommended)"')).toHaveLength(5);
     expect(description.split("peer_wait")).toHaveLength(5);
-    expect(description.split("peer_close")).toHaveLength(5);
-    expect(description.split("one line and go on to the gate")).toHaveLength(5);
+    expect(description.split("peer_close")).toHaveLength(9);
+    // a refused peer is reported in one line; the ones that opened are still
+    // waited for, closed and used, and the review is skipped only when none did
+    expect(
+      description.split("one line, never ask which tab to close"),
+    ).toHaveLength(5);
+    expect(description.split("if neither peer opened")).toHaveLength(5);
+    expect(description.split("timeout_seconds 600")).toHaveLength(5);
+    expect(description.split("wait once more,")).toHaveLength(5);
     const gates = [
       ...description.matchAll(/header "Spec"/g),
       ...description.matchAll(/header "Plan"/g),

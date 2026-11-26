@@ -41,11 +41,15 @@ const reviewStep = (doc) =>
   `Review the ${doc} first: open two review peers with peer_open, claude and\n` +
   `   antigravity, each told the file path and: read it and the files it\n` +
   `   touches; report gaps, wrong assumptions about the code, risks and simpler\n` +
-  `   options. peer_wait for both, then peer_close both. Then ask me with\n` +
+  `   options. peer_wait on each with timeout_seconds 600; if one times out,\n` +
+  `   wait once more, then peer_close it and report it timed out. peer_close\n` +
+  `   every peer that opened. Then ask me with\n` +
   `   AskUserQuestion, header "Review findings", multiSelect, one option per\n` +
   `   finding plus "Fix none (Recommended)"; revise the ${doc} only for the\n` +
   `   findings I choose. If a peer is refused (cap or missing CLI), say so in\n` +
-  `   one line and go on to the gate.\n   `;
+  `   one line, never ask which tab to close, and still wait for, close and\n` +
+  `   use the peer that did open; skip the review and go on to the gate only\n` +
+  `   if neither peer opened.\n   `;
 
 const TOOLS = [
   {
@@ -347,8 +351,9 @@ const TOOLS = [
       "your own). When you speak a " +
       "finish, name the workspace and the tab: the topic when there is one, " +
       'else the session ("main" for the main tab). A finish may carry ' +
-      "autoApproved (spec, plan, release): the gates auto mode approved; when " +
-      "present, say in a few words which. Returns { timeout: true } if " +
+      "autoApproved (spec, plan, release, review): the gates auto mode approved; " +
+      "review means the review findings were skipped, so the spec or plan " +
+      "went on unreviewed; when present, say in a few words which. Returns { timeout: true } if " +
       "nothing finishes in time. Call it again after you handle an event to " +
       "keep watching the fleet. When the finish is a vault note lookup that " +
       "ended finished, do not summarise it aloud: pass its answer on as " +
