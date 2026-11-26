@@ -10,6 +10,8 @@ export interface SessionInfo {
   delegated: boolean;
   /** The agent running in the tab; absent means Claude. */
   agent?: AgentId;
+  /** The Claude model alias the session was launched with; absent for another agent. */
+  model?: string;
   /** A read-only review peer: the label of the session that opened it. */
   peerOf?: string;
 }

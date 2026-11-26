@@ -54,13 +54,16 @@ function stubOrchestrator() {
     resumes: [] as boolean[],
     agents: [] as Array<string | undefined>,
     prompts: [] as Array<string | undefined>,
+    models: [] as Array<string | undefined>,
     launch(
       workspace: string,
       label?: string,
       resume = false,
       agent?: string,
       prompt?: string,
+      model?: string,
     ) {
+      this.models.push(model);
       this.launches.push([workspace, label]);
       this.prompts.push(prompt);
       this.resumes.push(resume);
@@ -337,6 +340,25 @@ describe("orchestrate routes", () => {
       worktree: "D:\\a\\.wt\\2",
     });
     expect(orch.sends).toEqual([["A", "p", { session: "2", fresh: true }]]);
+    close();
+  });
+
+  it("send passes a model string through", async () => {
+    const { port, orch, close } = await start(() => {
+      /* no-op */
+    });
+    await post(
+      port,
+      "/orchestrate/send",
+      JSON.stringify({
+        workspace: "A",
+        prompt: "p",
+        fresh: true,
+        model: "haiku",
+      }),
+      { "x-jarvis": "1" },
+    );
+    expect(orch.sends[0][2]).toHaveProperty("model", "haiku");
     close();
   });
 
@@ -867,6 +889,19 @@ describe("/orchestrate/launch", () => {
       });
     }
     expect(s.orch.agents).toEqual(["antigravity", undefined]);
+    s.close();
+  });
+
+  it("forwards a model string and drops a non-string one", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    for (const model of ["sonnet", 5]) {
+      await call(s.port, JSON.stringify({ workspace: "AeroGraph", model }), {
+        "x-jarvis": "1",
+      });
+    }
+    expect(s.orch.models).toEqual(["sonnet", undefined]);
     s.close();
   });
 

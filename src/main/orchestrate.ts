@@ -16,6 +16,7 @@ import type {
 import type { ApprovedGate } from "./auto-approvals";
 import { AGENT_LABELS } from "../shared/agent-labels";
 import { agentById } from "./agents";
+import { CLAUDE_MODELS } from "./agents/claude";
 import type { ReadyState } from "./agents/ready-gate";
 import type { AskPrompt } from "./ask-mapper";
 import type { ClosedSession } from "./closed-sessions";
@@ -55,6 +56,8 @@ export interface OrchestrateDeps {
     resumeId?: string,
     agent?: AgentId,
     tab?: TabOptions,
+    // a Claude alias; absent means the launch's own default
+    model?: string,
   ) => Promise<{
     ok: boolean;
     key?: string;
@@ -125,6 +128,8 @@ export interface FleetEntry {
   live: boolean;
   delegatedBy: string;
   agent: AgentId;
+  // a Claude session's model alias; absent for another agent
+  model?: string;
   ended?: TurnEnd;
   error?: string;
   // a session that has closed and can be resumed with jarvis_launch
@@ -188,6 +193,23 @@ export interface SendOptions {
   label?: string;
   // the fresh session's agent; ignored without `fresh`
   agent?: AgentId;
+  // the fresh session's Claude model; refused without `fresh`
+  model?: string;
+}
+
+const MODEL_ERROR = `model must be one of ${CLAUDE_MODELS.join(", ")}`;
+
+// the model reaches the command line, so only a listed alias passes
+function modelRefusal(
+  model: string | undefined,
+  agent: AgentId | undefined,
+): Failure | null {
+  if (model === undefined) return null;
+  if (agent && agent !== "claude")
+    return { ok: false, error: "model applies to Claude sessions only" };
+  if (!(CLAUDE_MODELS as readonly string[]).includes(model))
+    return { ok: false, error: MODEL_ERROR };
+  return null;
 }
 
 // the trust prompt opens on "No, exit": Down moves to "Yes", Enter confirms
@@ -546,8 +568,9 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     resumeId?: string,
     agent?: AgentId,
     tab?: TabOptions,
+    model?: string,
   ) {
-    const out = await deps.launch(ws, label, resumeId, agent, tab);
+    const out = await deps.launch(ws, label, resumeId, agent, tab, model);
     if (!out.ok || !out.key) {
       if (out.error === "cap") return capError(ws);
       return launchFailure(ws, out.error);
@@ -804,6 +827,9 @@ export function createOrchestrator(deps: OrchestrateDeps) {
             call: own?.call ?? "",
             live: true,
             agent: s.agent ?? "claude",
+            ...(!s.agent || s.agent === "claude"
+              ? { model: s.model ?? "opus" }
+              : {}),
             ...(s.peerOf ? { peerOf: s.peerOf } : {}),
             ...endingOf(own),
           };
@@ -845,6 +871,18 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       if (!String(prompt ?? "").trim()) {
         return { ok: false, error: "empty prompt" };
       }
+      const refused = modelRefusal(
+        opts.model,
+        opts.fresh ? opts.agent : undefined,
+      );
+      if (refused) return refused;
+      if (opts.model !== undefined && !opts.fresh) {
+        return {
+          ok: false,
+          error:
+            "model applies only to a new session (fresh: true or jarvis_launch)",
+        };
+      }
       if (opts.fresh) {
         // the key keeps the next free number; the label only titles the tab
         const word = ws.isScratch ? "" : topicWord(opts.label ?? "", ws.name);
@@ -854,6 +892,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           word === MAIN_LABEL ? "" : word,
           undefined,
           opts.agent,
+          undefined,
+          opts.model,
         );
         if (!opened.ok) return opened;
         const where = {
@@ -951,9 +991,13 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       resume = false,
       agent?: AgentId,
       prompt?: string,
+      model?: string,
     ): Promise<LaunchResult> {
       const ws = delegate(target);
       if ("ok" in ws) return ws;
+      // a resume reopens a Claude conversation, so its agent is Claude
+      const refused = modelRefusal(model, resume ? undefined : agent);
+      if (refused) return refused;
       const cleaned = cleanLabel(String(label ?? "")) || undefined;
       // session keys compare against MAIN_LABEL exactly, so any case of
       // "main" is normalised before it reaches deps.launch
@@ -1008,6 +1052,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         "",
         resumeId,
         resume ? undefined : agent,
+        undefined,
+        model,
       );
       if (!opened.ok) return opened;
       const menu = Boolean(

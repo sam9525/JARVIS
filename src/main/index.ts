@@ -639,13 +639,13 @@ app.whenReady().then(async () => {
     // geometry the panel resizes when it attaches, as with the main agent.
     // The orchestrator waits for the new TUI to go quiet itself. A review
     // peer's tab brings its own folder, model and read-only mode.
-    launch: (ws, label, resumeId, agent, tab) =>
+    launch: (ws, label, resumeId, agent, tab, model) =>
       launchSession(ws, {
         label,
         cols: 80,
         rows: 24,
         dangerous: false,
-        model: tab ? tab.model : "opus",
+        model: tab ? tab.model : (model ?? "opus"),
         resumeId,
         delegated: true,
         agent,
@@ -1272,7 +1272,7 @@ app.whenReady().then(async () => {
       cwd,
       worktree: useWorktree,
       delegated: opts.delegated === true,
-      ...(agent ? { agent } : {}),
+      ...(agent ? { agent } : { model: opts.model ?? "opus" }),
       ...(opts.peerOf ? { peerOf: opts.peerOf } : {}),
     });
     // live again, so it is no longer offered as closed; matched by conversation

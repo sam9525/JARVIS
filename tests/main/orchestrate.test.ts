@@ -79,6 +79,7 @@ interface Sess {
   delegated: boolean;
   agent?: AgentId;
   peerOf?: string;
+  model?: string;
 }
 
 const mainOf = (id: string): Sess => {
@@ -171,6 +172,7 @@ function setup(
   const resumedIds: Array<string | undefined> = [];
   const launchedAgents: Array<AgentId | undefined> = [];
   const launchedTabs: Array<TabOptions | undefined> = [];
+  const launchedModels: Array<string | undefined> = [];
   const closed: string[] = [];
   const trustChecked: string[] = [];
   const agentTrustChecked: Array<[AgentId | undefined, string]> = [];
@@ -220,8 +222,9 @@ function setup(
     // refused as "cap" at four live sessions
     closedOf: (id) =>
       (over.closedSessions ?? []).filter((c) => c.workspaceId === id),
-    launch: async (ws, label, resumeId, agent, tab) => {
+    launch: async (ws, label, resumeId, agent, tab, model) => {
       launched.push([ws.id, label]);
+      launchedModels.push(model);
       launchedTabs.push(tab);
       resumedIds.push(resumeId);
       launchedAgents.push(agent);
@@ -310,6 +313,7 @@ function setup(
     resumedIds,
     launchedAgents,
     launchedTabs,
+    launchedModels,
     closed,
     trustChecked,
     agentTrustChecked,
@@ -427,6 +431,7 @@ describe("orchestrate.list", () => {
         live: true,
         delegatedBy: "JARVIS",
         agent: "claude",
+        model: "opus",
       },
       {
         name: "AeroGraph",
@@ -440,6 +445,7 @@ describe("orchestrate.list", () => {
         live: true,
         delegatedBy: "JARVIS",
         agent: "claude",
+        model: "opus",
       },
     ]);
   });
@@ -3090,5 +3096,150 @@ describe("review peers in the fleet", () => {
       { peerOf: "first" },
     );
     expect(rows.find((r) => r.session === "main")).not.toHaveProperty("peerOf");
+  });
+});
+
+describe("the model of a new session", () => {
+  const MODEL_LIST = "model must be one of fable, opus, sonnet, haiku";
+
+  it("launch passes the chosen model to the launch dependency", async () => {
+    const { orch, launchedModels } = setup();
+    const out = await orch.launch(
+      "AeroGraph",
+      "side",
+      false,
+      undefined,
+      undefined,
+      "sonnet",
+    );
+    expect(out.ok).toBe(true);
+    expect(launchedModels).toEqual(["sonnet"]);
+  });
+
+  it("launch without a model leaves the choice to the launch dependency", async () => {
+    const { orch, launchedModels } = setup();
+    await orch.launch("AeroGraph", "side");
+    expect(launchedModels).toEqual([undefined]);
+  });
+
+  it("launch refuses an unknown model and opens nothing", async () => {
+    const { orch, launched } = setup();
+    const out = await orch.launch(
+      "AeroGraph",
+      "side",
+      false,
+      undefined,
+      undefined,
+      "gpt",
+    );
+    expect(out).toEqual({ ok: false, error: MODEL_LIST });
+    expect(launched).toEqual([]);
+  });
+
+  it("launch refuses a model for a non-Claude agent and opens nothing", async () => {
+    const { orch, launched } = setup();
+    const out = await orch.launch(
+      "AeroGraph",
+      "side",
+      false,
+      "codex",
+      undefined,
+      "sonnet",
+    );
+    expect(out).toEqual({
+      ok: false,
+      error: "model applies to Claude sessions only",
+    });
+    expect(launched).toEqual([]);
+  });
+
+  it("a resume honours the model along with the resume id", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const { orch, launchedModels, resumedIds } = setup({
+      sessions: [],
+      closedSessions: [
+        {
+          workspaceId: "d:/aero",
+          label: "main",
+          sessionId: id,
+          cwd: "D:\\aero",
+          topic: "",
+          closedAt: 0,
+        },
+      ],
+    });
+    const out = await orch.launch(
+      "AeroGraph",
+      "main",
+      true,
+      undefined,
+      undefined,
+      "haiku",
+    );
+    expect(out.ok).toBe(true);
+    expect(resumedIds).toEqual([id]);
+    expect(launchedModels).toEqual(["haiku"]);
+  });
+
+  it("send with fresh passes the model to the new session", async () => {
+    const { orch, launchedModels } = setup();
+    const out = await orch.send("AeroGraph", "x", {
+      fresh: true,
+      model: "fable",
+    });
+    expect(out.ok).toBe(true);
+    expect(launchedModels).toEqual(["fable"]);
+  });
+
+  it("send refuses an unknown model and opens nothing", async () => {
+    const { orch, launched, attempted } = setup();
+    const out = await orch.send("AeroGraph", "x", {
+      fresh: true,
+      model: "gpt",
+    });
+    expect(out).toEqual({ ok: false, error: MODEL_LIST });
+    expect(launched).toEqual([]);
+    expect(attempted).toEqual([]);
+  });
+
+  it("send refuses a model for a non-Claude agent", async () => {
+    const { orch, launched } = setup();
+    const out = await orch.send("AeroGraph", "x", {
+      fresh: true,
+      agent: "codex",
+      model: "opus",
+    });
+    expect(out).toEqual({
+      ok: false,
+      error: "model applies to Claude sessions only",
+    });
+    expect(launched).toEqual([]);
+  });
+
+  it("send without fresh refuses a model and writes nothing", async () => {
+    const { orch, attempted } = setup();
+    const out = await orch.send("AeroGraph", "x", { model: "sonnet" });
+    expect(out).toEqual({
+      ok: false,
+      error:
+        "model applies only to a new session (fresh: true or jarvis_launch)",
+    });
+    expect(attempted).toEqual([]);
+  });
+
+  it("list shows each live Claude session's model, opus when none was given", () => {
+    const { orch } = setup({
+      sessions: [
+        mainOf("d:/aero"),
+        { ...worktreeOf("d:/aero", "2"), model: "sonnet" },
+        { ...worktreeOf("d:/aero", "3"), agent: "codex" },
+      ],
+    });
+    const rows = orch.list().filter((r) => r.name === "AeroGraph");
+    expect(rows.map((r) => [r.session, r.model])).toEqual([
+      ["main", "opus"],
+      ["2", "sonnet"],
+      ["3", undefined],
+    ]);
   });
 });

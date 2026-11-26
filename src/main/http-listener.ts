@@ -141,6 +141,7 @@ export interface OrchestratorLike {
     resume?: boolean,
     agent?: AgentId,
     prompt?: string,
+    model?: string,
   ): Promise<LaunchResult>;
   trust(target: string, accept: boolean, session?: string): Promise<SendResult>;
   /** Ends the named session; refuses one whose turn is in flight. */
@@ -454,10 +455,12 @@ export function startListener(
           let resume: boolean;
           let agent: AgentId | undefined;
           let prompt: string | undefined;
+          let model: string | undefined;
           try {
             const p = parse();
             target = String(p.workspace ?? "");
             label = optionalString(p.label);
+            model = optionalString(p.model);
             resume = p.resume === true;
             agent = optionalAgent(p.agent);
             prompt = optionalString(p.prompt);
@@ -470,7 +473,7 @@ export function startListener(
             return;
           }
           orchestrator
-            .launch(target, label, resume, agent, prompt)
+            .launch(target, label, resume, agent, prompt, model)
             .then((out) => {
               if (res.writableEnded || res.destroyed) return;
               res.writeHead(200).end(JSON.stringify(out));
@@ -583,6 +586,8 @@ export function startListener(
             };
             const agent = optionalAgent(p.agent);
             if (agent) opts.agent = agent;
+            const model = optionalString(p.model);
+            if (model !== undefined) opts.model = model;
           } catch (err) {
             const out = {
               ok: false,
