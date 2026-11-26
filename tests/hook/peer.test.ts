@@ -105,8 +105,19 @@ describe("peer.mjs", () => {
     expect(tools[0].inputSchema.required).toEqual(["agent", "label", "prompt"]);
     expect(tools[0].inputSchema.properties.agent.enum).toEqual([
       "claude",
+      "codex",
       "antigravity",
     ]);
+    expect(tools[0].inputSchema.properties.role.enum).toEqual([
+      "review",
+      "build",
+    ]);
+    expect(tools[0].description).toMatch(/branch/);
+    expect(tools[0].description).toMatch(/--ff-only/);
+    expect(tools[0].description).toMatch(/Peers/);
+    expect(tools[1].inputSchema.properties.timeout_seconds.description).toMatch(
+      /1800/,
+    );
     expect(tools[1].inputSchema.required).toEqual(["peer"]);
     expect(tools[2].inputSchema.required).toEqual(["peer"]);
     expect(tools[0].description).toMatch(/read-only/);
@@ -118,7 +129,12 @@ describe("peer.mjs", () => {
     const { seen, port } = await startStub({ ok: true, peer: "p1" });
     const request = startPeer(port, "sess-7");
     await request(
-      call("peer_open", { agent: "claude", label: "rev", prompt: "look" }),
+      call("peer_open", {
+        agent: "codex",
+        label: "rev",
+        prompt: "look",
+        role: "build",
+      }),
     );
     await request(call("peer_wait", { peer: "p1", timeout_seconds: 5 }));
     await request(call("peer_close", { peer: "p1" }));
@@ -128,9 +144,10 @@ describe("peer.mjs", () => {
       "/peer/close",
     ]);
     expect(seen[0].body).toEqual({
-      agent: "claude",
+      agent: "codex",
       label: "rev",
       prompt: "look",
+      role: "build",
     });
     expect(seen[1].body).toEqual({ peer: "p1", timeout_seconds: 5 });
     expect(seen[2].body).toEqual({ peer: "p1" });

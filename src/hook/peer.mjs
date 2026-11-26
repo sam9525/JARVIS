@@ -1,21 +1,41 @@
 // JARVIS peer MCP server (stdio). Claude Code spawns this in a code workspace
-// via --mcp-config; it lets the session open read-only reviewer sessions and
+// via --mcp-config; it lets the session open reviewer and build sessions and
 // proxies to the app's localhost listener. Hand-rolled newline-delimited
 // JSON-RPC, same school as mcp.mjs — no SDK dependency.
 const PORT = process.env.JARVIS_PORT ?? 4599;
 const BASE = `http://127.0.0.1:${PORT}`;
-const WAIT_MAX_SECONDS = 600;
+const WAIT_MAX_SECONDS = 1800;
 
 const PEER_NOTE =
-  "A peer is a read-only reviewer session: it cannot change files, and it " +
-  "answers only the session that opened it.";
+  "A peer is a separate session that answers only the session that opened " +
+  "it. A review peer is read-only and cannot change files.";
+
+const BUILD_NOTE =
+  'A build peer (role "build") writes and commits on its own peer/... ' +
+  "branch, started from your HEAD; it never merges or pushes. When its " +
+  "finish comes back with a branch, review it with `git diff HEAD...<branch>` " +
+  "and merge it with `git merge --ff-only <branch>` (else " +
+  "`git merge --no-ff <branch>`), then call peer_close. A branch you did " +
+  "not merge is kept, and peer_close says so.";
+
+const ALL_THREE_NOTE =
+  "To get all three agents' views, first ask the user with AskUserQuestion " +
+  '(header "Peers", options "Open both" and "Not now"). Only on ' +
+  '"Open both", open a codex and an antigravity review peer with the same ' +
+  "question, wait for both, close both, then answer with where they agree, " +
+  "where they differ, and your pick.";
 
 const TOOLS = [
   {
     name: "peer_open",
     description:
-      "Open a peer session to review or second-guess your work. " +
+      "Open a peer session to review or second-guess your work, or to build " +
+      "something on its own branch. " +
       PEER_NOTE +
+      " " +
+      BUILD_NOTE +
+      " " +
+      ALL_THREE_NOTE +
       " Returns the peer's id once it has the prompt; then call peer_wait " +
       "with that id for its answer, and peer_close when you are done.",
     inputSchema: {
@@ -23,7 +43,7 @@ const TOOLS = [
       properties: {
         agent: {
           type: "string",
-          enum: ["claude", "antigravity"],
+          enum: ["claude", "codex", "antigravity"],
           description: "Which agent runs the peer.",
         },
         label: {
@@ -32,7 +52,13 @@ const TOOLS = [
         },
         prompt: {
           type: "string",
-          description: "What the peer should look at and answer.",
+          description: "What the peer should look at, answer or build.",
+        },
+        role: {
+          type: "string",
+          enum: ["review", "build"],
+          description:
+            "review (default) is read-only; build writes on its own branch.",
         },
       },
       required: ["agent", "label", "prompt"],
@@ -51,7 +77,7 @@ const TOOLS = [
         peer: { type: "string", description: "The id peer_open returned." },
         timeout_seconds: {
           type: "number",
-          description: `How long to wait. Default 120, maximum ${WAIT_MAX_SECONDS}.`,
+          description: `How long to wait. Default 120. Maximum 600 for a review peer, ${WAIT_MAX_SECONDS} for a build peer.`,
         },
       },
       required: ["peer"],
@@ -110,7 +136,12 @@ async function callTool(name, args) {
       // the app waits for the new TUI to settle before it sends the prompt
       return await call(
         "/peer/open",
-        { agent: args?.agent, label: args?.label, prompt: args?.prompt },
+        {
+          agent: args?.agent,
+          label: args?.label,
+          prompt: args?.prompt,
+          role: args?.role,
+        },
         65000,
         "peer_open failed",
       );
