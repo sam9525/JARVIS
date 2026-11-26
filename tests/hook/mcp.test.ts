@@ -190,6 +190,19 @@ describe("mcp.mjs", () => {
       expect(prompt).toContain("--no-ff");
       expect(prompt).toContain("peer_close");
       expect(prompt).toContain("give the task to a Claude implementer");
+      const flat = prompt.split(/\s+/).join(" ");
+      expect(flat).toContain("only after you are on your own feature branch");
+      expect(flat).toContain(
+        "Fix a small finding yourself on your branch after merging the peer's branch",
+      );
+      expect(flat).toContain(
+        "first merge the first peer's branch and peer_close it",
+      );
+      expect(flat).toContain("it then starts from your HEAD");
+      expect(flat).not.toContain("send fix rounds in a new build peer");
+      expect(flat).toContain(
+        "ends failed or still times out after the second wait, peer_close it and give the task to a Claude implementer",
+      );
     }
   });
 
@@ -422,7 +435,7 @@ describe("mcp.mjs", () => {
     expect(description.split('header "Review findings"')).toHaveLength(5);
     expect(description.split('"Fix none (Recommended)"')).toHaveLength(5);
     expect(description.split("peer_wait")).toHaveLength(7);
-    expect(description.split("peer_close")).toHaveLength(11);
+    expect(description.split("peer_close")).toHaveLength(15);
     // a refused peer is reported in one line; the ones that opened are still
     // waited for, closed and used, and the review is skipped only when none did
     expect(

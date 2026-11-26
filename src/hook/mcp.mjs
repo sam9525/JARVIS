@@ -64,16 +64,21 @@ const PEER_PLAN_MARK =
   "   self-contained (its own files and tests); the Plan gate shows the marks.\n";
 
 const PEER_BUILD_STEP =
-  "   A task marked `peer: codex` or `peer: antigravity` goes to a build peer:\n" +
-  "   peer_open with role build, that agent, a label for the task and the\n" +
-  "   task's brief as the prompt; peer_wait with timeout_seconds 1800 (wait\n" +
-  "   once more on a timeout). Run the task review on git diff HEAD...<branch>\n" +
-  "   exactly as for a Claude implementer; send fix rounds in a new build peer\n" +
-  "   on the same task, or fix a small one yourself. Then merge the branch with\n" +
-  "   git merge --ff-only <branch>, else git merge --no-ff <branch>, and\n" +
-  "   peer_close it. If peer_open is refused (cap or missing CLI), say so in\n" +
-  "   one line and give the task to a Claude implementer instead. Unmarked\n" +
-  "   tasks go to Claude implementers as usual.\n";
+  "   A task marked `peer: codex` or `peer: antigravity` goes to a build peer,\n" +
+  "   opened only after you are on your own feature branch: peer_open with\n" +
+  "   role build, that agent, a label for the task and the task's brief as the\n" +
+  "   prompt; peer_wait with timeout_seconds 1800 (wait once more on a\n" +
+  "   timeout). If the build peer ends failed or still times out after the\n" +
+  "   second wait, peer_close it and give the task to a Claude implementer.\n" +
+  "   Run the task review on git diff HEAD...<branch> exactly as for a Claude\n" +
+  "   implementer. Fix a small finding yourself on your branch after merging\n" +
+  "   the peer's branch with git merge --ff-only <branch>, else git merge\n" +
+  "   --no-ff <branch>. For a larger fix, first merge the first peer's branch\n" +
+  "   and peer_close it, then open a new build peer (it then starts from your\n" +
+  "   HEAD, which includes that work). peer_close the peer once it is merged.\n" +
+  "   If peer_open is refused (cap or missing CLI), say so in one line and\n" +
+  "   give the task to a Claude implementer instead. Unmarked tasks go to\n" +
+  "   Claude implementers as usual.\n";
 
 const TOOLS = [
   {
