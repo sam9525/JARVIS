@@ -689,3 +689,13 @@ describe("AGENT_GUIDE quiet finishes and stale tasks", () => {
     expect(lookup).toContain("back to `- [ ]`");
   });
 });
+
+describe("AGENT_GUIDE Choosing a model", () => {
+  it("sends note and Scratch lookups to sonnet and keeps the default for code work", () => {
+    const section = AGENT_GUIDE.slice(AGENT_GUIDE.indexOf("Choosing a model"));
+    expect(section).toContain('model: "sonnet"');
+    expect(section).toMatch(/note lookup/i);
+    expect(section).toMatch(/Scratch/);
+    expect(section).toContain("Omit `model`");
+  });
+});

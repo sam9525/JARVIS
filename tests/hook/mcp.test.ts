@@ -822,6 +822,68 @@ describe("mcp.mjs", () => {
     listener.close();
   });
 
+  it("jarvis_launch and jarvis_send expose model with the four values, and jarvis_list names it", async () => {
+    const listener = await fakeListener({ ok: true });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9030,
+      method: "tools/list",
+    });
+    const tools: {
+      name: string;
+      description: string;
+      inputSchema: { properties: Record<string, { enum?: string[] }> };
+    }[] = res.result.tools;
+    for (const name of ["jarvis_launch", "jarvis_send"]) {
+      const t = tools.find((x) => x.name === name);
+      expect(t?.inputSchema.properties.model.enum).toEqual([
+        "fable",
+        "opus",
+        "sonnet",
+        "haiku",
+      ]);
+    }
+    expect(tools.find((x) => x.name === "jarvis_list")?.description).toContain(
+      "model",
+    );
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch and jarvis_send post model when given", async () => {
+    const listener = await fakeListener({ ok: true, session: "main" });
+    const { request } = startMcp(listener.port);
+    await request({
+      jsonrpc: "2.0",
+      id: 9031,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", model: "sonnet" },
+      },
+    });
+    await request({
+      jsonrpc: "2.0",
+      id: 9032,
+      method: "tools/call",
+      params: {
+        name: "jarvis_send",
+        arguments: { workspace: "A", prompt: "p", fresh: true, model: "haiku" },
+      },
+    });
+    await request({
+      jsonrpc: "2.0",
+      id: 9033,
+      method: "tools/call",
+      params: { name: "jarvis_launch", arguments: { workspace: "FinPulse" } },
+    });
+    const bodies = listener.hits.map((h) => JSON.parse(h.body));
+    expect(bodies[0]).toEqual({ workspace: "FinPulse", model: "sonnet" });
+    expect(bodies[1].model).toBe("haiku");
+    expect(bodies[2]).not.toHaveProperty("model");
+    listener.close();
+  });
+
   it("tools/call jarvis_launch and jarvis_send forward agent antigravity", async () => {
     const listener = await fakeListener({ ok: true, session: "main" });
     const { request } = startMcp(listener.port);

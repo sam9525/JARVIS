@@ -247,6 +247,14 @@ turned into dashes, such as \`D--data-Program-JARVIS\`. Take the session id from
 the newest large top-level \`.jsonl\` there, and launch a fresh session with
 \`/resume <id>\` as the \`prompt\`.
 
+## Choosing a model
+
+A new session runs Opus unless you say otherwise. Pass \`model: "sonnet"\` to
+\`jarvis_launch\` or to a fresh \`jarvis_send\` for a note lookup in the vault, a
+Scratch search, lookup or summary, or a quick question. Omit \`model\` for
+to-do tasks, pipeline work, builds, reviews and anything that edits code. Use
+\`haiku\` or \`fable\` only when the user asks. A live session keeps its model.
+
 ## Scratch
 
 A short answer you can give from what you already know stays with you.

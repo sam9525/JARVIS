@@ -14,6 +14,13 @@ const AGENT_PROPERTY = {
     "Pass only when the user asks for Codex or Antigravity; without it the session runs Claude Code. With jarvis_send it applies only with fresh: true.",
 };
 
+const MODEL_PROPERTY = {
+  type: "string",
+  enum: ["fable", "opus", "sonnet", "haiku"],
+  description:
+    "Model of a new Claude session; omit for opus. With jarvis_send it applies only with fresh: true.",
+};
+
 // only the literal "codex" or "antigravity" is forwarded; anything else means Claude
 const agentField = (agent) =>
   agent === "codex" || agent === "antigravity" ? { agent } : {};
@@ -60,7 +67,7 @@ const TOOLS = [
       "(vault/code), status (waiting/running/idle/none), current tool call, " +
       "last assistant message, whether a live session exists, who " +
       'delegated its current turn, the session label ("" when none), the ' +
-      'session topic ("" when none), agent ("claude", "codex" or "antigravity"), and the worktree folder of that session ("" when it shares the workspace ' +
+      'session topic ("" when none), agent ("claude", "codex" or "antigravity"), model of a live Claude session, and the worktree folder of that session ("" when it shares the workspace ' +
       "folder), and, after a turn ends, `ended`: finished, question (it asked " +
       "the user something in plain text: relay it, don't answer it yourself) " +
       "or failed (an API error, named in `error`; the work is not done). " +
@@ -234,6 +241,7 @@ const TOOLS = [
             "With fresh: one word naming the task, shown as the new tab's name from the start. The session label stays the order word. Ignored without fresh.",
         },
         agent: AGENT_PROPERTY,
+        model: MODEL_PROPERTY,
       },
       required: ["workspace", "prompt"],
     },
@@ -284,6 +292,7 @@ const TOOLS = [
             "The task to send once the session is ready; use this instead of a jarvis_send right after the launch.",
         },
         agent: AGENT_PROPERTY,
+        model: MODEL_PROPERTY,
       },
       required: ["workspace"],
     },
@@ -477,6 +486,7 @@ async function callTool(name, args) {
           session: args?.session,
           label: args?.label,
           ...agentField(args?.agent),
+          ...(args?.model === undefined ? {} : { model: args.model }),
         },
         fresh || slash ? 65000 : undefined,
       );
@@ -515,6 +525,7 @@ async function callTool(name, args) {
           ...(args?.resume === true ? { resume: true } : {}),
           ...(prompt === undefined ? {} : { prompt }),
           ...agentField(args?.agent),
+          ...(args?.model === undefined ? {} : { model: args.model }),
         },
         prompt === undefined ? 30000 : 65000,
       );
