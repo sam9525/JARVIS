@@ -58,6 +58,23 @@ const reviewStep = (doc) =>
   `   use the peer that did open; skip the review and go on to the gate only\n` +
   `   if neither peer opened.\n   `;
 
+// Plan tasks marked for another agent go to a build peer instead of a Claude implementer.
+const PEER_PLAN_MARK =
+  "   Mark a plan task `peer: codex` or `peer: antigravity` only when it is\n" +
+  "   self-contained (its own files and tests); the Plan gate shows the marks.\n";
+
+const PEER_BUILD_STEP =
+  "   A task marked `peer: codex` or `peer: antigravity` goes to a build peer:\n" +
+  "   peer_open with role build, that agent, a label for the task and the\n" +
+  "   task's brief as the prompt; peer_wait with timeout_seconds 1800 (wait\n" +
+  "   once more on a timeout). Run the task review on git diff HEAD...<branch>\n" +
+  "   exactly as for a Claude implementer; send fix rounds in a new build peer\n" +
+  "   on the same task, or fix a small one yourself. Then merge the branch with\n" +
+  "   git merge --ff-only <branch>, else git merge --no-ff <branch>, and\n" +
+  "   peer_close it. If peer_open is refused (cap or missing CLI), say so in\n" +
+  "   one line and give the task to a Claude implementer instead. Unmarked\n" +
+  "   tasks go to Claude implementers as usual.\n";
+
 const TOOLS = [
   {
     name: "jarvis_list",
@@ -141,6 +158,7 @@ const TOOLS = [
       "   interactive-html-review on the spec, then ask this gate again.\n" +
       "   Typed feedback means revise the spec, then ask this gate again.\n" +
       '3. On "Approve", use superpowers:writing-plans to write the plan.\n' +
+      PEER_PLAN_MARK +
       "4. " +
       reviewStep("plan") +
       'Gate: the same question with header "Plan", for the plan.\n' +
@@ -151,6 +169,7 @@ const TOOLS = [
       "   project's main folder (call list_repos once). New files, tests and\n" +
       "   docs need no impact. Report each result in your summary.\n" +
       "   Run GitNexus detect_changes before each commit.\n" +
+      PEER_BUILD_STEP +
       MERGE_STEP +
       "   When the build is done, end your last message with a short list of\n" +
       "   what I should check by hand.\n\n" +
@@ -175,7 +194,9 @@ const TOOLS = [
       "   interactive-html-review on the spec, then ask this gate again.\n" +
       "   Typed feedback means revise the spec, then ask this gate again.\n" +
       '3. On "Approve", for each spec in order: use superpowers:writing-plans to write\n' +
-      "   its plan; " +
+      "   its plan (" +
+      PEER_PLAN_MARK.trim().replace(/\s+/g, " ") +
+      "); " +
       reviewStep("plan") +
       'gate with the same question, header "Plan"; on "Approve",\n' +
       "   use superpowers:subagent-driven-development to build it.\n" +
@@ -185,6 +206,7 @@ const TOOLS = [
       "   project's main folder (call list_repos once). New files, tests and\n" +
       "   docs need no impact. Report each result in your summary.\n" +
       "   Run GitNexus detect_changes before each commit.\n" +
+      PEER_BUILD_STEP +
       MERGE_STEP +
       "   When the build is done, end your last message with a short list of\n" +
       "   what I should check by hand.\n\n" +

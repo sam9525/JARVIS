@@ -175,6 +175,24 @@ describe("mcp.mjs", () => {
     );
   });
 
+  it("both pipeline prompts hand peer-marked tasks to build peers", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 27, method: "tools/list" });
+    const description: string = res.result.tools[1].description;
+    const split = description.indexOf("Working several to-do tasks");
+    const prompts = [description.slice(0, split), description.slice(split)];
+    for (const prompt of prompts) {
+      expect(prompt).toContain("peer: codex");
+      expect(prompt).toContain("self-contained");
+      expect(prompt).toContain("role build");
+      expect(prompt).toContain("git diff HEAD...<branch>");
+      expect(prompt).toContain("merge --ff-only");
+      expect(prompt).toContain("--no-ff");
+      expect(prompt).toContain("peer_close");
+      expect(prompt).toContain("give the task to a Claude implementer");
+    }
+  });
+
   it("tools/call jarvis_send forwards label", async () => {
     const listener = await fakeListener({ ok: true, session: "2" });
     const { request } = startMcp(listener.port);
@@ -400,11 +418,11 @@ describe("mcp.mjs", () => {
     const { request } = startMcp(1);
     const res = await request({ jsonrpc: "2.0", id: 45, method: "tools/list" });
     const description: string = res.result.tools[1].description;
-    expect(description.split("peer_open")).toHaveLength(5);
+    expect(description.split("peer_open")).toHaveLength(9);
     expect(description.split('header "Review findings"')).toHaveLength(5);
     expect(description.split('"Fix none (Recommended)"')).toHaveLength(5);
-    expect(description.split("peer_wait")).toHaveLength(5);
-    expect(description.split("peer_close")).toHaveLength(9);
+    expect(description.split("peer_wait")).toHaveLength(7);
+    expect(description.split("peer_close")).toHaveLength(11);
     // a refused peer is reported in one line; the ones that opened are still
     // waited for, closed and used, and the review is skipped only when none did
     expect(

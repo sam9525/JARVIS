@@ -102,6 +102,11 @@ describe("autoAnswerOutput", () => {
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 
+  it("never answers a Peers question", () => {
+    const raw = ask([q("Peers", ["Close codex", "Close claude", "Stop"])]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
   it("does not approve outside a gate", () => {
     expect(
       autoAnswerOutput(
