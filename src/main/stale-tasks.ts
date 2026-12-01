@@ -19,6 +19,7 @@ export function staleWorking(
   return todos
     .filter((t) => {
       if (!t.working || !t.project) return false;
+      if (t.checks.some((c) => !c.done)) return false;
       const key = t.project.toLowerCase();
       const ws = workspaces.find(
         (w) => projectKey(w.name).toLowerCase() === key,

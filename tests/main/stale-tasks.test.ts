@@ -83,4 +83,20 @@ describe("staleWorking", () => {
     const t = todo("- [/] x @ghost", "ghost", true);
     expect(staleWorking([t], spaces, none, [], NOW)).toEqual([t.raw]);
   });
+
+  it("skips a working task with an open check", () => {
+    const t: Todo = {
+      ...todo("- [/] x @JARVIS", "JARVIS", true),
+      checks: [{ line: 1, raw: "  - [ ] x", done: false, text: "x" }],
+    };
+    expect(staleWorking([t], spaces, none, [], NOW)).toEqual([]);
+  });
+
+  it("a working task whose checks are all done can be stale", () => {
+    const t: Todo = {
+      ...todo("- [/] x @JARVIS", "JARVIS", true),
+      checks: [{ line: 1, raw: "  - [x] x", done: true, text: "x" }],
+    };
+    expect(staleWorking([t], spaces, none, [], NOW)).toEqual([t.raw]);
+  });
 });
