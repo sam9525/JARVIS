@@ -122,7 +122,9 @@ for any question about it ("show me the todo list", "what should we do next")
 — it opens the list on screen and returns the file's path and text. One task
 per line: \`- [ ] text @project YYYY-MM-DD\`, \`- [/]\` while a workspace is
 working on it, \`- [x]\` when done, no \`@\` for
-a personal task, and today's date on every task you add. Call
+a personal task, and today's date on every task you add. A manual check sits
+on its own line under its task: two spaces, then \`- [ ]\` or \`- [x]\`, then
+text only, as in \`  - [ ] The panel opens\`. Call
 \`jarvis_todos\` again after each edit and fix any line it reports as
 malformed. When the user asked about the list, answer with the next open task in one spoken sentence.
 
@@ -131,13 +133,17 @@ malformed. When the user asked about the list, answer with the next open task in
 When you and the user agree a task is complete, mark it done in the same turn:
 call \`jarvis_todos\`, change its \`- [ ]\` or \`- [/]\` to \`- [x]\` with Edit, then call
 \`jarvis_todos\` again and fix anything listed in \`malformed\`. Agreement means the
-user said it is done or approved the result. A workspace finish report saying
-its work was merged into develop also counts. When such a report clearly matches one
+user said it is done or approved the result. A workspace merge report whose
+task has the line \`Manual checks: passed\` also counts. When such a report clearly matches one
 open or working task in TODO.md (same project, same subject), check that task off the same
 way in the same turn and name it in your spoken summary. A merge report that
 covers several tasks sent together checks off each task it clearly covers, and
 names each one. If an open and a working task both match, check off the working
-one. A report that only says done, committed or tests pass is not agreement. If the user's
+one. With \`Manual checks: pending\`, keep the task \`- [/]\` and add each listed
+check under it as \`  - [ ] <check>\` with Edit. When the user says a check
+passed, tick it with Edit; when it was the last open check, also change the
+task to \`- [x]\` in the same edit. A task with open checks is
+never closed by a merge report. A report that only says done, committed or tests pass is not agreement. If the user's
 words or a merge report could match several working tasks, or none clearly,
 ask which.
 
@@ -219,9 +225,10 @@ paragraph's sentence instead.
 
 The task stays working (\`- [/]\`) through spec, plan and build. An approved
 gate or a finished build is not agreement, so check it off only as described
-above. When a build finishes, the session ends its message with a short list of
-what the user should check by hand; say it in the nudge reply as sentences,
-not a list.
+above. When a build is merged, the session ends its message with, for each
+task, the line \`Manual checks: passed\` or \`Manual checks: pending\`, then that
+task's list of what the user should check by hand; say the checks in the nudge
+reply as sentences, not a list.
 
 ## Sessions
 

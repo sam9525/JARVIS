@@ -495,6 +495,33 @@ describe("mcp.mjs", () => {
     }
   });
 
+  it("jarvis_send's pipelines ask a Manual check gate before the merge and report the checks", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 46, method: "tools/list" });
+    const description: string = res.result.tools[1].description;
+    for (const needle of [
+      'header "Manual check"',
+      'options\n   "Checked, merge" and "Merge, check later"',
+      "Manual checks: passed",
+      "Manual checks: pending",
+    ]) {
+      expect(description.split(needle)).toHaveLength(3);
+    }
+    expect(description).not.toContain(
+      "end your last message with a short list",
+    );
+    const gates = [...description.matchAll(/header "Manual check"/g)].map(
+      (m) => m.index,
+    );
+    const merges = [...description.matchAll(/fast-forward develop/g)].map(
+      (m) => m.index,
+    );
+    expect(merges).toHaveLength(2);
+    expect(gates[0]).toBeLessThan(merges[0]);
+    expect(merges[0]).toBeLessThan(gates[1]);
+    expect(gates[1]).toBeLessThan(merges[1]);
+  });
+
   it("jarvis_watch says which gates auto mode approved", async () => {
     const { request } = startMcp(1);
     const res = await request({ jsonrpc: "2.0", id: 44, method: "tools/list" });
@@ -1161,7 +1188,9 @@ describe("mcp.mjs", () => {
     const tool = list.result.tools.find((t: any) => t.name === "jarvis_todos");
     expect(tool.description).toContain("YYYY-MM-DD");
     expect(tool.description).toContain("malformed");
-    expect(tool.description).toContain("merged into develop also counts");
+    expect(tool.description).toContain("Manual checks: pending");
+    expect(tool.description).toContain("  - [ ] ");
+    expect(tool.description).toContain("never closed by a merge report");
     expect(tool.description).not.toContain("until the user tells");
     expect(tool.description).toContain("each task it clearly covers");
     expect(tool.description).toContain("- [/]");

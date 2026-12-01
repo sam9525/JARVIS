@@ -298,7 +298,10 @@ describe("ensureMainAgent", () => {
 
   it("checks a task off on the user's agreement or a merge into develop, not a bare finish", () => {
     expect(AGENT_GUIDE).toContain("## Keeping the to-do list current");
-    expect(AGENT_GUIDE).toContain("merged into develop also counts");
+    expect(AGENT_GUIDE).toContain("Manual checks: passed");
+    expect(AGENT_GUIDE).toContain("Manual checks: pending");
+    expect(AGENT_GUIDE).toContain("never closed by a merge report");
+    expect(AGENT_GUIDE).toContain("  - [ ] <check>");
     expect(AGENT_GUIDE).not.toContain("until\nthe user tells");
     expect(AGENT_GUIDE).not.toContain("until the user tells");
     expect(AGENT_GUIDE).toContain(

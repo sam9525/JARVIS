@@ -29,10 +29,16 @@ const MERGE_STEP =
   "   Build on a branch feature/<label>: the main tab creates it from develop\n" +
   "   in its own folder; a worktree session sits on a detached commit, so it\n" +
   "   runs git switch -c feature/<label> before building. When the build is\n" +
-  "   done, commit, run git rebase develop, run the full tests, then\n" +
-  "   fast-forward develop. The main tab runs git checkout develop, then\n" +
-  "   git merge --ff-only <branch>, then deletes the branch. A worktree\n" +
-  "   session runs git -C <main folder> merge --ff-only feature/<label>, with\n" +
+  "   done, commit, run git rebase develop and run the full tests.\n" +
+  "   When the build is committed and the full tests pass, ask the Manual\n" +
+  '   check gate before you merge: AskUserQuestion, header "Manual check",\n' +
+  "   the list of what I should check by hand in the question, options\n" +
+  '   "Checked, merge" and "Merge, check later". Typed feedback means a check\n' +
+  "   failed: fix it, run the full tests again, then ask this gate again.\n" +
+  "   On either option, fast-forward develop. The main tab runs\n" +
+  "   git checkout develop, then git merge --ff-only <branch>, then deletes\n" +
+  "   the branch. A worktree session runs\n" +
+  "   git -C <main folder> merge --ff-only feature/<label>, with\n" +
   "   <main folder> from the worktree line, then git switch --detach and\n" +
   "   git branch -d feature/<label>, since a branch checked out in a worktree\n" +
   "   cannot be deleted. Do not use finishing-a-development-branch.\n" +
@@ -42,6 +48,12 @@ const MERGE_STEP =
   "   fast-forward still fails after one more rebase. Ask with AskUserQuestion,\n" +
   '   header "Merge", the problem in the question, options\n' +
   '   "Stop here" and "Fix and retry".\n';
+
+const CHECKS_REPORT =
+  "   When the build is merged, end your last message with, for each task\n" +
+  '   line, the line Manual checks: passed (I chose "Checked, merge") or\n' +
+  '   Manual checks: pending (I chose "Merge, check later"), then that\n' +
+  "   task's list of what I should check by hand.\n";
 
 // Before a gate, two other AIs read the doc; the user picks which findings to fix.
 const reviewStep = (doc) =>
@@ -176,8 +188,8 @@ const TOOLS = [
       "   Run GitNexus detect_changes before each commit.\n" +
       PEER_BUILD_STEP +
       MERGE_STEP +
-      "   When the build is done, end your last message with a short list of\n" +
-      "   what I should check by hand.\n\n" +
+      CHECKS_REPORT +
+      "\n" +
       "Working several to-do tasks: when the user asks for all open tasks of one\n" +
       "@project, or several of them, send them in ONE jarvis_send, routed as above,\n" +
       "with the prompt below, each task line copied in verbatim.\n" +
@@ -213,8 +225,8 @@ const TOOLS = [
       "   Run GitNexus detect_changes before each commit.\n" +
       PEER_BUILD_STEP +
       MERGE_STEP +
-      "   When the build is done, end your last message with a short list of\n" +
-      "   what I should check by hand.\n\n" +
+      CHECKS_REPORT +
+      "\n" +
       "After a to-do send succeeds, mark each sent task line - [/] in TODO.md\n" +
       'with Edit, then call jarvis_todos and fix anything in malformed. "All\n' +
       'open tasks" means the - [ ] lines only; never send a - [/] line as part\n' +
@@ -454,15 +466,22 @@ const TOOLS = [
       "'- [x]' when done; no @ for a " +
       "personal task; @project is a workspace name from jarvis_list with " +
       "spaces written as hyphens. Write today's date on every task you add. " +
+      "A manual check sits on its own line under its task: two spaces, then " +
+      "'- [ ]' or '- [x]', then text only. " +
       "Call this again after each write and fix every line listed in " +
       "malformed. When the user asked about the list, say the next open task in one spoken sentence. " +
       "Check a task off (change '- [ ]' or '- [/]' to '- [x]') in the same turn the user agrees it is " +
-      "done — they said so or approved the result. A workspace finish report " +
-      "saying its work was merged into develop also counts: when it " +
+      "done — they said so or approved the result. A workspace merge report " +
+      "whose task has the line Manual checks: passed also counts: when it " +
       "clearly matches one open or working task (same project, same subject), check " +
       "that task off the same way and name it in your spoken summary. " +
       "A merge report that covers several tasks sent together checks off each task it clearly covers, and names each one. " +
       "If an open and a working task both match, check off the working one. " +
+      "With Manual checks: pending, keep the task '- [/]' and add each listed " +
+      "check under it as '  - [ ] <check>' with Edit. When the user says a " +
+      "check passed, tick it with Edit; when it was the last open check, also " +
+      "change the task to '- [x]' in the same edit. A task with open checks is " +
+      "never closed by a merge report. " +
       "A " +
       "report that only says done, committed or tests pass is not " +
       "agreement. If the user's words or a merge report could match several " +
