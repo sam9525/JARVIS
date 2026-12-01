@@ -109,90 +109,123 @@ export default function TodoPanel({
   const row = (t: Todo, group: string, n: number) => {
     const age = taskAge(t.created, now);
     const lit = editing?.line === t.line && editing.raw === t.raw;
+    const checksDone = t.checks.filter((c) => c.done).length;
     return (
-      <li
-        key={t.line}
-        data-testid="todo-row"
-        draggable
-        onDragStart={() => (dragged.current = { todo: t, group })}
-        onDragEnd={() => {
-          dragged.current = null;
-        }}
-        onDoubleClick={(e) => {
-          // two clicks on the checkbox or an icon are two of those clicks
-          if ((e.target as HTMLElement).closest("input, button")) return;
-          onView?.(t, projectValue(t));
-        }}
-        onDragOver={(e) => {
-          if (dragged.current?.group === group) e.preventDefault();
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          const from = dragged.current;
-          dragged.current = null;
-          if (!from || from.group !== group || from.todo.line === t.line)
-            return;
-          void send({
-            kind: "move",
-            line: from.todo.line,
-            raw: from.todo.raw,
-            toLine: t.line,
-            toRaw: t.raw,
-          });
-        }}
-        className={`group flex items-center gap-2 px-2 py-0.5 ${lit ? "bg-accent/10" : "hover:bg-edge/30"}`}
-      >
-        <span className="w-5 shrink-0 text-right text-[10px] text-ink-dim tabular-nums">
-          {n}.
-        </span>
-        <input
-          type="checkbox"
-          checked={t.done}
-          aria-label={`Done: ${t.text}`}
-          onChange={() =>
-            void send({ kind: "toggle", line: t.line, raw: t.raw })
-          }
-          className="cursor-pointer accent-cyan-400"
-        />
-        <span
-          className={`min-w-0 flex-1 truncate ${t.done ? "text-ink-dim line-through" : age?.tier === "stale" ? "text-ink-muted" : "text-ink"}`}
+      <li key={t.line}>
+        <div
+          data-testid="todo-row"
+          draggable
+          onDragStart={() => (dragged.current = { todo: t, group })}
+          onDragEnd={() => {
+            dragged.current = null;
+          }}
+          onDoubleClick={(e) => {
+            // two clicks on the checkbox or an icon are two of those clicks
+            if ((e.target as HTMLElement).closest("input, button")) return;
+            onView?.(t, projectValue(t));
+          }}
+          onDragOver={(e) => {
+            if (dragged.current?.group === group) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            const from = dragged.current;
+            dragged.current = null;
+            if (!from || from.group !== group || from.todo.line === t.line)
+              return;
+            void send({
+              kind: "move",
+              line: from.todo.line,
+              raw: from.todo.raw,
+              toLine: t.line,
+              toRaw: t.raw,
+            });
+          }}
+          className={`group flex items-center gap-2 px-2 py-0.5 ${lit ? "bg-accent/10" : "hover:bg-edge/30"}`}
         >
-          {t.text}
-        </span>
-        {!t.done && (
+          <span className="w-5 shrink-0 text-right text-[10px] text-ink-dim tabular-nums">
+            {n}.
+          </span>
+          <input
+            type="checkbox"
+            checked={t.done}
+            aria-label={`Done: ${t.text}`}
+            onChange={() =>
+              void send({ kind: "toggle", line: t.line, raw: t.raw })
+            }
+            className="cursor-pointer accent-cyan-400"
+          />
+          <span
+            className={`min-w-0 flex-1 truncate ${t.done ? "text-ink-dim line-through" : age?.tier === "stale" ? "text-ink-muted" : "text-ink"}`}
+          >
+            {t.text}
+          </span>
+          {!t.done && (
+            <button
+              title={t.working ? "Back to to do" : "Start working"}
+              className={ICON_BTN}
+              onClick={() =>
+                void send({ kind: "work", line: t.line, raw: t.raw })
+              }
+            >
+              {t.working ? "⏸" : "▶"}
+            </button>
+          )}
           <button
-            title={t.working ? "Back to to do" : "Start working"}
+            title="Edit"
+            className={ICON_BTN}
+            onClick={() => onEdit(t, projectValue(t))}
+          >
+            ✎
+          </button>
+          <button
+            title="Delete"
             className={ICON_BTN}
             onClick={() =>
-              void send({ kind: "work", line: t.line, raw: t.raw })
+              void send({ kind: "delete", line: t.line, raw: t.raw })
             }
           >
-            {t.working ? "⏸" : "▶"}
+            🗑
           </button>
-        )}
-        <button
-          title="Edit"
-          className={ICON_BTN}
-          onClick={() => onEdit(t, projectValue(t))}
-        >
-          ✎
-        </button>
-        <button
-          title="Delete"
-          className={ICON_BTN}
-          onClick={() =>
-            void send({ kind: "delete", line: t.line, raw: t.raw })
-          }
-        >
-          🗑
-        </button>
-        {age && (
-          <span
-            title={t.created ?? undefined}
-            className={`w-8 shrink-0 text-right text-[10px] tabular-nums ${AGE_CLASS[age.tier]}`}
-          >
-            {age.label}
-          </span>
+          {t.checks.length > 0 && (
+            <span className="shrink-0 text-[10px] text-ink-dim tabular-nums">
+              {checksDone}/{t.checks.length}
+            </span>
+          )}
+          {age && (
+            <span
+              title={t.created ?? undefined}
+              className={`w-8 shrink-0 text-right text-[10px] tabular-nums ${AGE_CLASS[age.tier]}`}
+            >
+              {age.label}
+            </span>
+          )}
+        </div>
+        {t.checks.length > 0 && (
+          <ul className="pl-9">
+            {t.checks.map((c) => (
+              <li
+                key={c.line}
+                data-testid="todo-check"
+                className="flex items-start gap-2 px-2 py-0.5"
+              >
+                <input
+                  type="checkbox"
+                  checked={c.done}
+                  aria-label={`Check: ${c.text}`}
+                  onChange={() =>
+                    void send({ kind: "check", line: c.line, raw: c.raw })
+                  }
+                  className="mt-0.5 cursor-pointer accent-cyan-400"
+                />
+                <span
+                  className={`min-w-0 flex-1 break-words ${c.done ? "text-ink-dim line-through" : "text-ink"}`}
+                >
+                  {c.text}
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
       </li>
     );

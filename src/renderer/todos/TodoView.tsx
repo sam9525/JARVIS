@@ -82,6 +82,19 @@ export default function TodoView({
       >
         {todo.text}
       </p>
+      {todo.checks.length > 0 && (
+        <ul className="flex flex-col gap-0.5 text-[12px]">
+          {todo.checks.map((c) => (
+            <li
+              key={c.line}
+              data-testid="todo-check"
+              className={`break-words ${c.done ? "text-ink-dim line-through" : "text-ink"}`}
+            >
+              {c.text}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-edge py-px pr-2 pl-1.5">
           <span

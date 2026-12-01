@@ -385,3 +385,45 @@ describe("TodoPanel", () => {
     expect(onOp).not.toHaveBeenCalled();
   });
 });
+
+describe("TodoPanel checks", () => {
+  const withChecks = parseTodos(
+    "- [ ] Ship it 2026-09-27\n  - [ ] one\n  - [x] two\n",
+  );
+  const box = (label: string) =>
+    container.querySelector(
+      `input[aria-label="${label}"]`,
+    ) as HTMLInputElement | null;
+
+  it("shows checks under their task and ticks one", () => {
+    const onOp = ok();
+    render(onOp, withChecks);
+    const one = box("Check: one")!;
+    expect(one.checked).toBe(false);
+    expect(box("Check: two")!.checked).toBe(true);
+    act(() => one.click());
+    expect(onOp).toHaveBeenCalledWith({
+      kind: "check",
+      line: 1,
+      raw: "  - [ ] one",
+    });
+  });
+
+  it("shows the check count", () => {
+    render(ok(), withChecks);
+    expect(
+      container.querySelector('[data-testid="todo-row"]')!.textContent,
+    ).toContain("1/2");
+  });
+
+  it("double-clicking a check does not open the task view", () => {
+    render(ok(), withChecks);
+    const text = [
+      ...container.querySelectorAll('[data-testid="todo-check"] span'),
+    ].find((e) => e.textContent === "one")!;
+    act(() => {
+      text.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    expect(onView).not.toHaveBeenCalled();
+  });
+});

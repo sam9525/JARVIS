@@ -180,3 +180,15 @@ describe("TodoView", () => {
     });
   });
 });
+
+describe("TodoView checks", () => {
+  it("lists the task's checks", () => {
+    render(
+      undefined,
+      parseTodos("- [ ] Ship it\n  - [ ] one\n  - [x] two\n").todos[0],
+    );
+    const items = [...container.querySelectorAll('[data-testid="todo-check"]')];
+    expect(items.map((e) => e.textContent)).toEqual(["one", "two"]);
+    expect(items[1].className).toContain("line-through");
+  });
+});
