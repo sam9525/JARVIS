@@ -23,6 +23,7 @@ describe("parseLine", () => {
       text: "Fix the ring snap",
       project: "JARVIS",
       created: "2026-09-27",
+      checks: [],
     });
   });
 
@@ -72,6 +73,44 @@ describe("parseTodos", () => {
 
   it("parses CRLF files without a trailing \\r on the text", () => {
     expect(parseTodos("- [ ] a\r\n- [ ] b\r\n").todos[1].text).toBe("b");
+  });
+});
+
+describe("parseTodos checks", () => {
+  it("attaches indented checks to the task above", () => {
+    const list = parseTodos(
+      "- [/] A @JARVIS 2026-12-01\n  - [ ] one\n  - [x] two\n- [ ] B",
+    );
+    expect(list.todos[0].checks).toEqual([
+      { line: 1, raw: "  - [ ] one", done: false, text: "one" },
+      { line: 2, raw: "  - [x] two", done: true, text: "two" },
+    ]);
+    expect(list.todos[1].checks).toEqual([]);
+    expect(list.malformed).toEqual([]);
+  });
+
+  it("a check with no task above is malformed", () => {
+    expect(parseTodos("  - [ ] lost\n- [ ] A").malformed).toEqual([
+      { line: 0, raw: "  - [ ] lost" },
+    ]);
+  });
+
+  it("a check after a blank line still belongs to the task above", () => {
+    expect(parseTodos("- [ ] A\n\n  - [ ] one").todos[0].checks[0].line).toBe(
+      2,
+    );
+  });
+
+  it("a CRLF file gives check text without \\r", () => {
+    expect(
+      parseTodos("- [ ] A\r\n  - [ ] one\r\n").todos[0].checks[0].text,
+    ).toBe("one");
+  });
+
+  it("an indented line that is not a valid check stays malformed", () => {
+    expect(
+      parseTodos("- [ ] A\n    - [/] x").malformed.map((m) => m.line),
+    ).toEqual([1]);
   });
 });
 

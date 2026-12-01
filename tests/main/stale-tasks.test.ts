@@ -26,6 +26,7 @@ const todo = (
   text: raw,
   project,
   created: null,
+  checks: [],
 });
 const closed = (workspaceId: string, ageDays: number): ClosedSession => ({
   workspaceId,

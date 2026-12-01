@@ -2,12 +2,14 @@ import { promises as fs } from "node:fs";
 import {
   projectKey,
   type Todo,
+  type TodoCheck,
   type TodoList,
   type TodoOp,
   type TodoOpResult,
 } from "../shared/types";
 
 const TASK = /^- \[([ xX/])\] (.*)$/;
+const CHECK = /^ {2}- \[([ xX])\] (.*)$/;
 const DATE = /\s(\d{4}-\d{2}-\d{2})$/;
 const PROJECT = /\s@(\S+)$/;
 // "-[ ] a", "* [ ] a", "- []": the agent meant a task and missed the shape
@@ -64,7 +66,16 @@ export function parseLine(raw: string, line: number): Todo | null {
     text,
     project,
     created,
+    checks: [],
   };
+}
+
+export function parseCheck(raw: string, line: number): TodoCheck | null {
+  const m = CHECK.exec(raw.trimEnd());
+  if (!m) return null;
+  const text = m[2].trim();
+  if (!text) return null;
+  return { line, raw, done: m[1] !== " ", text };
 }
 
 // A BOM would glue itself to the first line and hide that task. The panel's
@@ -80,7 +91,14 @@ export function parseTodos(file: string): TodoList {
   const malformed: TodoList["malformed"] = [];
   splitLines(file).lines.forEach((raw, line) => {
     const todo = parseLine(raw, line);
-    if (todo) todos.push(todo);
+    if (todo) {
+      todos.push(todo);
+      return;
+    }
+    const check = parseCheck(raw, line);
+    const owner = todos[todos.length - 1];
+    if (check && owner) owner.checks.push(check);
+    else if (check) malformed.push({ line, raw });
     else if (LOOKS_LIKE_TASK.test(raw) || TASK.test(raw.trimEnd()))
       malformed.push({ line, raw });
   });

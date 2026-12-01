@@ -226,6 +226,14 @@ export type PanelMap = Partial<Record<PanelId, PanelState>>;
 /** One task line of TODO.md. `line` is its 0-based index in the file and
  *  `raw` its exact text: together they are how a panel op proves the line has
  *  not changed since the panel last saw it. */
+/** An indented `  - [ ] text` line under a task: a manual check. */
+export interface TodoCheck {
+  line: number;
+  raw: string;
+  done: boolean;
+  text: string;
+}
+
 export interface Todo {
   line: number;
   raw: string;
@@ -235,6 +243,7 @@ export interface Todo {
   text: string;
   project: string | null;
   created: string | null;
+  checks: TodoCheck[];
 }
 
 export interface TodoList {
