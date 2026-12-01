@@ -487,3 +487,88 @@ describe("working mark", () => {
     expect(back.ok && back.file).toBe("- [ ] a\n");
   });
 });
+
+describe("applyOp checks", () => {
+  const A = "- [/] A @JARVIS 2026-12-01";
+  const F = A + "\n  - [ ] one\n  - [x] two\n- [ ] B 2026-12-01\n  - [ ] b1\n";
+  const linesOf = (r: ReturnType<typeof applyOp>) =>
+    r.ok ? r.file.split("\n") : [];
+
+  it("check ticks one check", () => {
+    const r = applyOp(F, { kind: "check", line: 1, raw: "  - [ ] one" }, TODAY);
+    expect(linesOf(r)[1]).toBe("  - [x] one");
+  });
+
+  it("ticking the last open check closes the task", () => {
+    const r = applyOp(F, { kind: "check", line: 1, raw: "  - [ ] one" }, TODAY);
+    expect(linesOf(r)[0]).toBe("- [x] A @JARVIS 2026-12-01");
+  });
+
+  it("unticking a check of a done task makes it working", () => {
+    const done = "- [x] A @JARVIS 2026-12-01\n  - [x] one\n  - [x] two\n";
+    const r = applyOp(
+      done,
+      { kind: "check", line: 2, raw: "  - [x] two" },
+      TODAY,
+    );
+    expect(linesOf(r)[0]).toBe(A);
+    expect(linesOf(r)[2]).toBe("  - [ ] two");
+  });
+
+  it("check on a changed line is stale", () => {
+    expect(
+      applyOp(F, { kind: "check", line: 1, raw: "  - [ ] other" }, TODAY),
+    ).toEqual({ ok: false, error: "stale" });
+  });
+
+  it("check on a task line is stale", () => {
+    expect(applyOp(F, { kind: "check", line: 0, raw: A }, TODAY)).toEqual({
+      ok: false,
+      error: "stale",
+    });
+  });
+
+  it("delete removes the task's checks", () => {
+    const r = applyOp(F, { kind: "delete", line: 0, raw: A }, TODAY);
+    expect(r.ok && r.file).toBe("- [ ] B 2026-12-01\n  - [ ] b1\n");
+  });
+
+  it("move down lands after the target's whole block", () => {
+    const r = applyOp(
+      F,
+      { kind: "move", line: 0, raw: A, toLine: 3, toRaw: "- [ ] B 2026-12-01" },
+      TODAY,
+    );
+    expect(linesOf(r).slice(0, 5)).toEqual([
+      "- [ ] B 2026-12-01",
+      "  - [ ] b1",
+      A,
+      "  - [ ] one",
+      "  - [x] two",
+    ]);
+  });
+
+  it("move up lands before the target", () => {
+    const r = applyOp(
+      F,
+      { kind: "move", line: 3, raw: "- [ ] B 2026-12-01", toLine: 0, toRaw: A },
+      TODAY,
+    );
+    expect(linesOf(r).slice(0, 5)).toEqual([
+      "- [ ] B 2026-12-01",
+      "  - [ ] b1",
+      A,
+      "  - [ ] one",
+      "  - [x] two",
+    ]);
+  });
+
+  it("toggle closes a task with open checks", () => {
+    const r = applyOp(F, { kind: "toggle", line: 0, raw: A }, TODAY);
+    expect(linesOf(r).slice(0, 3)).toEqual([
+      "- [x] A @JARVIS 2026-12-01",
+      "  - [ ] one",
+      "  - [x] two",
+    ]);
+  });
+});

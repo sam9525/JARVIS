@@ -133,6 +133,35 @@ function readsBack(row: string, text: string): boolean {
   return parseLine(row, 0)?.text === text;
 }
 
+// Index after the last check line directly below the task line.
+function blockEnd(lines: string[], taskLine: number): number {
+  let end = taskLine + 1;
+  while (end < lines.length && parseCheck(lines[end], end)) end++;
+  return end;
+}
+
+function applyCheck(
+  lines: string[],
+  op: { line: number; raw: string },
+): string | null {
+  const check = lines[op.line] === op.raw ? parseCheck(op.raw, op.line) : null;
+  if (!check) return "stale";
+  let taskLine = op.line - 1;
+  while (taskLine >= 0 && !parseLine(lines[taskLine], taskLine)) taskLine--;
+  const task = taskLine >= 0 ? parseLine(lines[taskLine], taskLine) : null;
+  if (!task || blockEnd(lines, taskLine) <= op.line) return "stale";
+
+  lines[op.line] = "  - [" + (check.done ? " " : "x") + "] " + check.text;
+  const allDone = lines
+    .slice(taskLine + 1, blockEnd(lines, taskLine))
+    .every((raw) => parseCheck(raw, 0)?.done);
+  if (allDone && !task.done)
+    lines[taskLine] = formatLine({ ...task, done: true, working: false });
+  else if (check.done && task.done)
+    lines[taskLine] = formatLine({ ...task, done: false, working: true });
+  return null;
+}
+
 export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
   const { eol, lines } = splitLines(file);
   const done = (): ApplyResult => ({ ok: true, file: lines.join(eol) });
@@ -154,6 +183,11 @@ export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
     return done();
   }
 
+  if (op.kind === "check") {
+    const error = applyCheck(lines, op);
+    return error ? { ok: false, error } : done();
+  }
+
   const current = lines[op.line] === op.raw ? parseLine(op.raw, op.line) : null;
   if (!current) return { ok: false, error: "stale" };
 
@@ -167,7 +201,7 @@ export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
     if (current.done) return { ok: false, error: "done task" };
     lines[op.line] = formatLine({ ...current, working: !current.working });
   } else if (op.kind === "delete") {
-    lines.splice(op.line, 1);
+    lines.splice(op.line, blockEnd(lines, op.line) - op.line);
   } else if (op.kind === "edit") {
     const text = cleanText(op.text);
     if (!text) return { ok: false, error: "empty task" };
@@ -176,10 +210,12 @@ export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
     lines[op.line] = row;
   } else {
     if (lines[op.toLine] !== op.toRaw) return { ok: false, error: "stale" };
-    // remove, then insert at the target's old index: the row lands after the
-    // target when moving down and before it when moving up
-    const [row] = lines.splice(op.line, 1);
-    lines.splice(op.toLine, 0, row);
+    // The block lands after the target's block when moving down and before the
+    // target when moving up.
+    const movingDown = op.toLine > op.line;
+    const insertAt = movingDown ? blockEnd(lines, op.toLine) : op.toLine;
+    const block = lines.splice(op.line, blockEnd(lines, op.line) - op.line);
+    lines.splice(movingDown ? insertAt - block.length : insertAt, 0, ...block);
   }
   return done();
 }
