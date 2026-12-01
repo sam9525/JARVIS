@@ -112,6 +112,13 @@ describe("autoAnswerOutput", () => {
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 
+  it("never answers the Manual check gate", () => {
+    const raw = ask([
+      q("Manual check", ["Checked, merge (Recommended)", "Merge, check later"]),
+    ]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
   it("does not approve outside a gate", () => {
     expect(
       autoAnswerOutput(
