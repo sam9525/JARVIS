@@ -5,8 +5,10 @@ import {
   ipcMain,
   Menu,
   screen,
+  session,
   shell,
 } from "electron";
+import { installIsolationHeaders } from "./isolation-headers";
 import os from "node:os";
 import path from "node:path";
 import { existsSync, promises as fs } from "node:fs";
@@ -490,6 +492,7 @@ app.whenReady().then(async () => {
   ipcMain.handle("tts-voices", () => tts.voices(ttsKey()));
   ipcMain.handle("tts-models", () => tts.models(ttsKey()));
 
+  installIsolationHeaders(session.defaultSession);
   Menu.setApplicationMenu(null); // kills File/Edit/View… and their accelerators
   // Sized off the display, not a fixed 1400x900: the panel defaults are all
   // percentages of the window, so the window itself has to scale with the
