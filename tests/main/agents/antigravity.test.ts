@@ -1,5 +1,7 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import type { Workspace } from "../../../src/shared/types";
 import { describe, expect, it } from "vitest";
 import { createAntigravityAdapter } from "../../../src/main/agents/antigravity";
 import { antigravityArgs } from "../../../src/main/agents/antigravity-hooks";
@@ -375,6 +377,31 @@ describe("antigravity adapter", () => {
     expect(full.trusted).toBe(trusted);
     expect(adapter.enrich).toBeUndefined();
     expect(adapter.trusted).toBeUndefined();
+  });
+
+  it("trusts the session's folder against its repo before the hooks, and a failed write does not fail prepare", async () => {
+    const hooksRoot = mkdtempSync(path.join(os.tmpdir(), "jarvis-agy-prep-"));
+    const calls: string[][] = [];
+    const withTrust = createAntigravityAdapter({
+      locate: async () => null,
+      trustWorktree: async (root, cwd) => {
+        calls.push([root, cwd]);
+        throw new Error("disk full");
+      },
+    });
+    try {
+      const ok = await withTrust.prepare({
+        cwd: "D:\\repo\\.worktrees\\peer",
+        ws: { rootPath: "D:\\repo" } as Workspace,
+        forwardPath: "C:/x/forward.mjs",
+        mcpPath: "C:/x/mcp.mjs",
+        hooksRoot,
+      });
+      expect(calls).toEqual([["D:\\repo", "D:\\repo\\.worktrees\\peer"]]);
+      expect(ok).toBe(true);
+    } finally {
+      rmSync(hooksRoot, { recursive: true, force: true });
+    }
   });
 });
 

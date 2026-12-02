@@ -1122,10 +1122,15 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         if (typeof left !== "string") return opened;
         // a new worktree holds nothing beyond its start point
         await deps.close(sessionKey(ws.id, left), tab.startPoint);
-        const folder = ("worktree" in opened && opened.worktree) || ws.rootPath;
+        // the worktree is gone now; trusting the repo lets JARVIS trust the
+        // next one
+        const after =
+          "worktree" in opened && opened.worktree
+            ? " once; its worktrees are then trusted with it"
+            : " first";
         return {
           ok: false,
-          error: `${name} stopped on its trust question — ask the user to trust ${folder} in ${agentName} first`,
+          error: `${name} stopped on its trust question — ask the user to trust ${ws.rootPath} in ${agentName}${after}`,
         };
       }
       const refusal = opened.trustPrompt

@@ -8,6 +8,7 @@ import { createAntigravityAdapter } from "./antigravity";
 import { locateAntigravity } from "./antigravity-locate";
 import { createAntigravityEnrich } from "./antigravity-transcript";
 import { isAntigravityTrusted } from "./antigravity-trust";
+import { trustAntigravityWorktree } from "./antigravity-trust-worktree";
 
 export interface AgentFeatures {
   askPanel: boolean;
@@ -61,6 +62,8 @@ export const AGENTS: readonly AgentAdapter[] = [
     locate: () => locateAntigravity(),
     enrich: createAntigravityEnrich(os.homedir()),
     trusted: (cwd) => isAntigravityTrusted(os.homedir(), cwd),
+    trustWorktree: (root, cwd) =>
+      trustAntigravityWorktree(os.homedir(), root, cwd),
   }),
 ];
 

@@ -3064,7 +3064,12 @@ describe("openPeer", () => {
     const folder = "D:\\aero\\.worktrees\\first-review-agy";
     expect(out.ok).toBe(false);
     expect(agentTrustChecked).toEqual([["antigravity", folder]]);
-    expect(out).toMatchObject({ error: expect.stringContaining(folder) });
+    // the worktree is removed, so the advice names the repo
+    expect(out).toEqual({
+      ok: false,
+      error:
+        'AeroGraph\'s Antigravity peer "first-review-agy" stopped on its trust question — ask the user to trust D:\\aero in Antigravity once; its worktrees are then trusted with it',
+    });
     expect(closed).toEqual(["d:/aero#first-review-agy"]);
     expect(closedAgainst).toEqual(["a".repeat(40)]);
   });

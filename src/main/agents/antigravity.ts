@@ -151,6 +151,7 @@ export function createAntigravityAdapter(deps: {
   locate(): Promise<string | null>;
   enrich?: AgentAdapter["enrich"];
   trusted?: AgentAdapter["trusted"];
+  trustWorktree?(root: string, cwd: string): Promise<void>;
 }): AgentAdapter {
   return {
     id: "antigravity",
@@ -171,7 +172,13 @@ export function createAntigravityAdapter(deps: {
         args: antigravityArgs({ dangerous, resume, hooksRoot, readOnly }),
       };
     },
-    prepare: (ctx) => ensureAntigravityHooks(ctx.hooksRoot, ctx.forwardPath),
+    prepare: async (ctx) => {
+      // a failed trust write leaves agy to ask, which the launch then reports
+      await deps
+        .trustWorktree?.(ctx.ws.rootPath, ctx.cwd)
+        .catch((err) => console.error("agy worktree trust failed:", err));
+      return ensureAntigravityHooks(ctx.hooksRoot, ctx.forwardPath);
+    },
     normalize: normalizeAntigravity,
     gateEvent: antigravityGateEvent,
     ...(deps.enrich ? { enrich: deps.enrich } : {}),
