@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { queueAntigravitySettingsWrite } from "./antigravity-settings-queue";
 
 export type TrustWrite =
   { ok: true; already: boolean } | { ok: false; error: string };
@@ -7,18 +8,13 @@ export type TrustWrite =
 const comparable = (p: string) =>
   p.replace(/\\/g, "/").replace(/\/$/, "").toLowerCase();
 
-// Answers can overlap, and each one rewrites the whole file.
-let queue: Promise<unknown> = Promise.resolve();
-
 /** Adds a repo root to agy's trusted folders. A file that cannot be parsed or
  * replaced is left as it was, and the error says so. */
 export function trustAntigravityRoot(
   home: string,
   root: string,
 ): Promise<TrustWrite> {
-  const run = queue.then(() => addRoot(home, root));
-  queue = run;
-  return run;
+  return queueAntigravitySettingsWrite(() => addRoot(home, root));
 }
 
 async function addRoot(home: string, root: string): Promise<TrustWrite> {

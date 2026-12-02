@@ -81,6 +81,8 @@ interface Sess {
   agent?: AgentId;
   peerOf?: string;
   model?: string;
+  dangerous?: boolean;
+  readOnly?: boolean;
 }
 
 const mainOf = (id: string): Sess => {
@@ -180,6 +182,8 @@ function setup(
   const closedAgainst: Array<string | undefined> = [];
   const trustChecked: string[] = [];
   const agentTrustChecked: Array<[AgentId | undefined, string]> = [];
+  const agentTrustLaunches: Array<{ dangerous: boolean; readOnly: boolean }> =
+    [];
   const trustRoots: Array<[AgentId | undefined, string]> = [];
   const delivered: string[] = [];
   const asked: AskPrompt[] = [];
@@ -280,8 +284,9 @@ function setup(
       trustChecked.push(folder);
       return over.trusted === undefined ? true : over.trusted;
     },
-    agentTrusted: async (agent, cwd) => {
+    agentTrusted: async (agent, cwd, launch) => {
       agentTrustChecked.push([agent, cwd]);
+      agentTrustLaunches.push(launch);
       return over.agentTrusted ?? null;
     },
     trustRoot: async (agent, root) => {
@@ -331,6 +336,7 @@ function setup(
     closedAgainst,
     trustChecked,
     agentTrustChecked,
+    agentTrustLaunches,
     trustRoots,
     delivered,
     asked,
@@ -2674,7 +2680,7 @@ describe("orchestrate with an Antigravity session", () => {
   afterEach(() => vi.useRealTimers());
 
   const TRUST = (ws: string, label: string, root: string) =>
-    `${ws}'s Antigravity session "${label}" shows its trust question — ask the user in the question panel whether they trust ${root} for Antigravity, then call jarvis_trust with agent and accept`;
+    `${ws}'s Antigravity session "${label}" shows its trust question — ask the user in the question panel whether they trust ${root} for Antigravity, then call jarvis_trust with agent: "antigravity", session: "${label}" and accept`;
 
   const liveAgy = (
     over: {
@@ -2797,6 +2803,24 @@ describe("orchestrate with an Antigravity session", () => {
       error: TRUST("AeroGraph", "main", "D:\\aero"),
     });
     expect(attempted).toEqual([]);
+  });
+
+  it("reads a send's trust with the flags its session was launched with", async () => {
+    const { orch, agentTrustLaunches } = setup({
+      sessions: [{ ...mainOf("d:/aero"), agent: "codex", dangerous: true }],
+      agentTrusted: true,
+      readyStates: { "d:/aero": "used" },
+      statuses: [
+        status({
+          workspaceId: "d:/aero",
+          sessions: [
+            sessionRow({ key: "d:/aero", kind: "idle", ended: "finished" }),
+          ],
+        }),
+      ],
+    });
+    await orch.send("AeroGraph", "go");
+    expect(agentTrustLaunches).toEqual([{ dangerous: true, readOnly: false }]);
   });
 
   it("delivers to a trusted open session whose turn ended", async () => {
@@ -3063,7 +3087,13 @@ describe("openPeer", () => {
   });
 
   it("reads the agent's trust for the peer's worktree and closes a tab left on it", async () => {
-    const { orch, closed, closedAgainst, agentTrustChecked } = setup({
+    const {
+      orch,
+      closed,
+      closedAgainst,
+      agentTrustChecked,
+      agentTrustLaunches,
+    } = setup({
       agentTrusted: false,
     });
     const out = await orch.openPeer(aero, "first-review-agy", "antigravity", {
@@ -3076,6 +3106,7 @@ describe("openPeer", () => {
     const folder = "D:\\aero\\.worktrees\\first-review-agy";
     expect(out.ok).toBe(false);
     expect(agentTrustChecked).toEqual([["antigravity", folder]]);
+    expect(agentTrustLaunches).toEqual([{ dangerous: false, readOnly: true }]);
     // the worktree is removed, so the advice names the repo
     expect(out).toEqual({
       ok: false,

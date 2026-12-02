@@ -37,10 +37,18 @@ describe("isCodexTrusted", () => {
     ).toBe(true);
   });
 
-  it("ignores a commented or untrusted table", async () => {
+  it("ignores a commented table", async () => {
     await write("# [projects.'d:\\x']\ntrust_level = \"trusted\"\n");
     expect(await isCodexTrusted(home, "d:\\x")).toBe(false);
+  });
+
+  it("an untrusted table is an answer, so Codex will not ask", async () => {
     await write("[projects.'d:\\x']\ntrust_level = \"untrusted\"\n");
+    expect(await isCodexTrusted(home, "d:\\x")).toBe(true);
+  });
+
+  it("a table without a trust_level is no answer", async () => {
+    await write("[projects.'d:\\x']\nmodel = \"gpt-5\"\n");
     expect(await isCodexTrusted(home, "d:\\x")).toBe(false);
   });
 

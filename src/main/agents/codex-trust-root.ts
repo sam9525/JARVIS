@@ -13,7 +13,7 @@ export function trustCodexRoot(
   root: string,
 ): Promise<TrustWrite> {
   const run = queue.then(() => addRoot(home, root));
-  queue = run;
+  queue = run.catch(() => undefined);
   return run;
 }
 
@@ -38,7 +38,9 @@ async function addRoot(home: string, root: string): Promise<TrustWrite> {
       error: `${root} is marked untrusted in ${file}; change it there`,
     };
   const lead = text === "" ? "" : text.endsWith("\n") ? "\n" : "\n\n";
-  const next = `${text}${lead}[projects.'${root}']\ntrust_level = "trusted"\n`;
+  // Codex keys its own Windows entries by the lower-cased path
+  const key = process.platform === "win32" ? root.toLowerCase() : root;
+  const next = `${text}${lead}[projects.'${key}']\ntrust_level = "trusted"\n`;
   const temp = `${file}.${process.pid}.tmp`;
   try {
     await fs.mkdir(path.dirname(file), { recursive: true });

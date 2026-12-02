@@ -129,6 +129,7 @@ export function createCodexAdapter(
     trustRoot?: AgentAdapter["trustRoot"];
   } = {},
 ): AgentAdapter {
+  const readTrust = deps.trusted;
   return {
     id: "codex",
     features: {
@@ -162,7 +163,16 @@ export function createCodexAdapter(
     },
     prepare: async () => true,
     normalize: normalizeCodex,
-    ...(deps.trusted ? { trusted: deps.trusted } : {}),
+    // with the approval or sandbox mode on the command line Codex shows no
+    // trust screen
+    ...(readTrust
+      ? {
+          trusted: (cwd, launch) =>
+            launch.dangerous || launch.readOnly
+              ? Promise.resolve(true)
+              : readTrust(cwd, launch),
+        }
+      : {}),
     ...(deps.trustRoot ? { trustRoot: deps.trustRoot } : {}),
   };
 }

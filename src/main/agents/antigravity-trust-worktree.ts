@@ -1,12 +1,10 @@
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { worktreePath } from "../worktrees";
+import { queueAntigravitySettingsWrite } from "./antigravity-settings-queue";
 
 const comparable = (p: string) =>
   p.replace(/\\/g, "/").replace(/\/$/, "").toLowerCase();
-
-// Launches can overlap, and each one rewrites the whole file.
-let queue: Promise<void> = Promise.resolve();
 
 /** agy trusts folders one by one, so a worktree of a trusted repo gets its own
  * entry. Entries for that repo's removed worktrees are dropped in the same
@@ -16,9 +14,7 @@ export function trustAntigravityWorktree(
   root: string,
   cwd: string,
 ): Promise<void> {
-  const run = queue.then(() => addEntry(home, root, cwd));
-  queue = run.catch(() => undefined);
-  return run;
+  return queueAntigravitySettingsWrite(() => addEntry(home, root, cwd));
 }
 
 async function addEntry(home: string, root: string, cwd: string) {

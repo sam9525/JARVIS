@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { trustAntigravityWorktree } from "../../../src/main/agents/antigravity-trust-worktree";
+import { trustAntigravityRoot } from "../../../src/main/agents/antigravity-trust-root";
 
 let home: string;
 let root: string;
@@ -88,6 +89,18 @@ describe("trustAntigravityWorktree", () => {
       trustAntigravityWorktree(home, root, b),
     ]);
     expect((await readSettings()).trustedWorkspaces).toEqual([root, a, b]);
+  });
+
+  it("keeps a root trusted while a worktree entry is written", async () => {
+    const a = await worktree("a");
+    const other = path.join(home, "other");
+    await writeSettings({ trustedWorkspaces: [root] });
+    await Promise.all([
+      trustAntigravityWorktree(home, root, a),
+      trustAntigravityRoot(home, other),
+      trustAntigravityWorktree(home, root, a),
+    ]);
+    expect((await readSettings()).trustedWorkspaces).toEqual([root, a, other]);
   });
 
   it.each([

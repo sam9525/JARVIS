@@ -316,7 +316,9 @@ describe("codex trust", () => {
         return { ok: true, already: false };
       },
     });
-    expect(await withTrust.trusted?.("D:\\fin")).toBe(true);
+    const plain = { dangerous: false, readOnly: false };
+    expect(await withTrust.trusted?.("D:\\fin", plain)).toBe(true);
+    expect(await withTrust.trusted?.("D:\\aero", plain)).toBe(false);
     expect(await withTrust.trustRoot?.("D:\\aero")).toEqual({
       ok: true,
       already: false,
@@ -324,6 +326,29 @@ describe("codex trust", () => {
     expect(roots).toEqual(["D:\\aero"]);
     expect(adapter.trusted).toBeUndefined();
     expect(adapter.trustRoot).toBeUndefined();
+  });
+
+  it("a launch with approval or sandbox flags shows no trust question", async () => {
+    const read: string[] = [];
+    const withTrust = createCodexAdapter(async () => null, {
+      trusted: async (cwd) => {
+        read.push(cwd);
+        return false;
+      },
+    });
+    expect(
+      await withTrust.trusted?.("D:\\aero", {
+        dangerous: true,
+        readOnly: false,
+      }),
+    ).toBe(true);
+    expect(
+      await withTrust.trusted?.("D:\\aero", {
+        dangerous: false,
+        readOnly: true,
+      }),
+    ).toBe(true);
+    expect(read).toEqual([]);
   });
 });
 

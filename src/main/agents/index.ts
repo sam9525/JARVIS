@@ -37,6 +37,11 @@ export interface AgentCommandOpts {
   hooksRoot: string;
 }
 
+export interface TrustLaunch {
+  dangerous: boolean;
+  readOnly: boolean;
+}
+
 export interface AgentAdapter {
   id: AgentId;
   features: AgentFeatures;
@@ -57,8 +62,9 @@ export interface AgentAdapter {
   enrich?(raw: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** The name the ready gate is noted with; absent means raw.hook_event_name. */
   gateEvent?(raw: Record<string, unknown>): string | undefined;
-  /** false = the agent will ask its own trust question for this folder. */
-  trusted?(cwd: string): Promise<boolean>;
+  /** false = the agent will ask its own trust question for this folder,
+   * launched with these flags. */
+  trusted?(cwd: string, launch: TrustLaunch): Promise<boolean>;
   /** Adds a repo root to the agent's own trusted list, on the user's answer. */
   trustRoot?(root: string): Promise<TrustWrite>;
 }

@@ -14,6 +14,10 @@ export interface SessionInfo {
   model?: string;
   /** A read-only review peer: the label of the session that opened it. */
   peerOf?: string;
+  /** Launched with the agent's permission bypass. */
+  dangerous?: boolean;
+  /** Launched in the agent's read-only mode. */
+  readOnly?: boolean;
 }
 
 export type Reservation = Pick<SessionInfo, "key" | "workspaceId" | "label">;

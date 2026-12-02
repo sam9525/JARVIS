@@ -668,8 +668,8 @@ app.whenReady().then(async () => {
       }),
     close: (key, against) => closeSession(key, true, against),
     isTrusted: (folder) => isTrusted(folder),
-    agentTrusted: async (agent, cwd) =>
-      (await agentById(agent).trusted?.(cwd)) ?? null,
+    agentTrusted: async (agent, cwd, launch) =>
+      (await agentById(agent).trusted?.(cwd, launch)) ?? null,
     trustRoot: async (agent, root) =>
       (await agentById(agent).trustRoot?.(root)) ?? null,
     readyState: (key) => readyGate.state(key),
@@ -1314,6 +1314,8 @@ app.whenReady().then(async () => {
           ? { model: opts.model }
           : {}),
       ...(opts.peerOf ? { peerOf: opts.peerOf } : {}),
+      ...(opts.dangerous ? { dangerous: true } : {}),
+      ...(opts.readOnly ? { readOnly: true } : {}),
     });
     // live again, so it is no longer offered as closed; matched by conversation
     // id because the session it replaced was just recorded under the same label

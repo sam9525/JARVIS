@@ -15,7 +15,7 @@ import type {
 } from "../shared/types";
 import type { ApprovedGate } from "./auto-approvals";
 import { AGENT_LABELS } from "../shared/agent-labels";
-import { agentById } from "./agents";
+import { agentById, type TrustLaunch } from "./agents";
 import type { TrustWrite } from "./agents/antigravity-trust-root";
 import { CLAUDE_MODELS } from "./agents/claude";
 import type { ReadyState } from "./agents/ready-gate";
@@ -78,6 +78,7 @@ export interface OrchestrateDeps {
   agentTrusted: (
     agent: AgentId | undefined,
     cwd: string,
+    launch: TrustLaunch,
   ) => Promise<boolean | null>;
   // adds the repo root to the agent's own trust list; null = the agent keeps none
   trustRoot: (
@@ -539,16 +540,24 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   ): Failure {
     return {
       ok: false,
-      error: `${ws.name}'s ${AGENT_LABELS[agentById(agent).id]} session "${label}" shows its trust question — ask the user in the question panel whether they trust ${ws.rootPath} for ${AGENT_LABELS[agentById(agent).id]}, then call jarvis_trust with agent and accept`,
+      error: `${ws.name}'s ${AGENT_LABELS[agentById(agent).id]} session "${label}" shows its trust question — ask the user in the question panel whether they trust ${ws.rootPath} for ${AGENT_LABELS[agentById(agent).id]}, then call jarvis_trust with agent: "${agentById(agent).id}", session: "${label}" and accept`,
     };
   }
 
   // the agent's own trust list for the folder; null for an agent whose trust
   // prompt Claude Code's record answers
-  const agentTrust = (agent: AgentId | undefined, cwd: string) =>
+  const agentTrust = (
+    agent: AgentId | undefined,
+    cwd: string,
+    launch: TrustLaunch,
+  ) =>
     agentById(agent).features.trustCheck
       ? Promise.resolve(null)
-      : deps.agentTrusted(agent, cwd);
+      : deps.agentTrusted(agent, cwd, launch);
+  const launchOf = (s: SessionInfo): TrustLaunch => ({
+    dangerous: s.dangerous === true,
+    readOnly: s.readOnly === true,
+  });
 
   // An agent with its own trust list is trusted by writing the repo root to
   // that list; no key is typed into its question. A session stuck on the
@@ -560,7 +569,9 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     s: SessionInfo | undefined,
   ): Promise<SendResult> {
     const name = AGENT_LABELS[agentById(agent).id];
-    const stuck = s !== undefined && (await agentTrust(agent, s.cwd)) === false;
+    const stuck =
+      s !== undefined &&
+      (await agentTrust(agent, s.cwd, launchOf(s))) === false;
     let note = `declined — nothing was written to ${name}'s trusted folders`;
     if (accept) {
       const wrote = await deps.trustRoot(agent, ws.rootPath);
@@ -640,7 +651,11 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     const trusted = agentById(agent).features.trustCheck
       ? await deps.isTrusted(folder)
       : null;
-    if ((await agentTrust(agent, folder)) === false) {
+    const launch = {
+      dangerous: tab?.dangerous ?? false,
+      readOnly: tab?.readOnly ?? false,
+    };
+    if ((await agentTrust(agent, folder, launch)) === false) {
       const session = out.label ?? "";
       const refusal: TrustRefusal = {
         ...agentTrustError(ws, agent, session),
@@ -998,7 +1013,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           error: `${ws.name}'s session "${s.label}" may be showing Claude Code's resume menu — ask the user to answer it, or send with fresh: true`,
         };
       }
-      if ((await agentTrust(s.agent, s.cwd)) === false)
+      if ((await agentTrust(s.agent, s.cwd, launchOf(s))) === false)
         return agentTrustError(ws, s.agent, s.label);
       // the Enter would pick an option in the open prompt
       const kind = sessionKind(s.key, ws.id);

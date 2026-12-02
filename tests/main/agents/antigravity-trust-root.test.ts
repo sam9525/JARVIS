@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { trustAntigravityRoot } from "../../../src/main/agents/antigravity-trust-root";
 
 let home: string;
@@ -73,6 +73,19 @@ describe("trustAntigravityRoot", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain("settings.json");
     expect(await readRaw()).toBe("{oops");
+  });
+
+  it("a write that throws does not block the next one", async () => {
+    // a failed write whose temp-file cleanup also fails rejects
+    const mkdir = vi.spyOn(fs, "mkdir").mockRejectedValueOnce(new Error("x"));
+    const rm = vi.spyOn(fs, "rm").mockRejectedValueOnce(new Error("boom"));
+    await expect(trustAntigravityRoot(home, root)).rejects.toThrow("boom");
+    mkdir.mockRestore();
+    rm.mockRestore();
+    expect(await trustAntigravityRoot(home, root)).toEqual({
+      ok: true,
+      already: false,
+    });
   });
 
   it("leaves no temp file behind", async () => {
