@@ -539,7 +539,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   ): Failure {
     return {
       ok: false,
-      error: `${ws.name}'s ${AGENT_LABELS[agentById(agent).id]} session "${label}" shows its trust question — ask the user to answer it in the terminal, then send again`,
+      error: `${ws.name}'s ${AGENT_LABELS[agentById(agent).id]} session "${label}" shows its trust question — ask the user in the question panel whether they trust ${ws.rootPath} for ${AGENT_LABELS[agentById(agent).id]}, then call jarvis_trust with agent and accept`,
     };
   }
 
@@ -1177,15 +1177,15 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         // next one
         const after =
           "worktree" in opened && opened.worktree
-            ? " once; its worktrees are then trusted with it"
-            : " first";
+            ? "; its worktrees are then trusted with it"
+            : "";
         return {
           ok: false,
-          error: `${name} stopped on its trust question — ask the user to trust ${ws.rootPath} in ${agentName}${after}`,
+          error: `${name} stopped on its trust question — ${ws.rootPath} is not trusted for ${agentName}; the user can trust it from the main agent (jarvis_trust)${after}`,
         };
       }
       const refusal = opened.trustPrompt
-        ? `${name} stopped on its trust question — ask the user to trust ${opened.trustPrompt} first`
+        ? `${name} stopped on its trust question — ${opened.trustPrompt} is not trusted for ${agentName}; the user can trust it from the main agent (jarvis_trust)`
         : !opened.settled
           ? `${name} did not settle`
           : null;
@@ -1260,7 +1260,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       if (adapter.features.trustCheck === false) {
         return {
           ok: false,
-          error: `${ws.name}'s session "${s.label}" runs ${AGENT_LABELS[adapter.id]}, which answers its own trust question in its terminal`,
+          error: `${ws.name}'s session "${s.label}" runs ${AGENT_LABELS[adapter.id]} — ask the user whether they trust ${ws.rootPath} for ${AGENT_LABELS[adapter.id]}, then call jarvis_trust with agent: "${adapter.id}" and accept`,
         };
       }
       const trusted = await deps.isTrusted(s.cwd);

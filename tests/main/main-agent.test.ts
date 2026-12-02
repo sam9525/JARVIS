@@ -335,6 +335,7 @@ describe("ensureMainAgent", () => {
       "jarvis_close",
       "never by name",
       "trustPrompt",
+      "call `jarvis_trust` with `accept` and the `session` (or `agent`)",
       "nothing relevant",
       "do not summarise",
     ]) {

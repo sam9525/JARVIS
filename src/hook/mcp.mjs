@@ -130,7 +130,7 @@ const TOOLS = [
       "{ session, worktree? }. At 4 live sessions it is refused and lists " +
       "them: ask the user which one to close, and call jarvis_close only on " +
       "their word. If the answer carries a trustPrompt, nothing was sent: ask " +
-      "the user, call jarvis_trust with accept: true or false and the session, then " +
+      "the user, call jarvis_trust with accept: true or false and the session (or agent), then " +
       "send again with that session.\n\n" +
       "Working a to-do task: when the user asks you to do an open @project task from\n" +
       "TODO.md, send this prompt, with the task line copied in verbatim, as\n" +
@@ -299,7 +299,7 @@ const TOOLS = [
       "prompt, jarvis_send to it with that session. If it says the session " +
       "is asking to trust its folder, nothing was sent: ask the user " +
       "whether they trust that folder, then call jarvis_trust with accept: " +
-      "true or false and the session, then jarvis_send the prompt. If it " +
+      "true or false and the session (or agent, for Antigravity or Codex), then jarvis_send the prompt. If it " +
       "says the prompt is held, the user is answering the resume question " +
       "in the panel and the prompt follows; do not send it again. Fails if the name is unknown, the workspace " +
       "already has 4 sessions, a session with that label is live, or you omit " +
@@ -344,7 +344,11 @@ const TOOLS = [
       "started, with the user's own answer — never decide it yourself. " +
       "accept: true selects 'Yes, I trust this folder' and the session " +
       "continues, ready for jarvis_send. accept: false selects 'No, exit' and " +
-      "the session closes. Fails if the folder is already trusted.",
+      "the session closes. Fails if the folder is already trusted. For " +
+      "Antigravity or Codex, which keep their own trusted-folder lists, " +
+      "accept: true writes the repo to that agent's trusted folders (pass " +
+      "the session, or agent when no session is open) and you launch again; " +
+      "no key is typed.",
     inputSchema: {
       type: "object",
       properties: {

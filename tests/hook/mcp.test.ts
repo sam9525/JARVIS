@@ -1108,6 +1108,10 @@ describe("mcp.mjs", () => {
       "antigravity",
     ]);
     expect(trust.inputSchema.required).toEqual(["workspace", "accept"]);
+    expect(trust.description).toContain("Antigravity or Codex");
+    expect(trust.description).toContain(
+      "writes the repo to that agent's trusted folders",
+    );
     listener.close();
   });
 

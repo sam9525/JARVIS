@@ -243,9 +243,9 @@ the main folder filled in: You are in a git worktree of <main folder>.
 At the cap of 4, \`fresh: true\` is refused and lists the sessions. Ask the user
 which one to close, and call \`jarvis_close\` only on their word.
 
-A \`trustPrompt\` in a send result means nothing was sent. Ask the user, call
-\`jarvis_trust\` with \`accept: true/false\` and the \`session\`, then send again with that
-\`session\`.
+A \`trustPrompt\` in a send result means nothing was sent. Ask the user with
+AskUserQuestion, call \`jarvis_trust\` with \`accept\` and the \`session\` (or \`agent\`),
+then launch or send again.
 
 When the user asks to continue a session that \`jarvis_list\` has no closed
 row for (\`resume: true\` says there is none), do not ask them to pick it.

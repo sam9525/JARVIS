@@ -2631,7 +2631,7 @@ describe("orchestrate after the final Codex fixes", () => {
     expect(await orch.trust("FinPulse", true)).toEqual({
       ok: false,
       error:
-        'FinPulse\'s session "main" runs Codex, which answers its own trust question in its terminal',
+        'FinPulse\'s session "main" runs Codex — ask the user whether they trust D:\\fin for Codex, then call jarvis_trust with agent: "codex" and accept',
     });
     expect(writes).toEqual([]);
     expect(trustChecked).toEqual([]);
@@ -2673,8 +2673,8 @@ describe("orchestrate with an Antigravity session", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  const TRUST = (ws: string, label: string) =>
-    `${ws}'s Antigravity session "${label}" shows its trust question — ask the user to answer it in the terminal, then send again`;
+  const TRUST = (ws: string, label: string, root: string) =>
+    `${ws}'s Antigravity session "${label}" shows its trust question — ask the user in the question panel whether they trust ${root} for Antigravity, then call jarvis_trust with agent and accept`;
 
   const liveAgy = (
     over: {
@@ -2707,7 +2707,7 @@ describe("orchestrate with an Antigravity session", () => {
     const res = await out;
     expect(res).toEqual({
       ok: false,
-      error: TRUST("FinPulse", "main"),
+      error: TRUST("FinPulse", "main", "D:\\fin"),
       session: "main",
     });
     expect(res).not.toHaveProperty("trustPrompt");
@@ -2728,7 +2728,7 @@ describe("orchestrate with an Antigravity session", () => {
     const res = await out;
     expect(res).toEqual({
       ok: false,
-      error: TRUST("AeroGraph", "1"),
+      error: TRUST("AeroGraph", "1", "D:\\aero"),
       session: "1",
       worktree: "D:\\aero\\.worktrees\\1",
     });
@@ -2794,7 +2794,7 @@ describe("orchestrate with an Antigravity session", () => {
     });
     expect(await orch.send("AeroGraph", "go")).toEqual({
       ok: false,
-      error: TRUST("AeroGraph", "main"),
+      error: TRUST("AeroGraph", "main", "D:\\aero"),
     });
     expect(attempted).toEqual([]);
   });
@@ -2834,7 +2834,7 @@ describe("orchestrate with an Antigravity session", () => {
     expect(await orch.trust("FinPulse", true)).toEqual({
       ok: false,
       error:
-        'FinPulse\'s session "main" runs Antigravity, which answers its own trust question in its terminal',
+        'FinPulse\'s session "main" runs Antigravity — ask the user whether they trust D:\\fin for Antigravity, then call jarvis_trust with agent: "antigravity" and accept',
     });
     expect(attempted).toEqual([]);
     expect(trustChecked).toEqual([]);
@@ -3080,7 +3080,7 @@ describe("openPeer", () => {
     expect(out).toEqual({
       ok: false,
       error:
-        'AeroGraph\'s Antigravity peer "first-review-agy" stopped on its trust question — ask the user to trust D:\\aero in Antigravity once; its worktrees are then trusted with it',
+        'AeroGraph\'s Antigravity peer "first-review-agy" stopped on its trust question — D:\\aero is not trusted for Antigravity; the user can trust it from the main agent (jarvis_trust); its worktrees are then trusted with it',
     });
     expect(closed).toEqual(["d:/aero#first-review-agy"]);
     expect(closedAgainst).toEqual(["a".repeat(40)]);
