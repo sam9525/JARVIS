@@ -20,7 +20,7 @@ export type AsrRequest =
   { id: number; audio: Float32Array } | { id: number; ping: true };
 export type AsrReply =
   | { id: number; text: string }
-  | { id: number; device: "webgpu" | "wasm" }
+  | { id: number; device: "webgpu" | "wasm"; threads: number }
   | { id: number; error: string };
 
 configureModelEnv(env);
@@ -57,7 +57,12 @@ self.onmessage = async (e: MessageEvent<AsrRequest>) => {
     // The ping is the handshake: it reports the backend that loaded, and a
     // model that failed to load answers with its reason instead.
     if ("ping" in msg) {
-      post({ id: msg.id, device });
+      // read after the load: ORT writes 1 back when it falls back off threads
+      post({
+        id: msg.id,
+        device,
+        threads: env.backends.onnx.wasm?.numThreads ?? 1,
+      });
       return;
     }
     // turbo is multilingual, so the language is stated rather than detected —
