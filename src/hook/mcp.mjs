@@ -70,16 +70,17 @@ const reviewStep = (doc) =>
   `   use the peer that did open; skip the review and go on to the gate only\n` +
   `   if neither peer opened.\n   `;
 
-// Plan tasks marked for another agent go to a build peer instead of a Claude implementer.
+// Plan tasks marked for Antigravity go to a build peer instead of a Claude implementer.
 const PEER_PLAN_MARK =
-  "   Mark a plan task `peer: codex` or `peer: antigravity` only when it is\n" +
-  "   self-contained (its own files and tests); the Plan gate shows the marks.\n";
+  "   Mark a plan task `peer: antigravity` only when it is self-contained (its\n" +
+  "   own files and tests); the Plan gate shows the marks.\n";
 
 const PEER_BUILD_STEP =
-  "   A task marked `peer: codex` or `peer: antigravity` goes to a build peer,\n" +
+  "   A task marked `peer: antigravity` goes to an Antigravity build peer,\n" +
   "   opened only after you are on your own feature branch: peer_open with\n" +
-  "   role build, that agent, a label for the task and the task's brief as the\n" +
-  "   prompt; peer_wait with timeout_seconds 1800 (wait once more on a\n" +
+  "   role build, agent antigravity, a label for the task, and as the prompt\n" +
+  "   that task's full text copied verbatim from the plan, told to follow its\n" +
+  "   steps in order; peer_wait with timeout_seconds 1800 (wait once more on a\n" +
   "   timeout). If the build peer ends failed or still times out after the\n" +
   "   second wait, peer_close it and give the task to a Claude implementer.\n" +
   "   Run the task review on git diff HEAD...<branch> exactly as for a Claude\n" +

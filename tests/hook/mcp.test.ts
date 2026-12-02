@@ -182,7 +182,11 @@ describe("mcp.mjs", () => {
     const split = description.indexOf("Working several to-do tasks");
     const prompts = [description.slice(0, split), description.slice(split)];
     for (const prompt of prompts) {
-      expect(prompt).toContain("peer: codex");
+      const flat = prompt.split(/\s+/).join(" ");
+      expect(prompt).toContain("peer: antigravity");
+      expect(prompt).not.toContain("peer: codex");
+      expect(flat).toContain("agent antigravity");
+      expect(flat).toContain("full text copied verbatim from the plan");
       expect(prompt).toContain("self-contained");
       expect(prompt).toContain("role build");
       expect(prompt).toContain("git diff HEAD...<branch>");
@@ -190,7 +194,6 @@ describe("mcp.mjs", () => {
       expect(prompt).toContain("--no-ff");
       expect(prompt).toContain("peer_close");
       expect(prompt).toContain("give the task to a Claude implementer");
-      const flat = prompt.split(/\s+/).join(" ");
       expect(flat).toContain("only after you are on your own feature branch");
       expect(flat).toContain(
         "Fix a small finding yourself on your branch after merging the peer's branch",
