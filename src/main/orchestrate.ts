@@ -575,11 +575,22 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         ? `${ws.rootPath} is already trusted for ${name}`
         : `trusted ${ws.rootPath} for ${name} — launch again`;
     }
-    if (stuck) {
-      const out = await deps.close(s.key);
-      if (out.ok) forgetSend(s.key);
-      note += `; its session "${s.label}" was closed`;
-    }
+    if (!stuck) return { ok: true, note };
+    // a turn in flight is never cut off; a tab on its trust question reads
+    // as asking, blocked or idle, never working
+    if (sessionKind(s.key, ws.id) === "working")
+      return {
+        ok: true,
+        note: `${note}; its session "${s.label}" is working, so nothing was closed`,
+      };
+    const out = await deps.close(s.key);
+    if (!out.ok)
+      return {
+        ok: true,
+        note: `${note}; its session "${s.label}" could not be closed — ask the user to close it`,
+      };
+    forgetSend(s.key);
+    note += `; its session "${s.label}" was closed`;
     return { ok: true, note };
   }
 

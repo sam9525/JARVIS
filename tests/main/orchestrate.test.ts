@@ -159,6 +159,7 @@ function setup(
     readyStates?: Record<string, ReadyState>; // Codex sessions' gate states
     agentTrusted?: boolean | null; // an agent's own trust list; null = it has none
     trustWrite?: TrustWrite | null; // trustRoot's answer; null = the agent keeps no list
+    closeFails?: boolean; // close answers ok: false and leaves the session live
     initialQueue?: Finish[]; // finishes saved by the last run
   } = {},
 ) {
@@ -265,6 +266,7 @@ function setup(
     close: async (key, against) => {
       closed.push(key);
       closedAgainst.push(against);
+      if (over.closeFails) return { ok: false };
       live.delete(key);
       const at = registered.findIndex((s) => s.key === key);
       if (at !== -1) registered.splice(at, 1);
@@ -3326,6 +3328,39 @@ describe("trust for Antigravity and Codex", () => {
     expect(out.ok).toBe(true);
     if (out.ok) expect(out.note).toContain("already trusted");
     expect(closed).toEqual([]);
+  });
+
+  it("a working session is never closed, even when its folder is untrusted", async () => {
+    const { orch, trustRoots, closed } = setup({
+      sessions: [{ ...mainOf("d:/fin"), agent: "codex" }],
+      agentTrusted: false,
+      statuses: [
+        status({
+          workspaceId: "d:/fin",
+          sessions: [sessionRow({ key: "d:/fin", kind: "working" })],
+        }),
+      ],
+    });
+    const out = await orch.trust("FinPulse", true, "main");
+    expect(trustRoots).toEqual([["codex", "D:\\fin"]]);
+    expect(closed).toEqual([]);
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.note).toContain("nothing was closed");
+  });
+
+  it("a failed close is reported, not claimed", async () => {
+    const { orch, closed } = setup({
+      sessions: [{ ...mainOf("d:/fin"), agent: "codex" }],
+      agentTrusted: false,
+      closeFails: true,
+    });
+    const out = await orch.trust("FinPulse", true, "main");
+    expect(closed).toEqual(["d:/fin"]);
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      expect(out.note).toContain("could not be closed");
+      expect(out.note).not.toContain("was closed");
+    }
   });
 
   it("a failed write is reported", async () => {
