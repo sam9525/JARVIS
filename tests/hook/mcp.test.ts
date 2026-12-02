@@ -1065,6 +1065,52 @@ describe("mcp.mjs", () => {
     listener.close();
   });
 
+  it("tools/call jarvis_trust posts agent only for codex or antigravity, and shows the note", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      note: "trusted D:\\new for Codex — launch again",
+    });
+    const { request } = startMcp(listener.port);
+    const call = (id: number, agent: unknown) =>
+      request({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: {
+          name: "jarvis_trust",
+          arguments: { workspace: "New", accept: true, agent },
+        },
+      });
+    const res = await call(21, "codex");
+    await call(22, "claude");
+    expect(JSON.parse(listener.hits[0].body)).toEqual({
+      workspace: "New",
+      accept: true,
+      agent: "codex",
+    });
+    expect(JSON.parse(listener.hits[1].body)).toEqual({
+      workspace: "New",
+      accept: true,
+    });
+    expect(res.result.content[0].text).toContain("launch again");
+    listener.close();
+  });
+
+  it("jarvis_trust takes an optional agent", async () => {
+    const listener = await fakeListener({ ok: true });
+    const { request } = startMcp(listener.port);
+    const res = await request({ jsonrpc: "2.0", id: 23, method: "tools/list" });
+    const trust = res.result.tools.find(
+      (t: { name: string }) => t.name === "jarvis_trust",
+    );
+    expect(trust.inputSchema.properties.agent.enum).toEqual([
+      "codex",
+      "antigravity",
+    ]);
+    expect(trust.inputSchema.required).toEqual(["workspace", "accept"]);
+    listener.close();
+  });
+
   it("tools/call jarvis_trust without a boolean accept answers nothing", async () => {
     const listener = await fakeListener({ ok: true });
     const { request } = startMcp(listener.port);

@@ -151,6 +151,7 @@ export function createAntigravityAdapter(deps: {
   locate(): Promise<string | null>;
   enrich?: AgentAdapter["enrich"];
   trusted?: AgentAdapter["trusted"];
+  trustRoot?: AgentAdapter["trustRoot"];
   trustWorktree?(root: string, cwd: string): Promise<void>;
 }): AgentAdapter {
   return {
@@ -183,5 +184,6 @@ export function createAntigravityAdapter(deps: {
     gateEvent: antigravityGateEvent,
     ...(deps.enrich ? { enrich: deps.enrich } : {}),
     ...(deps.trusted ? { trusted: deps.trusted } : {}),
+    ...(deps.trustRoot ? { trustRoot: deps.trustRoot } : {}),
   };
 }

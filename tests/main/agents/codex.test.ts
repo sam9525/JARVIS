@@ -306,6 +306,27 @@ describe("codex command", () => {
   });
 });
 
+describe("codex trust", () => {
+  it("codex adapter exposes trusted and trustRoot when given", async () => {
+    const roots: string[] = [];
+    const withTrust = createCodexAdapter(async () => null, {
+      trusted: async (cwd) => cwd === "D:\\fin",
+      trustRoot: async (root) => {
+        roots.push(root);
+        return { ok: true, already: false };
+      },
+    });
+    expect(await withTrust.trusted?.("D:\\fin")).toBe(true);
+    expect(await withTrust.trustRoot?.("D:\\aero")).toEqual({
+      ok: true,
+      already: false,
+    });
+    expect(roots).toEqual(["D:\\aero"]);
+    expect(adapter.trusted).toBeUndefined();
+    expect(adapter.trustRoot).toBeUndefined();
+  });
+});
+
 describe("codexHookFlags", () => {
   const flags = codexHookFlags("C:\\app\\hook\\forward.mjs", true);
   const values = flags.filter((_, i) => i % 2 === 1);

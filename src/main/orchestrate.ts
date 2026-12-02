@@ -16,6 +16,7 @@ import type {
 import type { ApprovedGate } from "./auto-approvals";
 import { AGENT_LABELS } from "../shared/agent-labels";
 import { agentById } from "./agents";
+import type { TrustWrite } from "./agents/antigravity-trust-root";
 import { CLAUDE_MODELS } from "./agents/claude";
 import type { ReadyState } from "./agents/ready-gate";
 import type { AskPrompt } from "./ask-mapper";
@@ -78,6 +79,11 @@ export interface OrchestrateDeps {
     agent: AgentId | undefined,
     cwd: string,
   ) => Promise<boolean | null>;
+  // adds the repo root to the agent's own trust list; null = the agent keeps none
+  trustRoot: (
+    agent: AgentId | undefined,
+    root: string,
+  ) => Promise<TrustWrite | null>;
   // resolves once the session's TUI has stopped painting (or a deadline passed)
   waitQuiet: (key: string) => Promise<boolean>;
   // ms since the PTY last printed anything; Infinity = no output seen
@@ -139,7 +145,8 @@ export interface FleetEntry {
   closedAt?: string;
 }
 
-export type SendResult = { ok: true } | { ok: false; error: string };
+export type SendResult =
+  { ok: true; note?: string } | { ok: false; error: string };
 type Failure = { ok: false; error: string };
 // a new session left open on its agent's trust question, named so the caller
 // can point the user at its tab
@@ -542,6 +549,39 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     agentById(agent).features.trustCheck
       ? Promise.resolve(null)
       : deps.agentTrusted(agent, cwd);
+
+  // An agent with its own trust list is trusted by writing the repo root to
+  // that list; no key is typed into its question. A session stuck on the
+  // question is closed on either answer, so a fresh launch reads the list.
+  async function trustAgentRoot(
+    ws: Workspace,
+    agent: AgentId,
+    accept: boolean,
+    s: SessionInfo | undefined,
+  ): Promise<SendResult> {
+    const name = AGENT_LABELS[agentById(agent).id];
+    const stuck = s !== undefined && (await agentTrust(agent, s.cwd)) === false;
+    let note = `declined — nothing was written to ${name}'s trusted folders`;
+    if (accept) {
+      const wrote = await deps.trustRoot(agent, ws.rootPath);
+      if (wrote === null)
+        return { ok: false, error: `${name} keeps no trusted-folder list` };
+      if (!wrote.ok)
+        return {
+          ok: false,
+          error: `could not trust ${ws.rootPath} for ${name}: ${wrote.error}`,
+        };
+      note = wrote.already
+        ? `${ws.rootPath} is already trusted for ${name}`
+        : `trusted ${ws.rootPath} for ${name} — launch again`;
+    }
+    if (stuck) {
+      const out = await deps.close(s.key);
+      if (out.ok) forgetSend(s.key);
+      note += `; its session "${s.label}" was closed`;
+    }
+    return { ok: true, note };
+  }
 
   function launchFailure(ws: Workspace, error: string | undefined): Failure {
     const start = `${ws.name}'s session failed to start`;
@@ -1194,11 +1234,17 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       target: string,
       accept: boolean,
       session?: string,
+      agent?: AgentId,
     ): Promise<SendResult> {
       const ws = delegate(target);
       if ("ok" in ws) return ws;
+      const named = session !== undefined && session.trim() !== "";
+      if (!named && agent !== undefined && agent !== "claude")
+        return trustAgentRoot(ws, agent, accept, undefined);
       const s = pickSession(ws, session);
       if ("ok" in s) return s;
+      if (named && s.agent !== undefined && s.agent !== "claude")
+        return trustAgentRoot(ws, s.agent, accept, s);
       const adapter = agentById(s.agent);
       if (adapter.features.trustCheck === false) {
         return {

@@ -361,6 +361,12 @@ const TOOLS = [
           description:
             "Label or topic of the session showing the prompt. Needed when the workspace has more than one.",
         },
+        agent: {
+          type: "string",
+          enum: ["codex", "antigravity"],
+          description:
+            "The agent whose trusted folders get the workspace's repo; a named session's agent wins.",
+        },
       },
       required: ["workspace", "accept"],
     },
@@ -637,10 +643,12 @@ async function callTool(name, args) {
           workspace: args?.workspace,
           accept: args?.accept === true,
           session: args?.session,
+          ...agentField(args?.agent),
         },
         30000,
       );
       if (!out?.ok) return textResult(out?.error ?? "trust failed", true);
+      if (typeof out.note === "string") return textResult(out.note);
       return textResult(
         args?.accept === true
           ? `trusted ${args?.workspace}'s folder — its session is ready for jarvis_send`

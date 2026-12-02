@@ -9,6 +9,12 @@ import { locateAntigravity } from "./antigravity-locate";
 import { createAntigravityEnrich } from "./antigravity-transcript";
 import { isAntigravityTrusted } from "./antigravity-trust";
 import { trustAntigravityWorktree } from "./antigravity-trust-worktree";
+import {
+  trustAntigravityRoot,
+  type TrustWrite,
+} from "./antigravity-trust-root";
+import { isCodexTrusted } from "./codex-trust";
+import { trustCodexRoot } from "./codex-trust-root";
 
 export interface AgentFeatures {
   askPanel: boolean;
@@ -53,15 +59,21 @@ export interface AgentAdapter {
   gateEvent?(raw: Record<string, unknown>): string | undefined;
   /** false = the agent will ask its own trust question for this folder. */
   trusted?(cwd: string): Promise<boolean>;
+  /** Adds a repo root to the agent's own trusted list, on the user's answer. */
+  trustRoot?(root: string): Promise<TrustWrite>;
 }
 
 export const AGENTS: readonly AgentAdapter[] = [
   claudeAdapter,
-  createCodexAdapter(locateCodex),
+  createCodexAdapter(locateCodex, {
+    trusted: (cwd) => isCodexTrusted(os.homedir(), cwd),
+    trustRoot: (root) => trustCodexRoot(os.homedir(), root),
+  }),
   createAntigravityAdapter({
     locate: () => locateAntigravity(),
     enrich: createAntigravityEnrich(os.homedir()),
     trusted: (cwd) => isAntigravityTrusted(os.homedir(), cwd),
+    trustRoot: (root) => trustAntigravityRoot(os.homedir(), root),
     trustWorktree: (root, cwd) =>
       trustAntigravityWorktree(os.homedir(), root, cwd),
   }),

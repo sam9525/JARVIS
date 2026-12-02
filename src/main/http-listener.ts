@@ -144,7 +144,12 @@ export interface OrchestratorLike {
     prompt?: string,
     model?: string,
   ): Promise<LaunchResult>;
-  trust(target: string, accept: boolean, session?: string): Promise<SendResult>;
+  trust(
+    target: string,
+    accept: boolean,
+    session?: string,
+    agent?: AgentId,
+  ): Promise<SendResult>;
   /** Ends the named session; refuses one whose turn is in flight. */
   close(target: string, session: string): Promise<CloseResult>;
   /** Opens the to-do panel and answers the list file for the agent to edit. */
@@ -499,9 +504,11 @@ export function startListener(
           let target: string;
           let accept: boolean;
           let session: string | undefined;
+          let agent: AgentId | undefined;
           try {
             const p = parse();
             target = String(p.workspace ?? "");
+            agent = optionalAgent(p.agent);
             // a missing answer would be typed as "No, exit", so only a boolean passes
             if (typeof p.accept !== "boolean")
               throw new Error("accept must be true or false");
@@ -516,7 +523,7 @@ export function startListener(
             return;
           }
           orchestrator
-            .trust(target, accept, session)
+            .trust(target, accept, session, agent)
             .then((out) => {
               if (res.writableEnded || res.destroyed) return;
               res.writeHead(200).end(JSON.stringify(out));

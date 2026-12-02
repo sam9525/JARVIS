@@ -71,8 +71,15 @@ function stubOrchestrator() {
       return Promise.resolve({ ok: true as const, session: "1" });
     },
     trusts: [] as Array<[string, boolean, string | undefined]>,
-    trust(workspace: string, accept: boolean, session?: string) {
+    trustAgents: [] as Array<string | undefined>,
+    trust(
+      workspace: string,
+      accept: boolean,
+      session?: string,
+      agent?: string,
+    ) {
       this.trusts.push([workspace, accept, session]);
+      this.trustAgents.push(agent);
       return Promise.resolve({ ok: true as const });
     },
     closes: [] as Array<[string, string]>,
@@ -970,6 +977,25 @@ describe("/orchestrate/trust", () => {
       { "x-jarvis": "1" },
     );
     expect(s.orch.trusts).toEqual([["New", true, "1"]]);
+    s.close();
+  });
+
+  it("forwards codex or antigravity as the agent, and nothing else", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    for (const agent of ["antigravity", "codex", "claude", 7])
+      await call(
+        s.port,
+        { workspace: "New", accept: true, agent },
+        { "x-jarvis": "1" },
+      );
+    expect(s.orch.trustAgents).toEqual([
+      "antigravity",
+      "codex",
+      undefined,
+      undefined,
+    ]);
     s.close();
   });
 

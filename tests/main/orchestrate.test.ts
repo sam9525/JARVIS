@@ -17,6 +17,7 @@ import { reconcileWorkspaces } from "../../src/main/workspace-reconcile";
 import type { Finish } from "../../src/main/orchestrate";
 import type { ClosedSession } from "../../src/main/closed-sessions";
 import type { AskPrompt } from "../../src/main/ask-mapper";
+import type { TrustWrite } from "../../src/main/agents/antigravity-trust-root";
 import {
   createReadyGate,
   type ReadyState,
@@ -157,6 +158,7 @@ function setup(
     resumeMenu?: boolean; // resumeMenuLikely's answer
     readyStates?: Record<string, ReadyState>; // Codex sessions' gate states
     agentTrusted?: boolean | null; // an agent's own trust list; null = it has none
+    trustWrite?: TrustWrite | null; // trustRoot's answer; null = the agent keeps no list
     initialQueue?: Finish[]; // finishes saved by the last run
   } = {},
 ) {
@@ -177,6 +179,7 @@ function setup(
   const closedAgainst: Array<string | undefined> = [];
   const trustChecked: string[] = [];
   const agentTrustChecked: Array<[AgentId | undefined, string]> = [];
+  const trustRoots: Array<[AgentId | undefined, string]> = [];
   const delivered: string[] = [];
   const asked: AskPrompt[] = [];
   const saves: Finish[][] = [];
@@ -279,6 +282,12 @@ function setup(
       agentTrustChecked.push([agent, cwd]);
       return over.agentTrusted ?? null;
     },
+    trustRoot: async (agent, root) => {
+      trustRoots.push([agent, root]);
+      return over.trustWrite === undefined
+        ? { ok: true, already: false }
+        : over.trustWrite;
+    },
     waitQuiet: async (key) => {
       // a marker, so tests pin where the wait starts among the writes
       writes.push([key, "<wait>"]);
@@ -320,6 +329,7 @@ function setup(
     closedAgainst,
     trustChecked,
     agentTrustChecked,
+    trustRoots,
     delivered,
     asked,
     saves,
@@ -3269,5 +3279,71 @@ describe("the model of a new session", () => {
       ["2", "sonnet"],
       ["3", undefined],
     ]);
+  });
+});
+
+describe("trust for Antigravity and Codex", () => {
+  it("agent without a session writes the root and replies launch again", async () => {
+    const { orch, trustRoots, closed, attempted } = setup({ sessions: [] });
+    const out = await orch.trust("AeroGraph", true, undefined, "antigravity");
+    expect(trustRoots).toEqual([["antigravity", "D:\\aero"]]);
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.note).toContain("launch again");
+    expect(closed).toEqual([]);
+    expect(attempted).toEqual([]);
+  });
+
+  it("a session stuck on its question is closed on yes", async () => {
+    const { orch, trustRoots, closed, attempted } = setup({
+      sessions: [{ ...mainOf("d:/fin"), agent: "codex" }],
+      agentTrusted: false,
+    });
+    const out = await orch.trust("FinPulse", true, "main");
+    expect(out.ok).toBe(true);
+    expect(trustRoots).toEqual([["codex", "D:\\fin"]]);
+    expect(closed).toEqual(["d:/fin"]);
+    expect(attempted).toEqual([]);
+  });
+
+  it("a session stuck on its question is closed on no, with no write", async () => {
+    const { orch, trustRoots, closed, attempted } = setup({
+      sessions: [{ ...mainOf("d:/fin"), agent: "codex" }],
+      agentTrusted: false,
+    });
+    expect((await orch.trust("FinPulse", false, "main")).ok).toBe(true);
+    expect(trustRoots).toEqual([]);
+    expect(closed).toEqual(["d:/fin"]);
+    expect(attempted).toEqual([]);
+  });
+
+  it("a session whose folder is trusted is not closed", async () => {
+    const { orch, closed } = setup({
+      sessions: [{ ...mainOf("d:/fin"), agent: "antigravity" }],
+      agentTrusted: true,
+      trustWrite: { ok: true, already: true },
+    });
+    const out = await orch.trust("FinPulse", true, "main");
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.note).toContain("already trusted");
+    expect(closed).toEqual([]);
+  });
+
+  it("a failed write is reported", async () => {
+    const { orch } = setup({
+      sessions: [],
+      trustWrite: { ok: false, error: "x" },
+    });
+    const out = await orch.trust("FinPulse", true, undefined, "codex");
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.error).toContain("x");
+  });
+
+  it("agent claude, or none and no session, is refused", async () => {
+    const { orch, trustRoots } = setup({ sessions: [], trusted: false });
+    expect((await orch.trust("FinPulse", true, undefined, "claude")).ok).toBe(
+      false,
+    );
+    expect((await orch.trust("FinPulse", true)).ok).toBe(false);
+    expect(trustRoots).toEqual([]);
   });
 });

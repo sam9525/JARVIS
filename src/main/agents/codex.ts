@@ -124,6 +124,10 @@ function normalizeCodex(raw: Record<string, unknown>): RawHookEvent[] {
 
 export function createCodexAdapter(
   locate: () => Promise<string | null>,
+  deps: {
+    trusted?: AgentAdapter["trusted"];
+    trustRoot?: AgentAdapter["trustRoot"];
+  } = {},
 ): AgentAdapter {
   return {
     id: "codex",
@@ -158,5 +162,7 @@ export function createCodexAdapter(
     },
     prepare: async () => true,
     normalize: normalizeCodex,
+    ...(deps.trusted ? { trusted: deps.trusted } : {}),
+    ...(deps.trustRoot ? { trustRoot: deps.trustRoot } : {}),
   };
 }
