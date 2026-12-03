@@ -6,7 +6,21 @@ export type RunClaude = (stdin: string, timeoutMs: number) => Promise<string>;
 const TIMEOUT_MS = 20_000;
 const MAX_REPLY_CHARS = 8000;
 const MAX_OUTPUT_CHARS = 4 * 1024 * 1024;
-const FLAGS = ["-p", "--model", "haiku", "--output-format", "json"];
+// The call needs no tools, MCP servers, settings, hooks or skills; leaving
+// them out also keeps the user's whole Claude Code setup out of the prompt.
+const FLAGS = [
+  "-p",
+  "--model",
+  "haiku",
+  "--output-format",
+  "json",
+  "--strict-mcp-config",
+  "--tools",
+  "",
+  "--setting-sources",
+  "",
+  "--disable-slash-commands",
+];
 
 type Spawn = typeof spawn;
 
@@ -48,6 +62,8 @@ export function haikuRunner(cwd: string, spawnChild: Spawn = spawn): RunClaude {
         settle(() => reject(new Error("claude timed out")));
         killTree(child);
       }, timeoutMs);
+      // decoded by the stream, so a character split across chunks stays whole
+      child.stdout?.setEncoding("utf8");
       child.stdout?.on("data", (chunk: Buffer | string) => {
         out += chunk;
         if (out.length > MAX_OUTPUT_CHARS) {

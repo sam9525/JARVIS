@@ -133,7 +133,7 @@ describe("summarizeQuestion error and blank results", () => {
 describe("haikuRunner", () => {
   it("rejects at the deadline even when the child never closes", async () => {
     const child = Object.assign(new EventEmitter(), {
-      stdout: new EventEmitter(),
+      stdout: Object.assign(new EventEmitter(), { setEncoding: vi.fn() }),
       stdin: { on: vi.fn(), end: vi.fn() },
       pid: undefined,
       kill: vi.fn(),
@@ -149,5 +149,31 @@ describe("haikuRunner", () => {
     );
     expect(await outcome).toBe("claude timed out");
     expect(child.stdin.end).toHaveBeenCalledWith("hello");
+  });
+
+  it("isolates the call and keeps the prompt off the command line", async () => {
+    const child = Object.assign(new EventEmitter(), {
+      stdout: Object.assign(new EventEmitter(), { setEncoding: vi.fn() }),
+      stdin: { on: vi.fn(), end: vi.fn() },
+      pid: undefined,
+      kill: vi.fn(),
+    });
+    const spawnFake = vi.fn().mockReturnValue(child);
+    const run = haikuRunner(
+      join(tmpdir(), "question-summary-test"),
+      spawnFake as never,
+    );
+    const outcome = run("secret & prompt", 5000);
+    await vi.waitFor(() => expect(spawnFake).toHaveBeenCalled());
+    const argv = (spawnFake.mock.calls[0][1] as string[]).join(" ");
+    expect(argv).toContain("--strict-mcp-config");
+    expect(argv).toContain(
+      "--tools  --setting-sources  --disable-slash-commands",
+    );
+    expect(argv).not.toContain("secret");
+    expect(child.stdout.setEncoding).toHaveBeenCalledWith("utf8");
+    expect(child.stdin.end).toHaveBeenCalledWith("secret & prompt");
+    child.emit("close", 0);
+    await outcome;
   });
 });
