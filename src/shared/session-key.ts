@@ -61,6 +61,23 @@ export function nextLabel(taken: string[], folders: string[]): string {
   return String(candidate);
 }
 
+export function freeLabel(
+  word: string,
+  taken: string[],
+  folders: string[],
+): string {
+  const unavailable = new Set(
+    [...taken, ...folders].map((name) => name.toLowerCase()),
+  );
+  if (!unavailable.has(word.toLowerCase())) return word;
+  for (let n = 2; ; n += 1) {
+    const suffix = `-${n}`;
+    const base = word.slice(0, LABEL_MAX_LENGTH - suffix.length);
+    const candidate = `${base}${suffix}`;
+    if (!unavailable.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
 type Nameable = { label: string; topic?: string };
 
 /**
