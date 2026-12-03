@@ -54,6 +54,7 @@ vi.mock("../src/renderer/voice/voice-tracker", () => ({
 }));
 
 import App from "../src/renderer/App";
+import { TITLE_BAR_H } from "../src/renderer/ui/panel-layout";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 (HTMLCanvasElement.prototype as any).getContext = () => null;
@@ -402,5 +403,35 @@ describe("App: jarvis_preview over a cleared deck", () => {
     expect(
       container.querySelector('[data-testid="preview-path"]')?.textContent,
     ).toBe("C:/x/a.md");
+  });
+});
+
+describe("App: the ask panel fits its content", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  const heightOf = () =>
+    parseFloat(
+      (container.querySelector('[data-testid="panel-ask"]') as HTMLElement)
+        .style.height,
+    );
+  const stubQuestionHeight = (px: number) =>
+    vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.dataset.testid === "ask-question" ? px : 0;
+      });
+
+  it("the ask panel height follows the reported content height", async () => {
+    stubQuestionHeight(100);
+    await send(ask("Fits?"));
+    expect(heightOf()).toBe(100 + TITLE_BAR_H);
+  });
+
+  it("it stays clamped to the viewport for a very long question", async () => {
+    stubQuestionHeight(50000);
+    await send(ask("Long?"));
+    expect(heightOf()).toBeLessThan(window.innerHeight);
+    expect(heightOf()).toBeGreaterThan(0);
   });
 });

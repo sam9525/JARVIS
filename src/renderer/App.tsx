@@ -572,6 +572,21 @@ export default function App() {
       fitTodosRef.current(todosContentHeight.current);
   }, [viewport]);
 
+  // the open question's natural height; a ref for the same reason
+  const askContentHeight = useRef(0);
+  const fitAsk = (px: number) => {
+    askContentHeight.current = px;
+    const s = panelState("ask");
+    const next = fitHeight(s, px, viewport);
+    if (next !== s) setPanel("ask", next);
+  };
+  const fitAskRef = useRef(fitAsk);
+  fitAskRef.current = fitAsk;
+  useEffect(() => {
+    if (askContentHeight.current > 0)
+      fitAskRef.current(askContentHeight.current);
+  }, [viewport]);
+
   const todoProjects = useMemo(
     () =>
       workspaces.filter((w) => !w.isSelf && !w.isScratch).map((w) => w.name),
@@ -2304,6 +2319,7 @@ export default function App() {
               workspaceName={ws.name}
               onAnswer={(writes) => answerPrompt(prompt.sessionKey, writes)}
               onOpenDoc={(id, kind) => openDoc(prompt.workspaceId, id, kind)}
+              onContentHeight={(px) => fitAskRef.current(px)}
             />
           </Panel>
         );

@@ -3,6 +3,7 @@ import { Marked } from "marked";
 import type { AskPrompt } from "../../main/ask-mapper";
 import { LBL_CY, LBL_DIM } from "./hud";
 import { docKindOf, type DocKind } from "./ask-doc";
+import { useContentHeight } from "./use-content-height";
 
 /** What became of a plain-text reply: written, refused for a draft in the
  *  composer, or nowhere to write it. */
@@ -16,6 +17,8 @@ type AskPanelProps = {
   onAnswer: (writes: string[]) => void | Promise<boolean | ReplyResult>;
   /** opens a file node in the preview; never answers the question */
   onOpenDoc?: (id: string, kind: DocKind) => void;
+  /** the height the content takes at its natural size, for a panel that fits it */
+  onContentHeight?: (px: number) => void;
 };
 
 /**
@@ -82,6 +85,7 @@ export default function AskPanel({
   workspaceName,
   onAnswer,
   onOpenDoc,
+  onContentHeight,
 }: AskPanelProps) {
   // the panel's own index: the TUI moves to the next question as soon as one
   // is answered, and no event arrives until the whole tool completes
@@ -158,13 +162,25 @@ export default function AskPanel({
     else send([answerKeys(q.options.length, rows), text]);
   };
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  useContentHeight(rootRef, onContentHeight, [
+    prompt,
+    index,
+    sent,
+    refused,
+    typed === "",
+  ]);
+
   return (
-    <div className="flex h-full flex-col gap-3 overflow-y-auto p-4">
+    <div
+      ref={rootRef}
+      className="flex h-full flex-col gap-3 overflow-y-auto p-4"
+    >
       <div className={LBL_DIM}>{q.header || workspaceName}</div>
       <div
         data-testid="ask-question"
         className={
-          "m-0 max-h-[40vh] overflow-y-auto text-[14px] leading-snug text-ink [&_code]:text-accent-soft" +
+          "m-0 text-[14px] leading-snug text-ink [&_code]:text-accent-soft" +
           (docKind === "release" ? " whitespace-pre-wrap" : "")
         }
         dangerouslySetInnerHTML={{ __html: inlineHtml(q.question) }}

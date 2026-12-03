@@ -74,10 +74,10 @@ describe("AskPanel inline markdown", () => {
     expect(q.querySelector("br")).not.toBeNull();
   });
 
-  it("scrolls a long question", async () => {
+  it("shows a long question in full; the panel scrolls", async () => {
     const q = await mount(promptOf("Which?"));
-    expect(q.className).toContain("max-h-[40vh]");
-    expect(q.className).toContain("overflow-y-auto");
+    expect(q.className).not.toContain("max-h-");
+    expect(q.className).not.toContain("overflow-y-auto");
   });
 
   it("renders code in an option label", async () => {

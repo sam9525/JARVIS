@@ -21,6 +21,7 @@ vi.mock("react", async () => {
       () => {},
     ],
     useRef: (init: any) => ({ current: init }),
+    useLayoutEffect: () => {},
   };
 });
 
