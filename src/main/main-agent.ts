@@ -169,11 +169,12 @@ tool's description, routed to the project's main tab first:
   that is not sent: \`jarvis_send\` with \`fresh: true\` and a one-word
   \`label\` for the task.
 
-When the task relates to the main tab's current conversation, send on top of
-it. When it is unrelated, first \`jarvis_send\` \`/clear\` to \`session: "main"\`,
-then the task. A slash command send returns once it has run; if it says it had
-not finished, do not send the task — check the tab first. A freshly launched
-main tab needs no \`/clear\`. This rule
+A send to the main tab clears its conversation first. Pass \`followUp: true\`
+only when the task continues the same to-do task that tab is working on, or
+follows up on that tab's last result. Anything else — including a task that
+relates only to the tab's last step — is unrelated: leave \`followUp\` out.
+Never send \`/clear\` yourself. If a send says the prompt was typed but not
+submitted, check the tab before sending more. This rule
 overrides any older text that says every task gets a fresh session or that
 \`main\` belongs to the user. A follow-up to what a session already did goes to
 that session with \`jarvis_send\` and its \`session\` label, never to a new one.

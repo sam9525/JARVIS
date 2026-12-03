@@ -116,9 +116,11 @@ const TOOLS = [
     name: "jarvis_send",
     description:
       "Send a prompt into a Claude Code session of another workspace, as if " +
-      "typed there. Returns as soon as the prompt is submitted; a prompt that " +
-      "starts with / (a slash command such as /model or /clear) returns only " +
-      "once the command has run — it does NOT " +
+      "typed there. Returns once the prompt is confirmed submitted, or says it " +
+      "was typed but not submitted; a prompt that " +
+      "starts with / (a slash command such as /model) returns only " +
+      "once the command has run, and if it says it had not finished, check the " +
+      "tab before sending more — it does NOT " +
       "wait for the delegate to finish; poll jarvis_list to follow progress.\n\n" +
       'After a send, confirm it in a few words, such as "Sent to JARVIS ' +
       'main.": the user hears your reply, and the finish turn reports the ' +
@@ -161,11 +163,12 @@ const TOOLS = [
       "jarvis_trust). If it is busy, or the send is refused because the user\n" +
       "has typed text there that is not sent, jarvis_send with fresh: true and a\n" +
       "one-word label.\n" +
-      "When the task relates to the main tab's current conversation, send on top\n" +
-      'of it. When it is unrelated, first jarvis_send /clear to session: "main",\n' +
-      "then the task. A slash command send returns once it has run; if it says it\n" +
-      "had not finished, do not send the task — check the tab first. A freshly\n" +
-      "launched main tab needs no /clear.\n\n" +
+      "A send to the main tab clears its conversation first. Pass followUp: true\n" +
+      "only when the task continues the same to-do task that tab is working on, or\n" +
+      "follows up on that tab's last result. Anything else — including a task that\n" +
+      "relates only to the tab's last step — is unrelated: leave followUp out.\n" +
+      "Never send /clear yourself. If a send says the prompt was typed but not\n" +
+      "submitted, check the tab before sending more.\n\n" +
       "To-do task: <task text, verbatim from TODO.md>\n\n" +
       "Run this pipeline. Stop at each gate and wait for my answer.\n" +
       "1. Use superpowers:brainstorming to write a spec for this task.\n" +
@@ -279,6 +282,11 @@ const TOOLS = [
           type: "string",
           description:
             "With fresh: one word naming the task. It names the new session, its tab and its worktree folder; a word already in use gets -2, -3… Ignored without fresh.",
+        },
+        followUp: {
+          type: "boolean",
+          description:
+            "Main tab only: true when the task continues the same to-do task or follows up that tab's last result; without it the tab is cleared first.",
         },
         agent: AGENT_PROPERTY,
         model: MODEL_PROPERTY,
@@ -529,11 +537,8 @@ async function callTool(name, args) {
     }
     if (name === "jarvis_send") {
       const fresh = args?.fresh === true;
-      const slash = String(args?.prompt ?? "")
-        .trim()
-        .startsWith("/");
-      // a fresh send waits up to 20s for the TUI to settle, and a slash
-      // command then waits up to 30s for the transcript to show it ran
+      // a send waits for /clear, up to 20s for the TUI to settle, and the
+      // submit confirmation; a slash command waits up to 30s for its transcript
       const out = await post(
         "/orchestrate/send",
         {
@@ -542,10 +547,11 @@ async function callTool(name, args) {
           fresh,
           session: args?.session,
           label: args?.label,
+          ...(args?.followUp === true ? { followUp: true } : {}),
           ...agentField(args?.agent),
           ...(args?.model === undefined ? {} : { model: args.model }),
         },
-        fresh || slash ? 65000 : undefined,
+        65000,
       );
       if (!out?.ok) return textResult(out?.error ?? "send failed", true);
       if (out.trustPrompt)
@@ -567,12 +573,17 @@ async function callTool(name, args) {
             "30 s (it may be waiting on a picker). Check the tab before " +
             "sending more.",
         );
+      if (out.submitted === false)
+        return textResult(
+          `typed into ${args?.workspace}${where(out)} but not submitted — check the tab before sending more.`,
+        );
       return textResult(`sent to ${args?.workspace}${where(out)}`);
     }
     if (name === "jarvis_launch") {
       // installs run before the spawn and the answer waits for the new TUI to
       // go quiet (up to 20s in main), so allow well past 1.5s; a prompt adds
-      // the send's own wait (up to 20s settle, 30s for a slash command)
+      // the send's own wait (up to 20s settle, 30s for a slash command, and
+      // about 9s for the submit confirmation)
       const prompt = typeof args?.prompt === "string" ? args.prompt : undefined;
       const out = await post(
         "/orchestrate/launch",
@@ -584,7 +595,7 @@ async function callTool(name, args) {
           ...agentField(args?.agent),
           ...(args?.model === undefined ? {} : { model: args.model }),
         },
-        prompt === undefined ? 30000 : 65000,
+        prompt === undefined ? 30000 : 75000,
       );
       if (!out?.ok) return textResult(out?.error ?? "launch failed", true);
       const opened = `launched ${args?.workspace}${where(out)}`;
@@ -612,6 +623,10 @@ async function callTool(name, args) {
               .split(/\s+/)[0]
           }", but it had not finished after 30 s (it may ` +
             "be waiting on a picker). Check the tab before sending more.",
+        );
+      if (out.submitted === false)
+        return textResult(
+          `typed into ${args?.workspace}${where(out)} but not submitted — check the tab before sending more.`,
         );
       return textResult(
         String(prompt ?? "").trim() ? `${opened}, prompt sent` : opened,

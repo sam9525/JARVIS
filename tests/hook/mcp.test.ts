@@ -603,6 +603,110 @@ describe("mcp.mjs", () => {
     listener.close();
   });
 
+  it("jarvis_send forwards followUp: true and omits it otherwise", async () => {
+    const listener = await fakeListener({ ok: true });
+    const { request } = startMcp(listener.port);
+    for (const [id, followUp] of [
+      [31, true],
+      [32, false],
+      [33, undefined],
+    ] as const) {
+      await request({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: {
+          name: "jarvis_send",
+          arguments: { workspace: "A", prompt: "p", session: "main", followUp },
+        },
+      });
+    }
+    const bodies = listener.hits.map((h) => JSON.parse(h.body));
+    expect(bodies[0].followUp).toBe(true);
+    expect("followUp" in bodies[1]).toBe(false);
+    expect("followUp" in bodies[2]).toBe(false);
+    listener.close();
+  });
+
+  it("jarvis_send waits past the default timeout even for a plain send", async () => {
+    const { server, port } = await startStubServer(async () => {
+      await new Promise((r) => setTimeout(r, 3000));
+      return { ok: true };
+    });
+    const { request } = startMcp(port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 34,
+      method: "tools/call",
+      params: {
+        name: "jarvis_send",
+        arguments: { workspace: "A", prompt: "p", session: "main" },
+      },
+    });
+    expect(res.result.isError).toBeUndefined();
+    expect(res.result.content[0].text).toBe("sent to A");
+    server.close();
+  }, 10000);
+
+  it("jarvis_send says a prompt typed but not submitted needs a tab check", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      session: "main",
+      submitted: false,
+    });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 35,
+      method: "tools/call",
+      params: {
+        name: "jarvis_send",
+        arguments: { workspace: "A", prompt: "p", session: "main" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(text).toContain("typed into A");
+    expect(text).toContain("but not submitted");
+    expect(text).toContain("check the tab before sending more");
+    listener.close();
+  });
+
+  it("jarvis_launch says a prompt typed but not submitted needs a tab check", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      session: "main",
+      submitted: false,
+    });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 36,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "A", prompt: "do it" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(text).toContain("typed into A");
+    expect(text).toContain("but not submitted");
+    expect(text).toContain("check the tab before sending more");
+    listener.close();
+  });
+
+  it("the jarvis_send description teaches followUp and no longer says to send /clear first", async () => {
+    const { request } = startMcp(1);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 37,
+      method: "tools/list",
+    });
+    const send = res.result.tools.find((t: any) => t.name === "jarvis_send");
+    expect(send.description).toContain("followUp: true");
+    expect(send.description).not.toContain("first jarvis_send /clear");
+    expect(send.inputSchema.properties.followUp.type).toBe("boolean");
+  });
+
   it("a fresh send waits past the 20 s settle deadline", async () => {
     const { server, port } = await startStubServer(async () => {
       await new Promise((r) => setTimeout(r, 3000));

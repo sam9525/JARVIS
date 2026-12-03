@@ -352,6 +352,11 @@ describe("ensureMainAgent", () => {
     ]) {
       expect(AGENT_GUIDE).toContain(needle);
     }
+    expect(AGENT_GUIDE).toContain("followUp: true");
+    expect(AGENT_GUIDE).toContain("Never send `/clear` yourself");
+    expect(AGENT_GUIDE).not.toContain(
+      "When the task relates to the main tab's current conversation",
+    );
     expect(AGENT_GUIDE).not.toContain("is the user's own");
     expect(AGENT_GUIDE).not.toContain("is refused for a code workspace");
     expect(AGENT_GUIDE).not.toContain("clears that session");
