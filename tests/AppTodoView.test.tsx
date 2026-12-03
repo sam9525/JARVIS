@@ -173,6 +173,8 @@ describe("App: panel fitting", () => {
   const heightOf = (id: string) => parseFloat($(`panel-${id}`)!.style.height);
 
   it("the todos panel height follows the reported content height both ways", async () => {
+    // the list wrapper pads its bottom so the "+" button clears the last row
+    const NEW_BUTTON_CLEARANCE = 40;
     let listHeight = 300;
     const observers: (() => void)[] = [];
     vi.stubGlobal(
@@ -192,15 +194,15 @@ describe("App: panel fitting", () => {
     );
     await act(async () => root.render(<App />));
     await act(async () => showTodos?.());
-    expect(heightOf("todos")).toBe(300 + TITLE_BAR_H);
+    expect(heightOf("todos")).toBe(300 + NEW_BUTTON_CLEARANCE + TITLE_BAR_H);
 
     listHeight = 200;
     await act(async () => observers.forEach((cb) => cb()));
-    expect(heightOf("todos")).toBe(200 + TITLE_BAR_H);
+    expect(heightOf("todos")).toBe(200 + NEW_BUTTON_CLEARANCE + TITLE_BAR_H);
 
     listHeight = 260;
     await act(async () => observers.forEach((cb) => cb()));
-    expect(heightOf("todos")).toBe(260 + TITLE_BAR_H);
+    expect(heightOf("todos")).toBe(260 + NEW_BUTTON_CLEARANCE + TITLE_BAR_H);
   });
 
   it("a window resize refits the task view without re-centring it", async () => {

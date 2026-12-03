@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   projectKey,
   type Todo,
@@ -11,6 +11,8 @@ import { useContentHeight } from "../ui/use-content-height";
 import { taskAge, type AgeTier } from "./task-age";
 
 const NONE = "";
+// room under the last row for the absolutely placed "+" button (28px, 10px inset)
+const NEW_BUTTON_CLEARANCE_PX = 40;
 // display, not opacity: an idle row gives the icons' width to the text, and the
 // date stays put because it is the last, fixed-width item
 const ICON_BTN =
@@ -57,6 +59,7 @@ export default function TodoPanel({
   // the group key is what keeps a row inside its own project
   const dragged = useRef<{ todo: Todo; group: string } | null>(null);
   const content = useRef<HTMLDivElement>(null);
+  const errorLine = useRef<HTMLDivElement>(null);
   useContentHeight(content, onContentHeight, [
     list,
     openFolded,
@@ -64,6 +67,11 @@ export default function TodoPanel({
     doneFolded,
     error,
   ]);
+
+  // the error sits below the rows, out of sight when the list scrolls
+  useEffect(() => {
+    if (error) errorLine.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
 
   // the chip for a task: the workspace's spelling when the token names one,
   // the token itself when it names nothing
@@ -283,7 +291,7 @@ export default function TodoPanel({
     >
       <div className="relative min-h-0 flex-1">
         <div className="h-full overflow-y-auto">
-          <div ref={content}>
+          <div ref={content} style={{ paddingBottom: NEW_BUTTON_CLEARANCE_PX }}>
             {section("open", "TO DO", open, openFolded, () =>
               setOpenFolded((v) => !v),
             )}
@@ -295,6 +303,7 @@ export default function TodoPanel({
             )}
             {error && (
               <div
+                ref={errorLine}
                 data-testid="todo-error"
                 role="alert"
                 className="px-2 pt-1 text-[11.5px] text-ink-dim"

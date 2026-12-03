@@ -10,9 +10,14 @@ import { parseTodos } from "../../src/main/todos";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
+// jsdom lays nothing out and has no scrollIntoView
+const scrollIntoView = vi.fn();
+HTMLElement.prototype.scrollIntoView = scrollIntoView;
+
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
+  scrollIntoView.mockClear();
   container = document.createElement("div");
   document.body.appendChild(container);
   act(() => {
@@ -98,6 +103,13 @@ describe("TodoPanel content height", () => {
     const first = report.mock.calls.at(0)![0];
     mount(parseTodos("- [ ] a\n"), report);
     expect(report.mock.calls.at(-1)![0]).toBeLessThan(first);
+  });
+
+  it("reports room under the last row for the + button", () => {
+    const report = vi.fn();
+    mount(parseTodos("- [ ] a\n"), report);
+    // TO DO is 10 + 20, WORKING and DONE 10 each, plus the 40px clearance
+    expect(report.mock.calls.at(-1)![0]).toBe(90);
   });
 
   it("reports a larger height when DONE unfolds", () => {
@@ -270,6 +282,18 @@ describe("TodoPanel", () => {
     );
     expect($('[data-testid="todo-error"]').textContent).toBe(
       "Not saved: stale",
+    );
+  });
+
+  it("scrolls a refusal into view", async () => {
+    render(vi.fn().mockResolvedValue({ ok: false, error: "stale" }));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    await act(async () =>
+      (rows()[0].querySelector("input") as HTMLElement).click(),
+    );
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(
+      $('[data-testid="todo-error"]'),
     );
   });
 
