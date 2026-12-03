@@ -218,7 +218,7 @@ describe("GitPanel", () => {
       },
     });
     const h = await mount(<GitPanel projectKey="p" session={null} />);
-    const chip = h.querySelector('[data-testid="git-branch"]')!;
+    const chip = h.querySelector('[data-testid="git-branch"]') as Element;
     expect(chip.getAttribute("data-current")).toBeNull();
   });
 
