@@ -93,6 +93,8 @@ beforeEach(() => {
     getNotesDir: () => Promise.resolve(null),
     pickNotesDir: () => Promise.resolve(null),
     clearNotesDir: () => Promise.resolve(null),
+    getPeerModels: () => new Promise(() => undefined),
+    setPeerModel: () => Promise.resolve({}),
     getAutoAnswer: () => Promise.resolve(false),
     onAutoAnswer: () => () => undefined,
     getTodos: () => Promise.resolve({ todos: [], malformed: [] }),

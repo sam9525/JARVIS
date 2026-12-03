@@ -35,6 +35,8 @@ const clearNotesDir = vi.fn();
   getNotesDir,
   pickNotesDir,
   clearNotesDir,
+  getPeerModels: () => new Promise(() => undefined),
+  setPeerModel: vi.fn(),
 };
 
 let root: Root;
@@ -219,9 +221,9 @@ describe("GraphSettingsPanel", () => {
     senses();
     await flush();
     // [header, hand control, voice control, terminal key, terminal key buttons, to-do key, to-do key buttons, microphone, no-devices hint,
-    //  head model, head upload, daily notes, daily notes actions,
+    //  head model, head upload, daily notes, daily notes actions, review peers (heading, hint, 3 selects),
     //  colour head, mouth moves, pick mouth, cloud voice]
-    expect(container.firstElementChild!.children).toHaveLength(17);
+    expect(container.firstElementChild!.children).toHaveLength(22);
     expect(
       container.querySelector('[data-testid="voice-control-setting"]'),
     ).not.toBeNull();

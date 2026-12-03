@@ -18,6 +18,7 @@ import {
 } from "../graph/workspace-color";
 import { useMicDevices } from "../voice/use-mic-devices";
 import { DEFAULT_TERMINAL_TOGGLE, DEFAULT_TODO_TOGGLE } from "./key-combo";
+import ReviewPeersSettings from "./ReviewPeersSettings";
 import Segmented from "./Segmented";
 import ShortcutRow from "./ShortcutRow";
 
@@ -543,6 +544,8 @@ export default function GraphSettingsPanel({
               Clear
             </button>
           </div>
+
+          <ReviewPeersSettings />
 
           <label className="flex items-center justify-between gap-2 py-2 text-ink-muted">
             Colour head
