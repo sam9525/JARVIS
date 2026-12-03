@@ -12,6 +12,7 @@ import {
   VIEW_W,
   besideTodos,
   fittedView,
+  fitHeight,
   Z_BASE,
   clampAll,
   clampToViewport,
@@ -565,5 +566,27 @@ describe("fittedView", () => {
     const view = fittedView(VIEW_W, 200, VP, 1);
     const out = rescaleAll({ view }, VP, { width: 3200, height: 900 });
     expect(out.view?.w).toBeGreaterThan(VIEW_W);
+  });
+});
+
+describe("fitHeight", () => {
+  it("keeps x, y and w and sets h to content plus the title bar", () => {
+    const out = fitHeight(at(300, 200, 400, 500), 150, VP);
+    expect(out.h).toBe(150 + TITLE_BAR_H);
+    expect(out.x).toBe(300);
+    expect(out.y).toBe(200);
+    expect(out.w).toBe(400);
+  });
+  it("never goes under MIN_H", () => {
+    expect(fitHeight(at(300, 200, 400, 500), 10, VP).h).toBe(MIN_H);
+  });
+  it("clamps to the viewport and moves up to fit", () => {
+    const out = fitHeight(at(300, 200, 400, 500), 5000, VP);
+    expect(out.h).toBe(VP.height - TOP_INSET - BEZEL_INSET);
+    expect(out.y).toBe(TOP_INSET);
+  });
+  it("returns the same object when nothing changes", () => {
+    const p = at(300, 200, 400, 150 + TITLE_BAR_H);
+    expect(fitHeight(p, 150, VP)).toBe(p);
   });
 });

@@ -196,6 +196,19 @@ export function fittedView(
 }
 
 /**
+ * A panel as tall as its content plus the title bar, left where it is.
+ * clampToViewport holds it between the top line and the bezel.
+ */
+export function fitHeight(
+  p: PanelState,
+  contentHeight: number,
+  vp: Viewport,
+): PanelState {
+  const h = Math.max(MIN_H, contentHeight + TITLE_BAR_H);
+  return clampToViewport(p.h === h ? p : { ...p, h }, vp);
+}
+
+/**
  * Keep a panel wholly inside the bezel. Runs on settings load and on every
  * window resize: a panel saved on a 4K monitor is otherwise off-screen and
  * unreachable on a laptop.
