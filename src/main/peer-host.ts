@@ -11,6 +11,7 @@ import {
   type PeerFinish,
   type PeerRole,
 } from "./peers";
+import { confirmSubmit } from "./submit-confirm";
 
 /** Appended by the app to every review prompt, whatever the caller wrote. */
 export const READ_ONLY_RULE =
@@ -65,6 +66,11 @@ export interface PeerHostDeps {
   ): Promise<{ ok: true; key: string } | { ok: false; error: string }>;
   /** The two-write submit; false when the tab has no terminal. */
   typePrompt(key: string, prompt: string): boolean;
+  /** Resolves on the tab's next submit hook; null when no hook can confirm. */
+  waitSubmit(key: string): Promise<boolean> | null;
+  /** False while an open prompt would take an Enter as a choice. */
+  canPressEnter(key: string): boolean;
+  pressEnter(key: string): boolean;
   /** closeSession: judges the worktree against `mergeTarget`, then calls
    * `settleClose`; `kept` says what stayed and why. */
   close(key: string): Promise<{ kept?: string }>;
@@ -140,7 +146,18 @@ export function createPeerHost(deps: PeerHostDeps) {
     send: async (key, prompt) => {
       const build = metas.get(key)?.role === "build";
       const rule = build ? BUILD_RULE : READ_ONLY_RULE;
-      return deps.typePrompt(key, `${prompt.trimEnd()}\n\n${rule}`);
+      // registered before the write so the submit hook cannot slip past
+      const submitted = deps.waitSubmit(key);
+      if (!deps.typePrompt(key, `${prompt.trimEnd()}\n\n${rule}`)) return false;
+      if (!submitted) return true;
+      // Codex reads an Enter that lands while it still takes in a paste as a
+      // newline, and a long paste takes it seconds; Enter is pressed again
+      // until the submit hook is heard
+      return confirmSubmit({
+        submitted,
+        canPress: () => deps.canPressEnter(key),
+        pressEnter: () => deps.pressEnter(key),
+      });
     },
     close: async (key) => (await deps.close(key)).kept,
   });

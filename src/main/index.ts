@@ -614,6 +614,15 @@ app.whenReady().then(async () => {
     const kind = statusKindOf(key);
     return kind === "asking" || kind === "blocked";
   };
+  // Codex's hooks ride on its command line and it reports nothing before its
+  // first prompt, so its first submit can be waited on before any hook is heard
+  const submitWaitFor = (key: string): Promise<boolean> | null => {
+    const agent = agentById(sessions.get(key)?.agent).id;
+    if (agent === "antigravity") return null;
+    return hooksHeardFrom.has(key) || agent === "codex"
+      ? submitWait.expect(key)
+      : null;
+  };
   const nudgeGate = createNudgeGate(
     () => promptOpen(mainAgent.id),
     (text) => typeNudge((data) => ptyManager.write(mainAgent.id, data), text),
@@ -681,11 +690,7 @@ app.whenReady().then(async () => {
     readyState: (key) => readyGate.state(key),
     waitQuiet: (key) => settle.wait(key, LAUNCH_SETTLE_DEADLINE_MS),
     waitCommand: (key, word) => commandWait.expect(key, word),
-    waitSubmit: (key) =>
-      hooksHeardFrom.has(key) &&
-      agentById(sessions.get(key)?.agent).id !== "antigravity"
-        ? submitWait.expect(key)
-        : null,
+    waitSubmit: (key) => submitWaitFor(key),
     // Only a key whose hooks are heard has its feed followed, so only it can clear.
     noteDelivered: (key) => {
       if (hooksHeardFrom.has(key)) commandWait.delivered(key);
@@ -740,6 +745,18 @@ app.whenReady().then(async () => {
       orchestrator.openPeer(ws, label, agent, tab),
     typePrompt: (key, prompt) =>
       submitPrompt((k, data) => ptyManager.write(k, data), key, prompt),
+    waitSubmit: (key) => submitWaitFor(key),
+    canPressEnter: (key) => {
+      const kind = statusKindOf(key);
+      return (
+        ptyManager.has(key) &&
+        !pendingInput.has(key) &&
+        kind !== "asking" &&
+        kind !== "blocked" &&
+        kind !== "working"
+      );
+    },
+    pressEnter: (key) => ptyManager.write(key, "\r"),
     close: async (key) => {
       const closed = await closeSession(key, true);
       return closed.kept ? { kept: closed.kept } : {};

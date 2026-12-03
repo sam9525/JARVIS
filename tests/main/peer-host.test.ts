@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BUILD_RULE,
   createPeerHost,
@@ -7,6 +7,10 @@ import {
   type PeerHostDeps,
 } from "../../src/main/peer-host";
 import type { PeerFinish } from "../../src/main/peers";
+import {
+  SUBMIT_CONFIRM_MS,
+  SUBMIT_RETRIES,
+} from "../../src/main/submit-confirm";
 import type { Workspace } from "../../src/shared/types";
 
 const aero = {
@@ -76,6 +80,9 @@ function setup(
       typed.push([key, prompt]);
       return true;
     },
+    waitSubmit: () => null,
+    canPressEnter: () => true,
+    pressEnter: () => true,
     // closeSession's part: the merge target, then the worktree's fate
     close: async (key) => {
       closed.push(key);
@@ -177,6 +184,72 @@ describe("open", () => {
       opts: { readOnly: true, dangerous: false },
     });
     expect(typed[0][1].endsWith(READ_ONLY_RULE)).toBe(true);
+  });
+
+  describe("submit confirmation", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    // Codex on Windows reads an Enter that follows a paste too closely as a
+    // newline, so the first Enter can be lost
+    it("presses Enter again until the peer's submit hook is heard", async () => {
+      let heard!: (submitted: boolean) => void;
+      const presses: string[] = [];
+      const { host } = setup({
+        waitSubmit: () => new Promise<boolean>((r) => (heard = r)),
+        pressEnter: (key) => {
+          presses.push(key);
+          heard(true);
+          return true;
+        },
+      });
+      const opening = host.open(PARENT, "codex", "", "Review.");
+      await vi.advanceTimersByTimeAsync(SUBMIT_CONFIRM_MS);
+      expect(await opening).toEqual({
+        ok: true,
+        peer: "d:/aero#first-review-codex",
+      });
+      expect(presses).toEqual(["d:/aero#first-review-codex"]);
+    });
+
+    it("a prompt whose submit is never heard is refused and its tab closed", async () => {
+      const presses: string[] = [];
+      const { host, closed } = setup({
+        waitSubmit: () => new Promise<boolean>(() => undefined),
+        pressEnter: (key) => {
+          presses.push(key);
+          return true;
+        },
+      });
+      const opening = host.open(PARENT, "codex", "", "Review.");
+      await vi.advanceTimersByTimeAsync(
+        SUBMIT_CONFIRM_MS * (SUBMIT_RETRIES + 1),
+      );
+      expect(await opening).toEqual({
+        ok: false,
+        error: "The peer did not take the prompt.",
+      });
+      expect(presses).toHaveLength(SUBMIT_RETRIES);
+      expect(closed).toEqual(["d:/aero#first-review-codex"]);
+    });
+
+    it("presses no Enter while the peer's prompt cannot take one", async () => {
+      const presses: string[] = [];
+      const { host } = setup({
+        waitSubmit: () => new Promise<boolean>(() => undefined),
+        canPressEnter: () => false,
+        pressEnter: (key) => {
+          presses.push(key);
+          return true;
+        },
+      });
+      const opening = host.open(PARENT, "codex", "", "Review.");
+      await vi.advanceTimersByTimeAsync(
+        SUBMIT_CONFIRM_MS * (SUBMIT_RETRIES + 1),
+      );
+      await opening;
+      expect(presses).toEqual([]);
+    });
   });
 
   it("appends the read-only rule even when the caller wrote its own", async () => {
