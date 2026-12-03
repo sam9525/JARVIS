@@ -88,6 +88,17 @@ describe("AskPanel multi-select", () => {
     expect((el("ask-send") as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("Send on a lone multi-select question presses Submit, then Submit answers", async () => {
+    const onAnswer = vi.fn();
+    await mount(prompt([fruit()]), onAnswer);
+    await click("ask-option-0");
+    await click("ask-option-2");
+    await click("ask-send");
+    const writes = onAnswer.mock.lastCall?.[0] as string[];
+    expect(writes).toEqual([...multiSelectKeys([0, 2], 3), "\r"]);
+    expect(writes.slice(-2)).toEqual(["\r", "\r"]);
+  });
+
   it("Send on an earlier question moves on with the ticks cleared", async () => {
     const onAnswer = vi.fn();
     await mount(prompt([fruit(), fruit()]), onAnswer);

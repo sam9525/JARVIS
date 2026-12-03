@@ -34,9 +34,10 @@ export function answerKeys(index: number, options: number): string {
 
 /**
  * The PTY writes for one multi-select answer, one key per entry. Rows are the
- * options, then "Type something", "Next" and "Chat about this". Up on the
- * first row wraps but Down clamps on the last, so the walk homes by going to
- * the bottom and back up. Space toggles a row; Enter on "Next" submits.
+ * options, then "Type something", "Next" (or "Submit" on the last question)
+ * and "Chat about this". Up on the first row wraps but Down clamps on the
+ * last, so the walk homes by going to the bottom and back up. Space toggles a
+ * row; Enter on "Next" or "Submit" submits the question.
  */
 export function multiSelectKeys(ticked: number[], options: number): string[] {
   const down = "\x1b[B";
@@ -171,8 +172,11 @@ export default function AskPanel({
     setTyped("");
     advance();
   };
+  // a multi-select question's last row on the last question opens the review
+  // screen even when it is the only question, so it always needs that Enter
   const sendTicked = () => {
-    onAnswer([...multiSelectKeys([...ticked], q.options.length), ...submit]);
+    const review = last ? ["\r"] : [];
+    onAnswer([...multiSelectKeys([...ticked], q.options.length), ...review]);
     advance();
   };
   const toggle = (i: number) => {
