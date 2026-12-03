@@ -786,6 +786,8 @@ app.whenReady().then(async () => {
     freeBranch: (root, base) => freePeerBranch(root, base),
     deleteBranch: (cwd, branch, into) =>
       deleteMergedPeerBranch(cwd, branch, into),
+    reviewModel: async (agent) =>
+      chooseModel(agent, (await readPeerModels(userData))[agent], []),
     openTab: (ws, label, agent, tab) =>
       orchestrator.openPeer(ws, label, agent, tab),
     typePrompt: (key, prompt) =>

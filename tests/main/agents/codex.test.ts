@@ -282,6 +282,29 @@ describe("codex command", () => {
     }
   });
 
+  it("a read-only launch passes -m before any resume, and only a safe model", async () => {
+    const args =
+      (
+        await adapter.command({
+          ...opts,
+          readOnly: true,
+          model: "gpt-6.2-sol",
+          resume: UUID,
+        })
+      )?.args ?? [];
+    expect(args.slice(args.indexOf("-m"), args.indexOf("-m") + 2)).toEqual([
+      "-m",
+      "gpt-6.2-sol",
+    ]);
+    expect(args.indexOf("-m")).toBeLessThan(args.indexOf("resume"));
+    const unsafe = await adapter.command({
+      ...opts,
+      readOnly: true,
+      model: "--evil x",
+    });
+    expect(unsafe?.args).not.toContain("-m");
+  });
+
   it("resumes a session id and ignores anything else", async () => {
     const byId = await adapter.command({ ...opts, resume: UUID });
     const args = byId?.args ?? [];

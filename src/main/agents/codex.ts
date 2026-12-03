@@ -1,6 +1,7 @@
 import type { AgentAdapter } from ".";
 import type { RawHookEvent } from "../event-mapper";
 import { isSessionId } from "../../shared/session-id";
+import { isSafeModel } from "../peer-models-store";
 import { filePathOf } from "./hook-path";
 import { parsePatch } from "./patch-paths";
 import { parseShellCommand } from "./shell-reads";
@@ -141,12 +142,15 @@ export function createCodexAdapter(
       resume: true,
     },
     // codex.exe is a real program, spawned directly so no shell parses the -c values.
-    command: async ({ dangerous, resume, forwardPath, readOnly }) => {
+    command: async ({ dangerous, resume, forwardPath, readOnly, model }) => {
       const file = await locate();
       if (file === null) return null;
       // the flags go before the `resume <id>` subcommand; a read-only session
       // never gets the bypass, whatever `dangerous` says
       const args = [
+        // only a review peer carries a chosen model; every other launch
+        // arrives with Claude's default name, which Codex would not know
+        ...(readOnly && model && isSafeModel(model) ? ["-m", model] : []),
         ...(readOnly
           ? ["--sandbox", "read-only", "--ask-for-approval", "never"]
           : dangerous

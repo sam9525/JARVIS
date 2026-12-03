@@ -66,6 +66,26 @@ describe("antigravityArgs", () => {
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
 
+  it("a read-only launch passes the model next to plan mode, and only a safe one", () => {
+    const base = {
+      dangerous: false,
+      resume: false,
+      hooksRoot: "R",
+      readOnly: true,
+    };
+    const args = antigravityArgs({ ...base, model: "gemini-4-hydrogen-high" });
+    const at = args.indexOf("--model");
+    expect(args.slice(at, at + 2)).toEqual([
+      "--model",
+      "gemini-4-hydrogen-high",
+    ]);
+    expect(args).toContain("plan");
+    expect(antigravityArgs({ ...base, model: "a b" })).not.toContain("--model");
+    expect(
+      antigravityArgs({ ...base, readOnly: false, model: "opus" }),
+    ).not.toContain("--model");
+  });
+
   it("drops a resume value that is not a session id", () => {
     expect(
       antigravityArgs({ dangerous: false, resume: "x & calc", hooksRoot: "R" }),

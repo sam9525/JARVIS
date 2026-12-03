@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isSessionId } from "../../shared/session-id";
+import { isSafeModel } from "../peer-models-store";
 
 /** The name of the folder in userData that holds JARVIS's agy hooks. */
 export const HOOKS_DIR_NAME = "antigravity-hooks";
@@ -51,11 +52,15 @@ export function antigravityArgs(opts: {
   resume: boolean | string;
   hooksRoot: string;
   readOnly?: boolean;
+  model?: string;
 }): string[] {
-  const { dangerous, resume, hooksRoot, readOnly } = opts;
+  const { dangerous, resume, hooksRoot, readOnly, model } = opts;
   return [
     ...(dangerous ? ["--dangerously-skip-permissions"] : []),
     ...(readOnly ? ["--mode", "plan"] : []),
+    // only a review peer carries a chosen model; every other launch arrives
+    // with Claude's default name, which agy would not know
+    ...(readOnly && model && isSafeModel(model) ? ["--model", model] : []),
     "--add-dir",
     hooksRoot,
     "--settings",

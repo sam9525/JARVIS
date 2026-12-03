@@ -76,6 +76,7 @@ function setup(
       live.add(key);
       return { ok: true, key };
     },
+    reviewModel: async (agent) => `chosen-${agent}`,
     typePrompt: (key, prompt) => {
       typed.push([key, prompt]);
       return true;
@@ -142,7 +143,7 @@ describe("peerLabel", () => {
 });
 
 describe("open", () => {
-  it("opens a claude review on Sonnet, read-only, on a peer branch from the opener's HEAD", async () => {
+  it("opens a claude review on its chosen model, read-only, on a peer branch from the opener's HEAD", async () => {
     const { host, opened, typed } = setup();
     const out = await host.open(PARENT, "claude", "", "Review the diff.");
     expect(out).toEqual({ ok: true, peer: "d:/aero#first-review-claude" });
@@ -151,7 +152,7 @@ describe("open", () => {
         label: "first-review-claude",
         agent: "claude",
         opts: {
-          model: "sonnet",
+          model: "chosen-claude",
           readOnly: true,
           dangerous: false,
           peerOf: "first",
@@ -163,10 +164,11 @@ describe("open", () => {
     expect(typed[0][1]).toBe(`Review the diff.\n\n${READ_ONLY_RULE}`);
   });
 
-  it("opens antigravity with no model", async () => {
+  it("opens antigravity on its chosen model", async () => {
     const { host, opened } = setup();
     await host.open(PARENT, "antigravity", "", "Review.");
     expect(opened[0].opts).toEqual({
+      model: "chosen-antigravity",
       readOnly: true,
       dangerous: false,
       peerOf: "first",
@@ -528,6 +530,28 @@ describe("fix round 1", () => {
     expect(READ_ONLY_RULE).toContain(
       "Answer in plain text as your final message.",
     );
+  });
+
+  it("a review peer opens on the model chosen for its company", async () => {
+    const { host, opened } = setup();
+    for (const agent of ["claude", "codex", "antigravity"] as const)
+      await host.open(PARENT, agent, "", agent);
+    expect(opened.map((o) => (o.opts as { model: string }).model)).toEqual([
+      "chosen-claude",
+      "chosen-codex",
+      "chosen-antigravity",
+    ]);
+  });
+
+  it("a build peer keeps today's models", async () => {
+    const { host, opened } = setup();
+    for (const agent of ["claude", "codex", "antigravity"] as const)
+      await host.open(PARENT, agent, "", agent, "build");
+    expect(opened.map((o) => (o.opts as { model?: string }).model)).toEqual([
+      "opus",
+      undefined,
+      undefined,
+    ]);
   });
 
   it("tells the tab who opened it", async () => {

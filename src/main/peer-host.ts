@@ -57,6 +57,8 @@ export interface PeerHostDeps {
   /** Deletes the branch when its work is already in `into` (a commit sha);
    * false when it is not, or git refuses. */
   deleteBranch(cwd: string, branch: string, into: string): Promise<boolean>;
+  /** The model a review peer of this company opens on. */
+  reviewModel(agent: PeerAgent): Promise<string>;
   /** Opens the tab and waits for it to settle; the orchestrator's openPeer. */
   openTab(
     ws: Workspace,
@@ -126,7 +128,11 @@ export function createPeerHost(deps: PeerHostDeps) {
         );
         const build = role === "build";
         const opened = await deps.openTab(ws, tabLabel, agent, {
-          ...(agent === "claude" ? { model: build ? "opus" : "sonnet" } : {}),
+          ...(build
+            ? agent === "claude"
+              ? { model: "opus" }
+              : {}
+            : { model: await deps.reviewModel(agent) }),
           readOnly: !build,
           dangerous: build,
           peerOf: parent.label,
