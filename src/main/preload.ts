@@ -16,6 +16,8 @@ import type {
 } from "../shared/types";
 import type { AskPrompt } from "./ask-mapper";
 import type { TtsOption } from "./tts";
+import type { PeerCompany } from "./peer-models-store";
+import type { ModelOption } from "./peer-model-lists";
 import type { SlashCommand } from "./slash-commands";
 import type { TranscriptSummary } from "./transcript-list";
 import type { RunningSubagent } from "./subagent-watch";
@@ -160,6 +162,15 @@ const api = {
     ipcRenderer.invoke("pick-notes-dir"),
   clearNotesDir: (): Promise<string | null> =>
     ipcRenderer.invoke("clear-notes-dir"),
+  // the review peer's model per company: the live list plus the one in force
+  getPeerModels: (): Promise<
+    Record<PeerCompany, { list: ModelOption[]; chosen: string }>
+  > => ipcRenderer.invoke("get-peer-models"),
+  setPeerModel: (
+    company: PeerCompany,
+    model: string,
+  ): Promise<{ error?: string }> =>
+    ipcRenderer.invoke("set-peer-model", company, model),
   ttsModels: (): Promise<TtsOption[]> => ipcRenderer.invoke("tts-models"),
   // the session screen's data: transcript entries (reset = replace, else
   // append), the status line, and a prompt having been submitted

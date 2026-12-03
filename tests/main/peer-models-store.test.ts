@@ -1,0 +1,54 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  isSafeModel,
+  readPeerModels,
+  writePeerModel,
+} from "../../src/main/peer-models-store";
+import { chooseModel } from "../../src/main/peer-model-lists";
+
+describe("peer models store", () => {
+  it("returns {} when the file is missing", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "peer-"));
+    expect(await readPeerModels(dir)).toEqual({});
+  });
+
+  it("round-trips per company", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "peer-"));
+    await writePeerModel(dir, "codex", "gpt-x");
+    await writePeerModel(dir, "claude", "opus");
+    expect(await readPeerModels(dir)).toEqual({
+      codex: "gpt-x",
+      claude: "opus",
+    });
+  });
+
+  it("reads {} from malformed JSON", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "peer-"));
+    await fs.writeFile(path.join(dir, "jarvis-peer-models.json"), "{nope");
+    expect(await readPeerModels(dir)).toEqual({});
+  });
+
+  it("accepts safe names and refuses flag-like ones", () => {
+    expect(isSafeModel("--x")).toBe(false);
+    expect(isSafeModel("gpt-6.2-sol")).toBe(true);
+  });
+});
+
+describe("chooseModel", () => {
+  const list = [{ id: "a", label: "A" }];
+  it("keeps a saved model that is in the list", () => {
+    expect(chooseModel("codex", "a", list)).toBe("a");
+  });
+  it("falls back to the default when saved is not in the list", () => {
+    expect(chooseModel("codex", "b", list)).toBe("gpt-6.2-sol");
+  });
+  it("keeps a safe saved model when the list is empty", () => {
+    expect(chooseModel("codex", "b", [])).toBe("b");
+  });
+  it("defaults on an unsafe saved model with an empty list", () => {
+    expect(chooseModel("claude", "--x", [])).toBe("sonnet");
+  });
+});

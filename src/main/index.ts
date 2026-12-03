@@ -124,6 +124,19 @@ import { createEdgeTts } from "./edge-tts";
 import { appendCapped } from "./capped-log";
 import { importHead, listHeads, readHead } from "./head-models";
 import {
+  isSafeModel,
+  readPeerModels,
+  writePeerModel,
+  type PeerCompany,
+} from "./peer-models-store";
+import {
+  antigravityModels,
+  chooseModel,
+  claudeModels,
+  codexModels,
+  runAntigravityModels,
+} from "./peer-model-lists";
+import {
   hasTranscript,
   latestNotes,
   pullNotes,
@@ -463,6 +476,38 @@ app.whenReady().then(async () => {
     await writeBriefing(userData, { ...current, notesDir: null });
     return null;
   });
+
+  const peerModelList = (company: PeerCompany) =>
+    company === "claude"
+      ? Promise.resolve(claudeModels())
+      : company === "codex"
+        ? codexModels(os.homedir())
+        : antigravityModels(runAntigravityModels);
+  const peerCompanies: PeerCompany[] = ["claude", "antigravity", "codex"];
+  ipcMain.handle("get-peer-models", async () => {
+    const saved = await readPeerModels(userData);
+    const entries = await Promise.all(
+      peerCompanies.map(async (company) => {
+        const list = await peerModelList(company);
+        return [
+          company,
+          { list, chosen: chooseModel(company, saved[company], list) },
+        ] as const;
+      }),
+    );
+    return Object.fromEntries(entries);
+  });
+  ipcMain.handle(
+    "set-peer-model",
+    async (_e, company: PeerCompany, model: string) => {
+      if (!peerCompanies.includes(company)) return { error: "unknown company" };
+      const list = await peerModelList(company);
+      if (!list.some((m) => m.id === model) && !isSafeModel(String(model)))
+        return { error: "unsafe model name" };
+      await writePeerModel(userData, company, model);
+      return {};
+    },
+  );
 
   const tts = createTts({ fetch: globalThis.fetch });
   const edge = createEdgeTts({
