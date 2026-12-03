@@ -74,6 +74,7 @@ import GitToggle from "./git/GitToggle";
 import { gitProjectOf } from "./git/git-project";
 import type { GitTarget } from "./session-screen/git-target";
 import { nextViewState } from "./todos/view-geometry";
+import { nextAskState } from "./ui/ask-geometry";
 import AutoAnswerToggle from "./ui/AutoAnswerToggle";
 import TodoView from "./todos/TodoView";
 import { todosGrew } from "./todos/todo-growth";
@@ -2312,7 +2313,17 @@ export default function App() {
             state={{ ...panelState("ask"), z: ASK_Z }}
             focused={focusedPanel === "ask"}
             hidden={deckCleared}
-            onChange={(next) => setPanel("ask", next)}
+            onChange={(next) =>
+              setPanel(
+                "ask",
+                nextAskState(
+                  next,
+                  panelState("ask"),
+                  askContentHeight.current,
+                  viewport,
+                ),
+              )
+            }
             onFocus={() => focusPanel("ask")}
             // closes the app's copy only — Claude Code is still waiting, and
             // the terminal still shows the picker
