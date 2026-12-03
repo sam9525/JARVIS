@@ -556,6 +556,10 @@ describe("dailyBriefPrompt backfill and open threads", () => {
     expect(text).toContain("D:\\notes");
   });
 
+  it("never starts a second backfill", () => {
+    expect(dailyBriefPrompt(notes, backfill)).toContain("second backfill");
+  });
+
   it("lists open threads word for word in both forms", () => {
     for (const text of [
       dailyBriefPrompt(notes),
@@ -769,12 +773,31 @@ describe("AGENT_GUIDE morning resume", () => {
       "AskUserQuestion",
       "multiSelect",
       "/resume",
-      "resume: true",
+      "title:",
+      '"main"',
+      "start fresh",
       "None",
       "`cap`",
       "at most 3",
     ]) {
       expect(section).toContain(needle);
     }
+    expect(section).not.toContain("resume: true");
+  });
+
+  it("lets a finish that answers the daily briefing reach Morning resume", () => {
+    const turn = AGENT_GUIDE.slice(
+      AGENT_GUIDE.indexOf("## What starts your turn"),
+      AGENT_GUIDE.indexOf("## Finish summary"),
+    );
+    const summary = AGENT_GUIDE.slice(
+      AGENT_GUIDE.indexOf("## Finish summary"),
+      AGENT_GUIDE.indexOf(
+        "\n## ",
+        AGENT_GUIDE.indexOf("## Finish summary") + 1,
+      ),
+    );
+    expect(turn).toContain("Morning resume");
+    expect(summary).toContain("Morning resume");
   });
 });

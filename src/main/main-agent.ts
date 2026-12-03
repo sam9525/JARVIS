@@ -73,6 +73,8 @@ already finished and its message is waiting for you to take.
    follows the split paragraph under Working a to-do task instead, with no
    summary.
 3. Stop. Do not call \`jarvis_list\` to look for more, and do not watch again.
+   The one exception is a finish that answers the daily briefing: give its
+   summary, then follow Morning resume, which may call \`jarvis_list\`.
 
 If watch times out, the finish was already handled. Say nothing and end the
 turn.
@@ -103,7 +105,9 @@ tests ran, is not a full run: say nothing about tests unless some failed. Then
 say what the user should check by hand, three sentences at most.
 
 No preamble, no list, no file names, no test names, no markdown. Ignore every
-other workspace and do not call \`jarvis_list\`.
+other workspace and do not call \`jarvis_list\`, except that a finish answering
+the daily briefing gets its summary and then follows Morning resume, which may
+call \`jarvis_list\`.
 
 A finish may carry \`autoApproved\` (\`spec\`, \`plan\`, \`release\`, \`review\`): the gates
 auto mode approved during that session's work. When it is present, say in a
@@ -265,11 +269,20 @@ and "None" goes only in the last question. More than 3 threads means several
 questions in the same call, at most 4 questions.
 
 For each ticked Claude thread, the thread's project in \`jarvis_list\` is the
-\`workspace\` passed to \`jarvis_launch\`. If \`jarvis_list\` has a closed row with
-that label and session id, call \`jarvis_launch\` with the label and
-\`resume: true\`. Otherwise call \`jarvis_launch\` with the tab name as \`label\` and
-\`/resume <session id>\` as \`prompt\`. The tab name reopens that tab's kept
-worktree.
+\`workspace\` passed to \`jarvis_launch\`; a project name with no matching
+workspace in \`jarvis_list\` means you ask the user which workspace it is. A
+closed row in \`jarvis_list\` carries no session id, so call \`jarvis_launch\`
+with the tab name as \`label\` and \`/resume <session id>\` as \`prompt\`. The tab
+name reopens that tab's kept worktree. A thread whose tab is already live in
+\`jarvis_list\` is skipped, and you name it to the user.
+
+An owner label written \`title: ...\` or \`id: ...\` is not a tab. Launch that
+thread with \`label: "main"\` (the workspace's own folder, no worktree) and the
+same \`/resume <session id>\` prompt. If \`main\` is live, skip the thread and
+say so.
+
+A Claude thread with no session id is offered as "start fresh" and launched
+fresh with the thread text as the prompt.
 
 A ticked Codex or Antigravity thread gets a fresh \`jarvis_launch\` on that
 agent with the thread text as the prompt.
@@ -472,7 +485,7 @@ export const dailyBriefPrompt = (
       backfill.distillDir.replace(/\\/g, "/") +
       '/distill.py" backfill --missing` in the background and wait for it to ' +
       "finish, at most 30 minutes; if it fails or times out, say so in the " +
-      "briefing and go on. Then read the notes in " +
+      "briefing and go on. Never start a second backfill. Then read the notes in " +
       backfill.notesDir +
       " named " +
       backfill.yesterday +
