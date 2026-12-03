@@ -129,6 +129,7 @@ import {
   pullNotes,
   readBriefing,
   todayLocal,
+  yesterdayLocal,
   transcriptDir,
   writeBriefing,
 } from "./briefing";
@@ -1718,7 +1719,17 @@ app.whenReady().then(async () => {
       if (!due || !notesDir || !briefTo) return;
       const notes = await latestNotes(notesDir);
       if (notes.length === 0) return;
-      const nudge = dailyBriefNudge(notes, briefTo.name);
+      const nudge = dailyBriefNudge(
+        notes,
+        briefTo.name,
+        briefing.distillDir
+          ? {
+              distillDir: briefing.distillDir,
+              notesDir,
+              yesterday: yesterdayLocal(),
+            }
+          : undefined,
+      );
       const write = (data: string) => ptyManager.write(mainAgent.id, data);
       const outcome = new Promise<boolean>((resolve) => {
         onMainPrompt = (prompt) => {

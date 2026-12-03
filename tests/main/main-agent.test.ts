@@ -536,6 +536,43 @@ describe("dailyBriefPrompt", () => {
   });
 });
 
+describe("dailyBriefPrompt backfill and open threads", () => {
+  const backfill = {
+    distillDir: "D:\\distiller",
+    notesDir: "D:\\notes",
+    yesterday: "2026-12-02",
+  };
+
+  it("skips the distiller without a backfill", () => {
+    expect(dailyBriefPrompt(notes)).not.toContain("distill.py");
+  });
+
+  it("runs the backfill first, bounded, and names yesterday's notes", () => {
+    const text = dailyBriefPrompt(notes, backfill);
+    expect(text.startsWith("Daily briefing.")).toBe(true);
+    expect(text).toContain('"D:/distiller/distill.py" backfill --missing');
+    expect(text).toContain("30 minutes");
+    expect(text).toContain("2026-12-02");
+    expect(text).toContain("D:\\notes");
+  });
+
+  it("lists open threads word for word in both forms", () => {
+    for (const text of [
+      dailyBriefPrompt(notes),
+      dailyBriefPrompt(notes, backfill),
+    ]) {
+      expect(text).toContain("open thread");
+      expect(text).toContain("word for word");
+    }
+  });
+
+  it("keeps the nudge on one line and carries the backfill prompt", () => {
+    const nudge = dailyBriefNudge(notes, "V", backfill);
+    expect(nudge).not.toContain("\n");
+    expect(nudge).toContain(dailyBriefPrompt(notes, backfill));
+  });
+});
+
 describe("dailyBriefNudge", () => {
   it("fits on one line, since it is typed into a TUI composer", () => {
     expect(dailyBriefNudge(notes, "My Vault")).not.toContain("\n");

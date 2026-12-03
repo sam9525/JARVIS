@@ -348,7 +348,8 @@ function setup(
       if (!over.submits) return null;
       writes.push([key, "<submit-wait>"]);
       if (over.submits === "now") return Promise.resolve(true);
-      if (over.submits === "never") return new Promise<boolean>(() => {});
+      if (over.submits === "never")
+        return new Promise<boolean>(() => undefined);
       return new Promise<boolean>((resolve) =>
         retryResolvers.set(key, () => resolve(true)),
       );

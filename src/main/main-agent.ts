@@ -428,21 +428,45 @@ export function typeNudge(
  * answers anyway. Kept under the abort bound mcp.mjs gives that route. */
 export const LAUNCH_SETTLE_DEADLINE_MS = 20_000;
 
+/** Where the distiller lives and which notes the briefing then reads. */
+export interface Backfill {
+  distillDir: string;
+  notesDir: string;
+  yesterday: string;
+}
+
 /** The prompt the main agent hands to the vault workspace: fixed text plus
  * absolute paths — one note per machine that wrote that day — so the app
  * still composes nothing about the work. The answer is read as text; the main
  * agent's finish summary is what gets spoken. */
-export const dailyBriefPrompt = (notePaths: string[]): string =>
-  "Daily briefing. Read these files and nothing else: " +
-  notePaths.join(", ") +
-  ". They are the same day's notes, one per machine. Their filenames carry " +
+export const dailyBriefPrompt = (
+  notePaths: string[],
+  backfill?: Backfill,
+): string =>
+  (backfill
+    ? 'Daily briefing. First run `python "' +
+      backfill.distillDir.replace(/\\/g, "/") +
+      '/distill.py" backfill --missing` in the background and wait for it to ' +
+      "finish, at most 30 minutes; if it fails or times out, say so in the " +
+      "briefing and go on. Then read the notes in " +
+      backfill.notesDir +
+      " named " +
+      backfill.yesterday +
+      ".md and " +
+      backfill.yesterday +
+      "-*.md; if there are none, read the newest dated notes there instead."
+    : "Daily briefing. Read these files and nothing else: " +
+      notePaths.join(", ") +
+      ".") +
+  " They are the same day's notes, one per machine. Their filenames carry " +
   "the date — if it is not yesterday's, say which day it is from. Then write " +
   "one short briefing across all of them, in three parts. First, the three " +
   "things most worth starting today, each with one reason. Second, for each " +
   "project they mention, what is still open or blocked and its next step. " +
   "Third, any decision, new finding or new risk. Mention finished work only " +
   "when it changes the plan. No counts, no commit IDs, no file names. Say " +
-  "nothing about a project they do not mention.";
+  "nothing about a project they do not mention. Fourth, list every open " +
+  "thread of these notes, each copied with its bold owner prefix word for word.";
 
 /** Typed into the main agent's session on the first launch of a day. The
  * main agent delegates the note to `workspace` — the vault workspace — rather
@@ -452,11 +476,12 @@ export const dailyBriefPrompt = (notePaths: string[]): string =>
 export const dailyBriefNudge = (
   notePaths: string[],
   workspace: string,
+  backfill?: Backfill,
 ): string =>
   "Daily briefing. Do not read the notes yourself. Delegate them to the " +
   workspace +
   " workspace, with exactly this prompt: " +
-  dailyBriefPrompt(notePaths) +
+  dailyBriefPrompt(notePaths, backfill) +
   " If jarvis_list shows it has no session, pass it as the prompt of a " +
   "jarvis_launch for it and do not send it again; otherwise call jarvis_send to " +
   workspace +
