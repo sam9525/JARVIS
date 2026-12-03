@@ -7,6 +7,8 @@ export interface CommitSummary {
   author: string;
   /** commit time, epoch milliseconds */
   at: number;
+  /** local branch names pointing at this commit */
+  branches: string[];
   /** absent when the log ran without counts, after a counted one timed out */
   added?: number;
   removed?: number;
@@ -85,7 +87,7 @@ function parseLog(out: string, counted: boolean): CommitSummary[] {
     .filter(Boolean)
     .map((record) => {
       const [head, ...stats] = record.split("\n");
-      const [hash, short, author, at, subject] = head.split(FIELD);
+      const [hash, short, author, at, refs, subject] = head.split(FIELD);
       let added = 0;
       let removed = 0;
       for (const line of stats) {
@@ -101,16 +103,21 @@ function parseLog(out: string, counted: boolean): CommitSummary[] {
         short,
         author,
         at: Number(at) * 1000,
+        // ref names cannot contain spaces, so ", " never splits a name
+        branches: refs ? refs.split(", ") : [],
         subject,
         ...(counted ? { added, removed } : {}),
       };
     });
 }
 
-/** Newest-first commits of the checked-out branch; `since` is epoch ms. */
+/**
+ * Newest-first commits of the checked-out branch, or of every local branch
+ * and HEAD with `allBranches`; `since` is epoch ms.
+ */
 export function gitLog(
   cwd: string,
-  opts: { limit: number; since?: number },
+  opts: { limit: number; since?: number; allBranches?: boolean },
 ): Promise<GitResult<{ branch: string; commits: CommitSummary[] }>> {
   return attempt({ branch: "", commits: [] }, async () => {
     const limit = Math.max(1, Math.floor(opts.limit));
@@ -118,7 +125,9 @@ export function gitLog(
       "log",
       `--max-count=${limit}`,
       "--no-color",
-      `--format=${RECORD}%H${FIELD}%h${FIELD}%an${FIELD}%ct${FIELD}%s`,
+      "--decorate-refs=refs/heads/",
+      `--format=${RECORD}%H${FIELD}%h${FIELD}%an${FIELD}%ct${FIELD}%D${FIELD}%s`,
+      ...(opts.allBranches ? ["--branches", "HEAD"] : []),
     ];
     if (opts.since !== undefined)
       args.push(`--since=${new Date(opts.since).toISOString()}`);

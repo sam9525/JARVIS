@@ -1523,12 +1523,16 @@ app.whenReady().then(async () => {
   const noFolder = { ok: false, error: "unknown workspace" };
   ipcMain.handle(
     "git-log",
-    (_e, key: string, opts: { limit: number; since?: number }) => {
+    (
+      _e,
+      key: string,
+      opts: { limit: number; since?: number; allBranches?: boolean },
+    ) => {
       const cwd = gitCwd(key);
       const limit = Math.min(Math.max(Number(opts?.limit) || 50, 1), 500);
       const since = Number.isFinite(opts?.since) ? opts.since : undefined;
       return cwd
-        ? gitLog(cwd, { limit, since })
+        ? gitLog(cwd, { limit, since, allBranches: opts?.allBranches === true })
         : { ...noFolder, value: { branch: "", commits: [] } };
     },
   );

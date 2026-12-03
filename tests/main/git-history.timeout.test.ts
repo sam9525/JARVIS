@@ -16,7 +16,7 @@ vi.mock("node:child_process", () => ({
     if (args.includes("rev-parse")) return cb(null, "main\n", "");
     if (args.includes("--numstat") && numstatTimesOut)
       return cb({ killed: true, message: "timeout" }, "", "");
-    const record = `\x1e${"a".repeat(40)}\x1faaaaaaa\x1fT\x1f1700000000\x1fsubject`;
+    const record = `\x1e${"a".repeat(40)}\x1faaaaaaa\x1fT\x1f1700000000\x1f\x1fsubject`;
     return cb(
       null,
       args.includes("--numstat") ? `${record}\n\n3\t1\tf.txt\n` : `${record}\n`,

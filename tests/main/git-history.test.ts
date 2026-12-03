@@ -69,6 +69,54 @@ describe("gitLog", () => {
     expect(r.value.commits[0]).toMatchObject({ added: 0, removed: 0 });
   });
 
+  it("labels the tip of the checked-out branch", async () => {
+    const r = await gitLog(root, { limit: 10 });
+    expect(r.value.commits.map((c) => c.branches)).toEqual([["main"], []]);
+  });
+
+  it("lists other local branches only with allBranches", async () => {
+    git(root, {}, "switch", "-c", "side");
+    await fs.writeFile(path.join(root, "b.txt"), "b\n");
+    commit("on side", "2024-07-01T00:00:00Z");
+    git(root, {}, "switch", "main");
+    const head = await gitLog(root, { limit: 10 });
+    expect(head.value.commits.map((c) => c.subject)).toEqual([
+      "second",
+      "first",
+    ]);
+    const all = await gitLog(root, { limit: 10, allBranches: true });
+    expect(all.value.commits.map((c) => [c.subject, c.branches])).toEqual([
+      ["on side", ["side"]],
+      ["second", ["main"]],
+      ["first", []],
+    ]);
+  });
+
+  it("lists every branch on a shared tip", async () => {
+    git(root, {}, "branch", "other");
+    const r = await gitLog(root, { limit: 1, allBranches: true });
+    expect([...r.value.commits[0].branches].sort()).toEqual(["main", "other"]);
+  });
+
+  it("keeps a comma inside a branch name", async () => {
+    git(root, {}, "branch", "a,b");
+    const r = await gitLog(root, { limit: 1, allBranches: true });
+    expect([...r.value.commits[0].branches].sort()).toEqual(["a,b", "main"]);
+  });
+
+  it("a detached HEAD lists its commits without a HEAD label", async () => {
+    git(root, {}, "switch", "--detach", "HEAD~1");
+    await fs.writeFile(path.join(root, "c.txt"), "c\n");
+    commit("detached", "2024-08-01T00:00:00Z");
+    const r = await gitLog(root, { limit: 10, allBranches: true });
+    expect(r.value.branch).toBe("HEAD");
+    expect(r.value.commits.map((c) => [c.subject, c.branches])).toEqual([
+      ["detached", []],
+      ["second", ["main"]],
+      ["first", []],
+    ]);
+  });
+
   it("fails with an error outside a repo", async () => {
     const plain = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-plain-"));
     try {

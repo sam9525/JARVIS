@@ -186,7 +186,7 @@ const api = {
     ipcRenderer.invoke("list-commands", key),
   gitLog: (
     key: string,
-    opts: { limit: number; since?: number },
+    opts: { limit: number; since?: number; allBranches?: boolean },
   ): Promise<GitResult<{ branch: string; commits: CommitSummary[] }>> =>
     ipcRenderer.invoke("git-log", key, opts),
   gitShow: (
