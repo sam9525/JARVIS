@@ -55,20 +55,21 @@ const CHECKS_REPORT =
   '   Manual checks: pending (I chose "Merge, check later"), then that\n' +
   "   task's list of what I should check by hand.\n";
 
-// Before a gate, two other AIs read the doc; the user picks which findings to fix.
+// Before a gate, three review peers read the doc; the user picks which findings to fix.
 const reviewStep = (doc) =>
-  `Review the ${doc} first: open two review peers with peer_open, claude and\n` +
-  `   antigravity, each told the file path and: read it and the files it\n` +
+  `Review the ${doc} first: open three review peers with peer_open — codex,\n` +
+  `   antigravity, then claude, in that order (no "Open both" question is\n` +
+  `   needed) — each told the file path and: read it and the files it\n` +
   `   touches; report gaps, wrong assumptions about the code, risks and simpler\n` +
-  `   options. peer_wait on each with timeout_seconds 600; if one times out,\n` +
-  `   wait once more, then peer_close it and report it timed out. peer_close\n` +
-  `   every peer that opened. Then ask me with\n` +
+  `   options. Call every peer_wait in the same turn with timeout_seconds 600;\n` +
+  `   if one times out, wait once more, then peer_close it and report it timed\n` +
+  `   out. peer_close every peer that opened. Then ask me with\n` +
   `   AskUserQuestion, header "Review findings", multiSelect, one option per\n` +
   `   finding plus "Fix none (Recommended)"; revise the ${doc} only for the\n` +
   `   findings I choose. If a peer is refused (cap or missing CLI), say so in\n` +
   `   one line, never ask which tab to close, and still wait for, close and\n` +
-  `   use the peer that did open; skip the review and go on to the gate only\n` +
-  `   if neither peer opened.\n   `;
+  `   use the peers that did open; skip the review and go on to the gate only\n` +
+  `   if no peer opened.\n   `;
 
 // Plan tasks marked for Antigravity go to a build peer instead of a Claude implementer.
 const PEER_PLAN_MARK =

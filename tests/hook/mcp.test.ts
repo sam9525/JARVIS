@@ -430,21 +430,29 @@ describe("mcp.mjs", () => {
     expect(description).not.toContain("repo: JARVIS");
   });
 
-  it("jarvis_send's pipelines review each spec and plan with two peers before its gate", async () => {
+  it("jarvis_send's pipelines review each spec and plan with three peers before its gate", async () => {
     const { request } = startMcp(1);
     const res = await request({ jsonrpc: "2.0", id: 45, method: "tools/list" });
     const description: string = res.result.tools[1].description;
+    const flat = description.split(/\s+/).join(" ");
     expect(description.split("peer_open")).toHaveLength(9);
     expect(description.split('header "Review findings"')).toHaveLength(5);
     expect(description.split('"Fix none (Recommended)"')).toHaveLength(5);
     expect(description.split("peer_wait")).toHaveLength(7);
     expect(description.split("peer_close")).toHaveLength(15);
+    expect(flat.split("three review peers")).toHaveLength(5);
+    expect(flat).not.toContain("two review peers");
+    expect(flat.split("codex, antigravity, then claude")).toHaveLength(5);
+    expect(flat.split('no "Open both" question is needed')).toHaveLength(5);
+    expect(flat.split("Call every peer_wait in the same turn")).toHaveLength(5);
     // a refused peer is reported in one line; the ones that opened are still
     // waited for, closed and used, and the review is skipped only when none did
     expect(
       description.split("one line, never ask which tab to close"),
     ).toHaveLength(5);
-    expect(description.split("if neither peer opened")).toHaveLength(5);
+    expect(
+      flat.split("skip the review and go on to the gate only if no peer opened"),
+    ).toHaveLength(5);
     expect(description.split("timeout_seconds 600")).toHaveLength(5);
     expect(description.split("wait once more,")).toHaveLength(5);
     const gates = [
