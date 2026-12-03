@@ -320,7 +320,11 @@ describe("orchestrate routes", () => {
     );
     expect(await res.json()).toEqual({ ok: true });
     expect(orch.sends).toEqual([
-      ["AeroGraph", "fix it", { session: undefined, fresh: false }],
+      [
+        "AeroGraph",
+        "fix it",
+        { session: undefined, fresh: false, followUp: false },
+      ],
     ]);
     close();
   });
@@ -346,7 +350,9 @@ describe("orchestrate routes", () => {
       session: "2",
       worktree: "D:\\a\\.wt\\2",
     });
-    expect(orch.sends).toEqual([["A", "p", { session: "2", fresh: true }]]);
+    expect(orch.sends).toEqual([
+      ["A", "p", { session: "2", fresh: true, followUp: false }],
+    ]);
     close();
   });
 
@@ -404,7 +410,16 @@ describe("orchestrate routes", () => {
       { "x-jarvis": "1" },
     );
     expect(orch.sends).toEqual([
-      ["AeroGraph", "p", { session: undefined, fresh: true, label: "tabs" }],
+      [
+        "AeroGraph",
+        "p",
+        {
+          session: undefined,
+          fresh: true,
+          label: "tabs",
+          followUp: false,
+        },
+      ],
     ]);
     close();
   });
@@ -422,8 +437,30 @@ describe("orchestrate routes", () => {
         { "x-jarvis": "1" },
       );
       expect(orch.sends).toEqual([
-        ["A", "p", { session: undefined, fresh: false }],
+        ["A", "p", { session: undefined, fresh: false, followUp: false }],
       ]);
+      close();
+    },
+  );
+
+  it.each([
+    [true, true],
+    ["true", false],
+    [1, false],
+    [null, false],
+  ])(
+    "send's followUp %s reaches send opts as %s",
+    async (followUp, expected) => {
+      const { port, orch, close } = await start(() => {
+        /* no-op */
+      });
+      await post(
+        port,
+        "/orchestrate/send",
+        JSON.stringify({ workspace: "A", prompt: "p", followUp }),
+        { "x-jarvis": "1" },
+      );
+      expect(orch.sends[0][2]).toHaveProperty("followUp", expected);
       close();
     },
   );
@@ -439,7 +476,7 @@ describe("orchestrate routes", () => {
       { "x-jarvis": "1" },
     );
     expect(orch.sends).toEqual([
-      ["A", "p", { session: undefined, fresh: false }],
+      ["A", "p", { session: undefined, fresh: false, followUp: false }],
     ]);
     close();
   });

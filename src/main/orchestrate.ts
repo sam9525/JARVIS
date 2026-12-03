@@ -218,6 +218,8 @@ export interface SendOptions {
   agent?: AgentId;
   // the fresh session's Claude model; refused without `fresh`
   model?: string;
+  // a send to the main tab clears it first unless this continues the last task
+  followUp?: boolean;
 }
 
 const MODEL_ERROR = `model must be one of ${CLAUDE_MODELS.join(", ")}`;
@@ -1093,6 +1095,29 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         }
       }
       const command = commandWord(prompt);
+      // a new task starts on a clean context; a follow-up keeps the one it has
+      if (
+        command === null &&
+        !opts.followUp &&
+        s.label === MAIN_LABEL &&
+        (s.agent === undefined || s.agent === "claude")
+      ) {
+        const cleared = deps.waitCommand(s.key, "/clear");
+        if (!deliver(s.key, "/clear")) {
+          return {
+            ok: false,
+            error: `${ws.name}'s session ended before delivery`,
+          };
+        }
+        if (!(await cleared)) {
+          return {
+            ok: false,
+            error: `/clear on ${ws.name}'s main tab had not finished — task not sent; check the tab`,
+          };
+        }
+        // the redrawn composer must be reading before the task is typed
+        await deps.waitQuiet(s.key);
+      }
       const ran = command ? deps.waitCommand(s.key, command) : null;
       const confirmed = await deliverConfirmed(s.key, prompt);
       if (!confirmed) {

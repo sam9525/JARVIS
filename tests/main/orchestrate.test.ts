@@ -590,7 +590,9 @@ describe("orchestrate.send", () => {
   // the CR is a separate, later write so the TUI reads it as Enter, not paste
   it("writes the prompt, then the CR, into the only live session", async () => {
     const { orch, writes, delegated } = setup();
-    const out = await orch.send("AeroGraph", "run the packaging fix");
+    const out = await orch.send("AeroGraph", "run the packaging fix", {
+      followUp: true,
+    });
     expect(out).toEqual({ ok: true, session: "main" });
     expect(delegated).toEqual([["d:/aero", "JARVIS"]]);
     expect(writes).toEqual([["d:/aero", "run the packaging fix"]]);
@@ -642,7 +644,9 @@ describe("orchestrate.send", () => {
 
   it("resolves the target name case-insensitively", async () => {
     const { orch, writes } = setup();
-    expect((await orch.send("aerograph", "x")).ok).toBe(true);
+    expect((await orch.send("aerograph", "x", { followUp: true })).ok).toBe(
+      true,
+    );
     expect(writes).toHaveLength(1);
   });
 
@@ -704,7 +708,7 @@ describe("orchestrate.send", () => {
     const { orch, writes, delegated } = setup({
       sessions: [mainOf("d:/vault")],
     });
-    expect(await orch.send("Obsidian-vault", "x")).toEqual({
+    expect(await orch.send("Obsidian-vault", "x", { followUp: true })).toEqual({
       ok: true,
       session: "main",
     });
@@ -719,7 +723,7 @@ describe("orchestrate.send", () => {
   // hasPty passes, then the session dies before the write lands
   it("reports failure and marks nothing when the write is not delivered", async () => {
     const { orch, delegated } = setup({ writeFails: true });
-    const out = await orch.send("AeroGraph", "x");
+    const out = await orch.send("AeroGraph", "x", { followUp: true });
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.error).toContain("ended before delivery");
     expect(delegated).toEqual([]);
@@ -727,7 +731,7 @@ describe("orchestrate.send", () => {
 
   it("writes a multi-line prompt as one paste block, then the CR", async () => {
     const { orch, writes, delegated } = setup();
-    await orch.send("AeroGraph", "a\nb");
+    await orch.send("AeroGraph", "a\nb", { followUp: true });
     expect(writes).toEqual([["d:/aero", PASTED("a\nb")]]);
     vi.runAllTimers();
     expect(writes[1]).toEqual(["d:/aero", "\r"]);
@@ -745,7 +749,9 @@ describe("orchestrate.send", () => {
 
   it("sends no Enter and marks nothing when the paste block fails to write", async () => {
     const { orch, writes, delegated, attempted } = setup({ writeFails: true });
-    expect((await orch.send("AeroGraph", "a\nb")).ok).toBe(false);
+    expect((await orch.send("AeroGraph", "a\nb", { followUp: true })).ok).toBe(
+      false,
+    );
     vi.runAllTimers();
     expect(writes).toEqual([]);
     expect(delegated).toEqual([]);
@@ -758,6 +764,97 @@ describe("orchestrate.send", () => {
     expect(out.ok).toBe(false);
     expect(writes).toEqual([]);
     expect(delegated).toEqual([]);
+  });
+});
+
+describe("orchestrate.send clears the main tab", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("runs /clear and waits for it before the task", async () => {
+    const { orch, writes, commandWaits } = setup();
+    const out = await orch.send("AeroGraph", "run the fix");
+    expect(out).toEqual({ ok: true, session: "main" });
+    expect(commandWaits).toEqual([["d:/aero", "/clear"]]);
+    await vi.runAllTimersAsync();
+    const sent = writes.map(([, data]) => data);
+    const task = sent.indexOf("run the fix");
+    expect(sent.indexOf("<cmd-wait>")).toBeLessThan(sent.indexOf("/clear"));
+    expect(sent.indexOf("/clear")).toBeLessThan(task);
+    expect(sent.indexOf("<wait>")).toBeLessThan(task);
+    expect(sent.at(-1)).toBe("\r");
+    // the fake waits resolve before the 80 ms timers, so the /clear's own CR
+    // lands after the task text and the task's CR is last
+    expect(sent).toEqual([
+      "<cmd-wait>",
+      "/clear",
+      "<wait>",
+      "run the fix",
+      "\r",
+      "\r",
+    ]);
+  });
+
+  it("sends a follow-up without clearing", async () => {
+    const { orch, writes, commandWaits } = setup();
+    await orch.send("AeroGraph", "and then this", { followUp: true });
+    await vi.runAllTimersAsync();
+    expect(commandWaits).toEqual([]);
+    expect(writes).toEqual([
+      ["d:/aero", "and then this"],
+      ["d:/aero", "\r"],
+    ]);
+  });
+
+  it("does not send the task when /clear has not finished", async () => {
+    const { orch, attempted } = setup({ commandFinishes: false });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out).toEqual({
+      ok: false,
+      error:
+        "/clear on AeroGraph's main tab had not finished — task not sent; check the tab",
+    });
+    expect(attempted).not.toContain("run the fix");
+  });
+
+  it("leaves a numbered tab alone", async () => {
+    const { orch, commandWaits, writes } = setup({
+      sessions: [mainOf("d:/aero"), worktreeOf("d:/aero", "2")],
+    });
+    await orch.send("AeroGraph", "next", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(commandWaits).toEqual([]);
+    expect(writes.map(([, data]) => data)).not.toContain("/clear");
+  });
+
+  it("leaves a Codex main tab alone", async () => {
+    const { orch, commandWaits, writes } = setup({
+      sessions: [{ ...mainOf("d:/aero"), agent: "codex" }],
+    });
+    await orch.send("AeroGraph", "go");
+    await vi.runAllTimersAsync();
+    expect(commandWaits).toEqual([]);
+    expect(writes.map(([, data]) => data)).not.toContain("/clear");
+  });
+
+  it("adds no /clear to a slash command", async () => {
+    const { orch, commandWaits, writes } = setup();
+    await orch.send("AeroGraph", "/compact");
+    await vi.runAllTimersAsync();
+    expect(commandWaits).toEqual([["d:/aero", "/compact"]]);
+    expect(writes.map(([, data]) => data)).not.toContain("/clear");
+  });
+
+  it("writes nothing, not even /clear, when a refusal applies", async () => {
+    const { orch, attempted, commandWaits } = setup({
+      pendingInput: ["d:/aero"],
+    });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out.ok).toBe(false);
+    expect(attempted).toEqual([]);
+    expect(commandWaits).toEqual([]);
   });
 });
 
@@ -845,7 +942,7 @@ describe("orchestrate.send with a slash command", () => {
 
   it("does not wait for a plain prompt", async () => {
     const { orch, writes } = setup();
-    const out = await orch.send("AeroGraph", "run the fix");
+    const out = await orch.send("AeroGraph", "run the fix", { followUp: true });
     expect(writes.map((w) => w[1])).not.toContain("<cmd-wait>");
     expect(out).toEqual({ ok: true, session: "main" });
     expect("finished" in out).toBe(false);
@@ -862,7 +959,7 @@ describe("orchestrate.send with a slash command", () => {
 
   it("marks the delivery", async () => {
     const { orch, delivered } = setup();
-    await orch.send("AeroGraph", "run the fix");
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
     expect(delivered).toEqual(["d:/aero"]);
   });
 });
@@ -1921,7 +2018,10 @@ describe("launch with prompt", () => {
 
   it("refuses a send while a prompt is held", async () => {
     const { orch, writes } = await held();
-    const out = await orch.send("FinPulse", "y", { session: "main" });
+    const out = await orch.send("FinPulse", "y", {
+      session: "main",
+      followUp: true,
+    });
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.error).toContain("resume menu");
     orch.resumeMenuKeyed("d:/fin", "\x1b");
@@ -2469,7 +2569,9 @@ describe("closed sessions", () => {
     it("raises nothing when the menu is unlikely", async () => {
       const { orch, asked } = await resumed(false);
       expect(asked).toEqual([]);
-      expect((await orch.send("FinPulse", "hi")).ok).toBe(true);
+      expect((await orch.send("FinPulse", "hi", { followUp: true })).ok).toBe(
+        true,
+      );
     });
 
     it("raises nothing for a launch without resume", async () => {
@@ -2496,7 +2598,9 @@ describe("closed sessions", () => {
       const { orch, asked } = await resumed(true);
       orch.resumeMenuKeyed("d:/fin", "\x1b");
       expect(asked[1]).toMatchObject({ sessionKey: "d:/fin", questions: [] });
-      expect((await orch.send("FinPulse", "hi")).ok).toBe(true);
+      expect((await orch.send("FinPulse", "hi", { followUp: true })).ok).toBe(
+        true,
+      );
     });
 
     it("a key in another session changes nothing", async () => {
@@ -2508,7 +2612,9 @@ describe("closed sessions", () => {
     it("the session's exit opens the gate", async () => {
       const { orch } = await resumed(true);
       orch.resumeMenuEnded("d:/fin");
-      expect((await orch.send("FinPulse", "hi")).ok).toBe(true);
+      expect((await orch.send("FinPulse", "hi", { followUp: true })).ok).toBe(
+        true,
+      );
     });
   });
 });
@@ -2955,7 +3061,7 @@ describe("orchestrate.checkQuiet", () => {
 
   it("queues one quiet finish once an idle session stays silent for QUIET_MS", async () => {
     const { orch, nudges } = setup({ statuses: rows("idle") });
-    await orch.send("AeroGraph", "run the fix");
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
     orch.checkQuiet(T0);
     orch.checkQuiet(T0 + QUIET_MS);
     orch.checkQuiet(T0 + QUIET_MS * 2);
@@ -2970,7 +3076,7 @@ describe("orchestrate.checkQuiet", () => {
 
   it("queues nothing when the session finished in between", async () => {
     const { orch, nudges } = setup({ statuses: rows("idle") });
-    await orch.send("AeroGraph", "run the fix");
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
     orch.checkQuiet(T0);
     orch.publishFinish("d:/aero", "done");
     orch.checkQuiet(T0 + QUIET_MS);
@@ -2988,7 +3094,7 @@ describe("orchestrate.checkQuiet", () => {
   it("restarts the clock when the session was asking", async () => {
     const statuses = rows("idle");
     const { orch, nudges } = setup({ statuses });
-    await orch.send("AeroGraph", "run the fix");
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
     statuses[0].sessions[0].kind = "asking";
     orch.checkQuiet(T0);
     orch.checkQuiet(T0 + QUIET_MS);
@@ -3003,8 +3109,8 @@ describe("orchestrate.checkQuiet", () => {
 
   it("reports one finish for two sends to the same session", async () => {
     const { orch, nudges } = setup({ statuses: rows("idle") });
-    await orch.send("AeroGraph", "first");
-    await orch.send("AeroGraph", "second");
+    await orch.send("AeroGraph", "first", { followUp: true });
+    await orch.send("AeroGraph", "second", { followUp: true });
     orch.checkQuiet(T0);
     orch.checkQuiet(T0 + QUIET_MS);
     orch.checkQuiet(T0 + QUIET_MS * 2);
@@ -3013,7 +3119,7 @@ describe("orchestrate.checkQuiet", () => {
 
   it("says the session has closed when its PTY died without a close", async () => {
     const crashed = setup({ statuses: rows("idle") });
-    await crashed.orch.send("AeroGraph", "run the fix");
+    await crashed.orch.send("AeroGraph", "run the fix", { followUp: true });
     crashed.live.delete("d:/aero");
     crashed.orch.checkQuiet(T0);
     crashed.orch.checkQuiet(T0 + QUIET_MS);
@@ -3026,7 +3132,7 @@ describe("orchestrate.checkQuiet", () => {
 
   it("reports nothing for a session closed through close", async () => {
     const { orch, nudges } = setup({ statuses: rows("idle") });
-    await orch.send("AeroGraph", "run the fix");
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
     await orch.close("AeroGraph", "main");
     orch.checkQuiet(T0);
     orch.checkQuiet(T0 + QUIET_MS);
@@ -3035,7 +3141,7 @@ describe("orchestrate.checkQuiet", () => {
 
   it("reports nothing for a session closed through closeIfIdle", async () => {
     const { orch, nudges } = setup({ statuses: rows("idle") });
-    await orch.send("AeroGraph", "run the fix");
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
     expect(await orch.closeIfIdle("d:/aero")).toBe(true);
     orch.checkQuiet(T0);
     orch.checkQuiet(T0 + QUIET_MS);
@@ -3044,7 +3150,7 @@ describe("orchestrate.checkQuiet", () => {
 
   it("reports nothing for a send forgotten by a close from the UI", async () => {
     const { orch, nudges } = setup({ statuses: rows("idle") });
-    await orch.send("AeroGraph", "run the fix");
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
     orch.forgetSend("d:/aero");
     orch.checkQuiet(T0);
     orch.checkQuiet(T0 + QUIET_MS);
@@ -3055,7 +3161,7 @@ describe("orchestrate.checkQuiet", () => {
     const statuses = rows("idle");
     statuses[0].sessions[0].awaitingBackground = true;
     const { orch, nudges } = setup({ statuses });
-    await orch.send("AeroGraph", "run the fix");
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
     orch.checkQuiet(T0);
     orch.checkQuiet(T0 + QUIET_MS);
     orch.checkQuiet(T0 + QUIET_MS * 2);

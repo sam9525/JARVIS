@@ -604,6 +604,7 @@ export function startListener(
               session: optionalString(p.session),
               fresh: p.fresh === true,
               label: optionalString(p.label),
+              followUp: p.followUp === true,
             };
             const agent = optionalAgent(p.agent);
             if (agent) opts.agent = agent;
