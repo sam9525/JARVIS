@@ -163,7 +163,7 @@ const TOOLS = [
       "jarvis_trust). If it is busy, or the send is refused because the user\n" +
       "has typed text there that is not sent, jarvis_send with fresh: true and a\n" +
       "one-word label.\n" +
-      "A send to the main tab clears its conversation first. Pass followUp: true\n" +
+      "A send to a Claude main tab clears its conversation first. Pass followUp: true\n" +
       "only when the task continues the same to-do task that tab is working on, or\n" +
       "follows up on that tab's last result. Anything else — including a task that\n" +
       "relates only to the tab's last step — is unrelated: leave followUp out.\n" +

@@ -16,6 +16,7 @@ export function createSubmitWait(): {
   };
   return {
     expect(key) {
+      // a second send to the same session ends the first one's wait as unconfirmed
       settle(key, false);
       return new Promise<boolean>((resolve) => waiters.set(key, resolve));
     },

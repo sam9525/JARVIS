@@ -814,14 +814,18 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     key: string,
     prompt: string,
   ): Promise<{ submitted?: boolean } | null> {
-    const submitted =
-      commandWord(prompt) === null ? deps.waitSubmit(key) : null;
-    if (!deliver(key, prompt)) return null;
-    if (!submitted) return {};
     const { workspaceId } = parseSessionKey(
       key,
       deps.getWorkspaces().map((w) => w.id),
     );
+    // a prompt typed into a working session is queued, so no submit hook follows
+    const submitted =
+      commandWord(prompt) === null &&
+      sessionKind(key, workspaceId) !== "working"
+        ? deps.waitSubmit(key)
+        : null;
+    if (!deliver(key, prompt)) return null;
+    if (!submitted) return {};
     return {
       submitted: await confirmSubmit({
         submitted,
@@ -1102,6 +1106,12 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         s.label === MAIN_LABEL &&
         (s.agent === undefined || s.agent === "claude")
       ) {
+        if (kind === "working") {
+          return {
+            ok: false,
+            error: `${ws.name}'s main tab is working — send with fresh: true, or followUp: true to queue on it`,
+          };
+        }
         const cleared = deps.waitCommand(s.key, "/clear");
         if (!deliver(s.key, "/clear")) {
           return {
@@ -1117,6 +1127,27 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         }
         // the redrawn composer must be reading before the task is typed
         await deps.waitQuiet(s.key);
+        // the wait can run long enough for the tab to end or the user to act
+        const clearedNote = " (the tab was cleared; the task was not sent)";
+        if (!deps.hasPty(s.key)) {
+          return {
+            ok: false,
+            error: `${ws.name}'s session ended before delivery${clearedNote}`,
+          };
+        }
+        if (deps.hasPendingInput(s.key)) {
+          return {
+            ok: false,
+            error: `${ws.name}'s session "${s.label}" has text the user has not sent — send with fresh: true instead${clearedNote}`,
+          };
+        }
+        const after = sessionKind(s.key, ws.id);
+        if (after === "asking" || after === "blocked") {
+          return {
+            ok: false,
+            error: `${ws.name}'s session "${s.label}" is ${after}, waiting on the user — ask them to answer it, or send with fresh: true${clearedNote}`,
+          };
+        }
       }
       const ran = command ? deps.waitCommand(s.key, command) : null;
       const confirmed = await deliverConfirmed(s.key, prompt);

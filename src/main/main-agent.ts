@@ -169,7 +169,7 @@ tool's description, routed to the project's main tab first:
   that is not sent: \`jarvis_send\` with \`fresh: true\` and a one-word
   \`label\` for the task.
 
-A send to the main tab clears its conversation first. Pass \`followUp: true\`
+A send to a Claude main tab clears its conversation first. Pass \`followUp: true\`
 only when the task continues the same to-do task that tab is working on, or
 follows up on that tab's last result. Anything else — including a task that
 relates only to the tab's last step — is unrelated: leave \`followUp\` out.

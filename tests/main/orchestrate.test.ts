@@ -846,6 +846,75 @@ describe("orchestrate.send clears the main tab", () => {
     expect(writes.map(([, data]) => data)).not.toContain("/clear");
   });
 
+  const mainRow = (kind: StatusKind) => [
+    status({
+      workspaceId: "d:/aero",
+      sessions: [sessionRow({ key: "d:/aero", kind })],
+    }),
+  ];
+
+  it("refuses a forced /clear into a working main tab before writing", async () => {
+    const { orch, attempted } = setup({ statuses: mainRow("working") });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out).toEqual({
+      ok: false,
+      error:
+        "AeroGraph's main tab is working — send with fresh: true, or followUp: true to queue on it",
+    });
+    expect(attempted).toEqual([]);
+  });
+
+  it("refuses the task when the user types during the clear wait", async () => {
+    const pendingInput: string[] = [];
+    const { orch, attempted } = setup({
+      pendingInput,
+      quiet: () => {
+        pendingInput.push("d:/aero");
+        return undefined;
+      },
+    });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out).toEqual({
+      ok: false,
+      error:
+        'AeroGraph\'s session "main" has text the user has not sent — send with fresh: true instead (the tab was cleared; the task was not sent)',
+    });
+    expect(attempted).not.toContain("run the fix");
+  });
+
+  it("refuses the task when the main tab turns asking during the clear wait", async () => {
+    const statuses = mainRow("idle");
+    const { orch, attempted } = setup({
+      statuses,
+      quiet: () => {
+        statuses[0].sessions[0].kind = "asking";
+        return undefined;
+      },
+    });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out).toEqual({
+      ok: false,
+      error:
+        'AeroGraph\'s session "main" is asking, waiting on the user — ask them to answer it, or send with fresh: true (the tab was cleared; the task was not sent)',
+    });
+    expect(attempted).not.toContain("run the fix");
+  });
+
+  it("refuses the task when the main tab ends during the clear wait", async () => {
+    const { orch, attempted } = setup({ exitsOnKeys: true });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out).toEqual({
+      ok: false,
+      error:
+        "AeroGraph's session ended before delivery (the tab was cleared; the task was not sent)",
+    });
+    expect(attempted).not.toContain("run the fix");
+  });
+
   it("writes nothing, not even /clear, when a refusal applies", async () => {
     const { orch, attempted, commandWaits } = setup({
       pendingInput: ["d:/aero"],
@@ -3644,6 +3713,23 @@ describe("orchestrate.send confirms the submit", () => {
     await vi.runAllTimersAsync();
     expect(await out).toMatchObject({ ok: true });
     expect(crs(writes)).toBe(1);
+  });
+
+  it("treats a send into a working session as queued, not unsent", async () => {
+    const { orch, writes } = setup({
+      ...two,
+      submits: "never",
+      statusKind: "working",
+    });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(await out).toEqual({
+      ok: true,
+      session: "2",
+      worktree: "D:\\aero\\.worktrees\\2",
+    });
+    expect(crs(writes)).toBe(1);
+    expect(writes.map((w) => w[1])).not.toContain("<submit-wait>");
   });
 
   it("does not wait on a slash command", async () => {
