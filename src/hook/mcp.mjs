@@ -278,7 +278,7 @@ const TOOLS = [
         label: {
           type: "string",
           description:
-            "With fresh: one word naming the task, shown as the new tab's name from the start. The session label stays the order word. Ignored without fresh.",
+            "With fresh: one word naming the task. It names the new session, its tab and its worktree folder; a word already in use gets -2, -3… Ignored without fresh.",
         },
         agent: AGENT_PROPERTY,
         model: MODEL_PROPERTY,

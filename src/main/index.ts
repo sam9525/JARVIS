@@ -109,6 +109,7 @@ import {
   MAIN_LABEL,
   MAX_SESSIONS,
   cleanLabel,
+  freeLabel,
   nextLabel,
   parseSessionKey,
   sessionKey,
@@ -647,9 +648,10 @@ app.whenReady().then(async () => {
     // geometry the panel resizes when it attaches, as with the main agent.
     // The orchestrator waits for the new TUI to go quiet itself. A peer's
     // tab brings its own branch, model and permission mode.
-    launch: (ws, label, resumeId, agent, tab, model) =>
+    launch: (ws, label, resumeId, agent, tab, model, unique) =>
       launchSession(ws, {
         label,
+        unique,
         cols: 80,
         rows: 24,
         dangerous: tab?.dangerous ?? false,
@@ -1110,6 +1112,8 @@ app.whenReady().then(async () => {
     ws: Workspace,
     opts: {
       label?: string;
+      // the label names a new session: a taken one gets -2, -3…
+      unique?: boolean;
       cols: number;
       rows: number;
       dangerous: boolean;
@@ -1141,7 +1145,11 @@ app.whenReady().then(async () => {
     const reserved = sessions.reserved(ws.id);
     const registered = sessions.forWorkspace(ws.id);
     const taken = [...registered, ...reserved].map((s) => s.label);
-    const label = cleanLabel(opts.label ?? "") || nextLabel(taken, folders);
+    const cleaned = cleanLabel(opts.label ?? "");
+    const label =
+      opts.unique && cleaned
+        ? freeLabel(cleaned, taken, folders)
+        : cleaned || nextLabel(taken, folders);
     const key = sessionKey(ws.id, label);
     // a key already launching is the same no-op as relaunching a live one
     if (reserved.some((r) => r.key === key))

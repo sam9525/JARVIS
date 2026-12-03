@@ -59,6 +59,8 @@ export interface OrchestrateDeps {
     tab?: TabOptions,
     // a Claude alias; absent means the launch's own default
     model?: string,
+    // the label names a new session: a taken word becomes word-2, word-3…
+    unique?: boolean,
   ) => Promise<{
     ok: boolean;
     key?: string;
@@ -335,7 +337,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     list
       .map((s) => {
         const topic = topicOf(ws.id, s.key);
-        return topic ? `${s.label} (${topic})` : s.label;
+        return topic && topic !== s.label ? `${s.label} (${topic})` : s.label;
       })
       .join(", ");
 
@@ -636,13 +638,22 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     agent?: AgentId,
     tab?: TabOptions,
     model?: string,
+    unique?: boolean,
   ) {
-    const out = await deps.launch(ws, label, resumeId, agent, tab, model);
+    const out = await deps.launch(
+      ws,
+      label,
+      resumeId,
+      agent,
+      tab,
+      model,
+      unique,
+    );
     if (!out.ok || !out.key) {
       if (out.error === "cap") return capError(ws);
       return launchFailure(ws, out.error);
     }
-    if (topic) deps.nameSession(out.key, topic);
+    if (topic) deps.nameSession(out.key, out.label ?? topic);
     // The spawn is synchronous and PTY output arrives as I/O callbacks, which
     // cannot run before this continuation: the waiter exists before the first
     // chunk, as the settle needs.
@@ -957,16 +968,19 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         };
       }
       if (opts.fresh) {
-        // the key keeps the next free number; the label only titles the tab
-        const word = ws.isScratch ? "" : topicWord(opts.label ?? "", ws.name);
+        // the word names the session, its worktree folder and its tab; a
+        // word already in use gets a number suffix
+        const found = ws.isScratch ? "" : topicWord(opts.label ?? "", ws.name);
+        const word = found === MAIN_LABEL ? "" : found;
         const opened = await open(
           ws,
-          undefined,
-          word === MAIN_LABEL ? "" : word,
+          word || undefined,
+          word,
           undefined,
           opts.agent,
           undefined,
           opts.model,
+          Boolean(word),
         );
         if (!opened.ok) return opened;
         const where = {

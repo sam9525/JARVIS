@@ -14,6 +14,7 @@ import {
   type TabOptions,
 } from "../../src/main/orchestrate";
 import { reconcileWorkspaces } from "../../src/main/workspace-reconcile";
+import { freeLabel } from "../../src/shared/session-key";
 import type { Finish } from "../../src/main/orchestrate";
 import type { ClosedSession } from "../../src/main/closed-sessions";
 import type { AskPrompt } from "../../src/main/ask-mapper";
@@ -178,6 +179,7 @@ function setup(
   const launchedAgents: Array<AgentId | undefined> = [];
   const launchedTabs: Array<TabOptions | undefined> = [];
   const launchedModels: Array<string | undefined> = [];
+  const launchedUnique: Array<boolean | undefined> = [];
   const closed: string[] = [];
   const closedAgainst: Array<string | undefined> = [];
   const trustChecked: string[] = [];
@@ -231,8 +233,9 @@ function setup(
     // refused as "cap" at four live sessions
     closedOf: (id) =>
       (over.closedSessions ?? []).filter((c) => c.workspaceId === id),
-    launch: async (ws, label, resumeId, agent, tab, model) => {
+    launch: async (ws, label, resumeId, agent, tab, model, unique) => {
       launched.push([ws.id, label]);
+      launchedUnique.push(unique);
       launchedModels.push(model);
       launchedTabs.push(tab);
       resumedIds.push(resumeId);
@@ -244,7 +247,14 @@ function setup(
         return { ok: false, error: "cap" };
       let n = 1;
       while (mine.some((s) => s.label === String(n))) n++;
-      const name = label ?? String(n);
+      const name =
+        unique && label
+          ? freeLabel(
+              label,
+              mine.map((m) => m.label),
+              [],
+            )
+          : (label ?? String(n));
       const s =
         label === "main"
           ? mainOf(ws.id)
@@ -332,6 +342,7 @@ function setup(
     launchedAgents,
     launchedTabs,
     launchedModels,
+    launchedUnique,
     closed,
     closedAgainst,
     trustChecked,
@@ -855,15 +866,21 @@ describe("orchestrate.send with fresh", () => {
     ]);
   });
 
-  it("names the new tab with the cleaned label before the wait", async () => {
-    const { orch, named, namedAtWrites, writes, launched } = setup();
+  it("names the session, its folder and its tab after the cleaned label", async () => {
+    const { orch, named, namedAtWrites, writes, launched, launchedUnique } =
+      setup();
     const out = orch.send("AeroGraph", "x", { fresh: true, label: "Tabs now" });
     await vi.runAllTimersAsync();
-    expect((await out).ok).toBe(true);
-    expect(launched).toEqual([["d:/aero", undefined]]); // key keeps the number
-    expect(named).toEqual([["d:/aero#1", "tabs"]]);
+    expect(await out).toMatchObject({
+      ok: true,
+      session: "tabs",
+      worktree: "D:\\aero\\.worktrees\\tabs",
+    });
+    expect(launched).toEqual([["d:/aero", "tabs"]]);
+    expect(launchedUnique).toEqual([true]);
+    expect(named).toEqual([["d:/aero#tabs", "tabs"]]);
     expect(namedAtWrites).toEqual([0]);
-    expect(writes[0]).toEqual(["d:/aero#1", "<wait>"]);
+    expect(writes[0]).toEqual(["d:/aero#tabs", "<wait>"]);
   });
 
   it.each([
@@ -905,10 +922,10 @@ describe("orchestrate.send with fresh", () => {
       ok: true,
       trustPrompt: expect.any(String),
     });
-    expect(named).toEqual([["d:/aero#1", "tabs"]]);
+    expect(named).toEqual([["d:/aero#tabs", "tabs"]]);
   });
 
-  it("names two fresh sessions with the same word under different keys", async () => {
+  it("suffixes a second fresh session with the same word", async () => {
     const { orch, named } = setup();
     for (let i = 0; i < 2; i++) {
       const out = orch.send("AeroGraph", "x", { fresh: true, label: "auth" });
@@ -916,8 +933,8 @@ describe("orchestrate.send with fresh", () => {
       await out;
     }
     expect(named).toEqual([
-      ["d:/aero#1", "auth"],
-      ["d:/aero#2", "auth"],
+      ["d:/aero#auth", "auth"],
+      ["d:/aero#auth-2", "auth-2"],
     ]);
   });
 
@@ -1329,6 +1346,17 @@ describe("orchestrate.publishFinish nudges the main agent", () => {
       });
       orch.publishFinish("d:/aero#second", "done");
       await expect(orch.watch(1)).resolves.toMatchObject({ topic: "review" });
+    });
+
+    it("names a session once when its label and topic are the same", async () => {
+      const { orch } = setup({
+        sessions: [mainOf("d:/aero"), worktreeOf("d:/aero", "tabs")],
+        statuses: topicStatus({ tabs: "tabs" }),
+      });
+      const out = await orch.send("AeroGraph", "go", { session: "nope" });
+      expect(out).toMatchObject({ ok: false });
+      expect((out as { error: string }).error).toContain("tabs");
+      expect((out as { error: string }).error).not.toContain("tabs (tabs)");
     });
 
     it("lists the topic", () => {
