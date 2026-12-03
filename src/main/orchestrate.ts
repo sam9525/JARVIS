@@ -25,6 +25,7 @@ import { commandWord } from "./command-wait";
 import { PASTE_END, PASTE_START } from "./pending-input";
 import { readTextFile } from "./read-file";
 import type { SessionInfo } from "./sessions";
+import { confirmSubmit } from "./submit-confirm";
 import { topicWord } from "./transcript-title";
 
 // The orchestrator feature's logic, pure over injected deps — no HTTP, no
@@ -105,6 +106,9 @@ export interface OrchestrateDeps {
   nudgeMain: (workspace: string, tab: string) => void;
   // registers before the write; true when the transcript shows the command ran
   waitCommand: (key: string, word: string) => Promise<boolean>;
+  // registers before the write; null when this session cannot confirm a
+  // submit, else resolves true on its UserPromptSubmit hook
+  waitSubmit: (key: string) => Promise<boolean> | null;
   noteDelivered: (key: string) => void;
   // shows or (no questions) clears the question panel for a session
   ask: (prompt: AskPrompt) => void;
@@ -165,6 +169,8 @@ export type DeliveredResult =
       trustPrompt?: string;
       // set for a slash command: false = the wait ran out before it showed
       finished?: boolean;
+      // set for a confirmed prompt: false = no submit hook arrived after the retries
+      submitted?: boolean;
     }
   | Failure
   | TrustRefusal;
@@ -181,6 +187,8 @@ export type LaunchResult =
       sent?: false;
       // set for a slash command: false = the wait ran out before it showed
       finished?: boolean;
+      // set for a confirmed prompt: false = no submit hook arrived after the retries
+      submitted?: boolean;
     }
   | Failure
   | TrustRefusal;
@@ -790,13 +798,44 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     // Claude Code's TUI treats one arriving chunk as a paste, so a trailing
     // "\r" lands as a newline in the composer instead of submitting. Send the
     // CR as its own write a beat later, after the end marker of a paste block —
-    // indistinguishable from typing Enter.
-    // ponytail: fixed 80ms, not a prompt-ready probe — bump if a busy TUI misses it
-    // ponytail: send has already returned by the time the CR lands, so a session
-    // that dies inside the 80ms leaves the prompt unsubmitted and only surfaces
-    // as the delegate going stale in jarvis_list. Await delivery if that bites.
+    // indistinguishable from typing Enter. deliverConfirmed watches for the
+    // submit hook and presses Enter again when it does not come.
     setTimeout(() => deps.write(key, "\r"), KEY_GAP_MS);
     return true;
+  }
+
+  // Delivers a prompt and, for a non-slash prompt in a session whose hooks
+  // are heard, waits for its submit hook, pressing Enter again when it does
+  // not come. The wait registers before the write so the hook cannot slip past.
+  // Null means the write failed; no `submitted` means nothing could confirm.
+  async function deliverConfirmed(
+    key: string,
+    prompt: string,
+  ): Promise<{ submitted?: boolean } | null> {
+    const submitted =
+      commandWord(prompt) === null ? deps.waitSubmit(key) : null;
+    if (!deliver(key, prompt)) return null;
+    if (!submitted) return {};
+    const { workspaceId } = parseSessionKey(
+      key,
+      deps.getWorkspaces().map((w) => w.id),
+    );
+    return {
+      submitted: await confirmSubmit({
+        submitted,
+        canPress: () => {
+          const kind = sessionKind(key, workspaceId);
+          return (
+            deps.hasPty(key) &&
+            !deps.hasPendingInput(key) &&
+            kind !== "asking" &&
+            kind !== "blocked" &&
+            kind !== "working"
+          );
+        },
+        pressEnter: () => deps.write(key, "\r"),
+      }),
+    };
   }
 
   // Delivers to a session that has just gone quiet. A slash command's wait
@@ -805,11 +844,13 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   async function deliverOpened(
     key: string,
     prompt: string,
-  ): Promise<{ finished?: boolean } | null> {
+  ): Promise<{ finished?: boolean; submitted?: boolean } | null> {
     const command = commandWord(prompt);
     const ran = command ? deps.waitCommand(key, command) : null;
-    if (!deps.hasPty(key) || !deliver(key, prompt)) return null;
-    return ran ? { finished: await ran } : {};
+    if (!deps.hasPty(key)) return null;
+    const delivered = await deliverConfirmed(key, prompt);
+    if (!delivered) return null;
+    return ran ? { finished: await ran } : delivered;
   }
 
   // prompts a resumed session keeps until the user answers its resume menu
@@ -1053,7 +1094,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       }
       const command = commandWord(prompt);
       const ran = command ? deps.waitCommand(s.key, command) : null;
-      if (!deliver(s.key, prompt)) {
+      const confirmed = await deliverConfirmed(s.key, prompt);
+      if (!confirmed) {
         return {
           ok: false,
           error: `${ws.name}'s session ended before delivery`,
@@ -1066,7 +1108,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         ok: true,
         session: s.label,
         ...(s.worktree ? { worktree: s.cwd } : {}),
-        ...(ran ? { finished: await ran } : {}),
+        ...(ran ? { finished: await ran } : confirmed),
       };
     },
 

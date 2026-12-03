@@ -28,6 +28,7 @@ import type {
   SessionStatus,
   Workspace,
   WorkspaceStatus,
+  StatusKind,
 } from "../../src/shared/types";
 
 const PASTED = (body: string) => "\x1b[200~" + body + "\x1b[201~";
@@ -164,6 +165,8 @@ function setup(
     trustWrite?: TrustWrite | null; // trustRoot's answer; null = the agent keeps no list
     closeFails?: boolean; // close answers ok: false and leaves the session live
     initialQueue?: Finish[]; // finishes saved by the last run
+    submits?: "never" | "now" | "afterRetry"; // waitSubmit's answer; unset = null
+    statusKind?: StatusKind; // session "2"'s status in `statuses`
   } = {},
 ) {
   const writes: Array<[string, string]> = [];
@@ -191,13 +194,31 @@ function setup(
   const asked: AskPrompt[] = [];
   const saves: Finish[][] = [];
   const commandWaits: Array<[string, string]> = [];
+  const statuses: WorkspaceStatus[] =
+    over.statuses ??
+    (over.statusKind
+      ? [
+          status({
+            sessions: [
+              sessionRow({
+                key: "d:/aero#2",
+                label: "2",
+                kind: over.statusKind,
+                worktree: true,
+              }),
+            ],
+          }),
+        ]
+      : []);
+  const crWrites = new Map<string, number>();
+  const retryResolvers = new Map<string, () => void>();
   const registered: Sess[] = [...(over.sessions ?? [mainOf("d:/aero")])];
   const live = new Set(
     registered.map((s) => s.key).filter((k) => !over.dead?.includes(k)),
   );
   const orch = createOrchestrator({
     getWorkspaces: () => over.workspaces ?? workspaces,
-    snapshot: () => over.statuses ?? [],
+    snapshot: () => statuses,
     sessionsOf: (id) => registered.filter((s) => s.workspaceId === id),
     hasPty: (key) => live.has(key),
     hasPendingInput: (key) => over.pendingInput?.includes(key) ?? false,
@@ -206,6 +227,11 @@ function setup(
       attempted.push(data);
       if (over.writeFails) return false;
       writes.push([key, data]);
+      if (data === "\r") {
+        const count = (crWrites.get(key) ?? 0) + 1;
+        crWrites.set(key, count);
+        if (count === 2) retryResolvers.get(key)?.();
+      }
       return true;
     },
     markDelegated: (key, by) => {
@@ -318,6 +344,15 @@ function setup(
       writes.push([key, "<cmd-wait>"]);
       return over.commandFinishes ?? true;
     },
+    waitSubmit: (key) => {
+      if (!over.submits) return null;
+      writes.push([key, "<submit-wait>"]);
+      if (over.submits === "now") return Promise.resolve(true);
+      if (over.submits === "never") return new Promise<boolean>(() => {});
+      return new Promise<boolean>((resolve) =>
+        retryResolvers.set(key, () => resolve(true)),
+      );
+    },
     noteDelivered: (key) => {
       delivered.push(key);
     },
@@ -328,6 +363,7 @@ function setup(
   });
   return {
     orch,
+    statuses,
     live,
     writes,
     attempted,
@@ -3439,5 +3475,88 @@ describe("trust for Antigravity and Codex", () => {
     );
     expect((await orch.trust("FinPulse", true)).ok).toBe(false);
     expect(trustRoots).toEqual([]);
+  });
+});
+
+describe("orchestrate.send confirms the submit", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const crs = (writes: Array<[string, string]>) =>
+    writes.filter(([, data]) => data === "\r").length;
+  const two = { sessions: [mainOf("d:/aero"), worktreeOf("d:/aero", "2")] };
+
+  it("presses Enter twice more when no submit arrives, then reports submitted: false", async () => {
+    const { orch, writes } = setup({ ...two, submits: "never" });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(await out).toEqual({
+      ok: true,
+      session: "2",
+      worktree: "D:\\aero\\.worktrees\\2",
+      submitted: false,
+    });
+    expect(crs(writes)).toBe(3);
+  });
+
+  it("writes one Enter when the submit arrives at once", async () => {
+    const { orch, writes } = setup({ ...two, submits: "now" });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: true });
+    expect(crs(writes)).toBe(1);
+  });
+
+  it("writes two Enters when the submit follows the first retry", async () => {
+    const { orch, writes } = setup({ ...two, submits: "afterRetry" });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: true });
+    expect(crs(writes)).toBe(2);
+  });
+
+  it("does not press Enter once the session turns asking", async () => {
+    const { orch, writes, statuses } = setup({
+      ...two,
+      submits: "never",
+      statusKind: "idle",
+    });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.advanceTimersByTimeAsync(100);
+    statuses[0].sessions[0].kind = "asking";
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: false });
+    expect(crs(writes)).toBe(1);
+  });
+
+  it("does not press Enter when the user types into the tab during the wait", async () => {
+    const pendingInput: string[] = [];
+    const { orch, writes } = setup({ ...two, submits: "never", pendingInput });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.advanceTimersByTimeAsync(100);
+    pendingInput.push("d:/aero#2");
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true });
+    expect(crs(writes)).toBe(1);
+  });
+
+  it("does not wait on a slash command", async () => {
+    const { orch, writes } = setup({ ...two, submits: "never" });
+    const out = orch.send("AeroGraph", "/compact", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(await out).toEqual({
+      ok: true,
+      session: "2",
+      worktree: "D:\\aero\\.worktrees\\2",
+      finished: true,
+    });
+    expect(writes.map((w) => w[1])).not.toContain("<submit-wait>");
+  });
+
+  it("reports submitted for a fresh send", async () => {
+    const { orch } = setup({ submits: "now" });
+    const out = orch.send("AeroGraph", "To-do task: x", { fresh: true });
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: true });
   });
 });

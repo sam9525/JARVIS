@@ -51,6 +51,7 @@ import { createOrchestrator, submitPrompt } from "./orchestrate";
 import { createPeerHost } from "./peer-host";
 import { readFinishes, writeFinishes } from "./finish-store";
 import { createCommandWait } from "./command-wait";
+import { createSubmitWait } from "./submit-wait";
 import { createPendingInput } from "./pending-input";
 import { createSettle } from "./settle";
 import { deliverBriefing } from "./brief-delivery";
@@ -622,6 +623,7 @@ app.whenReady().then(async () => {
     writeClosed(userData, next);
   };
   const commandWait = createCommandWait();
+  const submitWait = createSubmitWait();
   const orchestrator = createOrchestrator({
     initialQueue: readFinishes(userData),
     saveQueue: (list) => writeFinishes(userData, list),
@@ -677,6 +679,11 @@ app.whenReady().then(async () => {
     readyState: (key) => readyGate.state(key),
     waitQuiet: (key) => settle.wait(key, LAUNCH_SETTLE_DEADLINE_MS),
     waitCommand: (key, word) => commandWait.expect(key, word),
+    waitSubmit: (key) =>
+      hooksHeardFrom.has(key) &&
+      agentById(sessions.get(key)?.agent).id !== "antigravity"
+        ? submitWait.expect(key)
+        : null,
     // Only a key whose hooks are heard has its feed followed, so only it can clear.
     noteDelivered: (key) => {
       if (hooksHeardFrom.has(key)) commandWait.delivered(key);
@@ -875,6 +882,7 @@ app.whenReady().then(async () => {
         pendingInput.clear(id);
         antigravityTerminal.forget(id);
         commandWait.forget(id);
+        submitWait.forget(id);
         subagentWatch.stop(id);
         orchestrator.resumeMenuEnded(id);
         void peerHost.gone(id);
@@ -992,6 +1000,7 @@ app.whenReady().then(async () => {
     },
     onStatus: (s) => {
       hooksHeardFrom.add(s.sessionKey);
+      if (s.prompt !== undefined) submitWait.seen(s.sessionKey);
       if (s.prompt !== undefined || s.ended !== undefined)
         commandWait.ran(s.sessionKey);
       pushStatus(status.applyStatus(s));
