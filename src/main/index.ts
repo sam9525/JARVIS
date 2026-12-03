@@ -148,6 +148,7 @@ import { staleWorking } from "./stale-tasks";
 import { createTodoStore, fileTodoIO, parseTodos } from "./todos";
 import { lineChanges } from "./git-diff";
 import { readTextFile } from "./read-file";
+import { haikuRunner, summarizeQuestion } from "./question-summary";
 import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
 import { transcriptStart } from "./transcript-start";
@@ -1027,6 +1028,31 @@ app.whenReady().then(async () => {
         orchestrator.mainTurnEnded();
     },
     onAsk: (p) => send("ask", p),
+    // the panel shows the parsed question at once; a Haiku rewrite, when it
+    // comes back, replaces its wording and labels and keeps each reply
+    onTextQuestion: (p, reply) =>
+      void summarizeQuestion(
+        reply,
+        p.questions[0].options.map((o) => o.label),
+        haikuRunner(path.join(userData, "question-summary")),
+      ).then(
+        (s) =>
+          s &&
+          send("ask", {
+            ...p,
+            refined: true,
+            questions: [
+              {
+                ...p.questions[0],
+                question: s.question,
+                options: p.questions[0].options.map((o, i) => ({
+                  ...o,
+                  label: s.labels[i] ?? o.label,
+                })),
+              },
+            ],
+          }),
+      ),
     // a /resume or /clear switches files before the session's next hook
     onSessionStart: (s) => {
       hooksHeardFrom.add(s.sessionKey);
@@ -1093,6 +1119,7 @@ app.whenReady().then(async () => {
     hookReply.reply,
     (key, hookEventName) => readyGate.note(key, hookEventName),
     peerHost,
+    listenerSinks.onTextQuestion,
   );
 
   // Claude Code spawns both of these as its own child processes, so they must

@@ -39,6 +39,9 @@ export interface AskPrompt {
   // "text" marks a question read from a plain reply, not an AskUserQuestion
   // call; "confirm" marks a TUI confirm that lists only its own options
   source?: "text" | "confirm";
+  // main's Haiku rewrite of a text question: same sessionKey, ts and replies,
+  // shorter question and labels
+  refined?: true;
   // the renderer fills this from the session's writes; main never sets it
   docs?: Partial<Record<DocKind, string>>;
 }

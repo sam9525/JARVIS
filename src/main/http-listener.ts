@@ -70,6 +70,8 @@ export interface MapperSinks {
   onEvent(e: ToolEvent): void;
   onStatus(e: StatusEvent): void;
   onAsk?(p: AskPrompt): void;
+  // a text question just sent to onAsk, with the reply it was read from
+  onTextQuestion?(p: AskPrompt, reply: string): void;
   onSessionStart?(s: SessionStart): void;
   getWorkspaces(): Workspace[];
 }
@@ -112,7 +114,16 @@ export function runMappers(
   if (opts.askPanel) {
     try {
       const t = mapTextQuestion(raw, ws);
-      if (t) sinks.onAsk?.(t);
+      if (t) {
+        sinks.onAsk?.(t);
+        if (t.questions.length)
+          sinks.onTextQuestion?.(
+            t,
+            typeof raw.last_assistant_message === "string"
+              ? raw.last_assistant_message
+              : "",
+          );
+      }
     } catch {
       /* text question mapping failed — the other mappers already ran */
     }
@@ -276,11 +287,13 @@ export function startListener(
   autoAnswer?: (raw: RawHookEvent) => unknown | null,
   onHook?: (sessionKey: string, hookEventName: string) => void,
   peers?: PeerRoutes,
+  onTextQuestion?: (p: AskPrompt, reply: string) => void,
 ): http.Server {
   const sinks: MapperSinks = {
     onEvent,
     onStatus,
     onAsk,
+    onTextQuestion,
     onSessionStart,
     getWorkspaces,
   };

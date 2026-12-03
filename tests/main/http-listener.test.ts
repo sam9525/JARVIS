@@ -8,7 +8,7 @@ import * as textQuestion from "../../src/main/text-question-mapper";
 import * as agents from "../../src/main/agents";
 import type { AgentAdapter } from "../../src/main/agents";
 import type { AddressInfo } from "node:net";
-import { startListener } from "../../src/main/http-listener";
+import { runMappers, startListener } from "../../src/main/http-listener";
 import type { StatusEvent, ToolEvent, Workspace } from "../../src/shared/types";
 import { buildWorkspaces } from "../../src/main/workspaces";
 import type { DeliveredResult } from "../../src/main/orchestrate";
@@ -1416,6 +1416,69 @@ describe("the auto-answer reply", () => {
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
     expect(statuses).toHaveLength(1);
+  });
+});
+
+describe("the Haiku rewrite hand-off", () => {
+  const question = "Which one?\n\n1. Fast\n2. Safe";
+  const stop = (message: string) => ({
+    session_id: "s1",
+    cwd: "D:\\vault",
+    hook_event_name: "Stop",
+    last_assistant_message: message,
+  });
+  const sinks = () => {
+    const asks: unknown[] = [];
+    const textQuestions: Array<[unknown, string]> = [];
+    return {
+      asks,
+      textQuestions,
+      onEvent: () => undefined,
+      onStatus: () => undefined,
+      onAsk: (p: unknown) => asks.push(p),
+      onTextQuestion: (p: unknown, reply: string) =>
+        textQuestions.push([p, reply]),
+      getWorkspaces: () => workspaces,
+    };
+  };
+
+  it("a Stop with a plain-text question calls onTextQuestion with the prompt and last_assistant_message", async () => {
+    const textQuestions: Array<[unknown, string]> = [];
+    const asks: unknown[] = [];
+    const server = startListener(
+      0,
+      () => undefined,
+      () => undefined,
+      () => workspaces,
+      stubOrchestrator(),
+      (p) => asks.push(p),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (p, reply) => textQuestions.push([p, reply]),
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    await post(port, stop(question));
+    await vi.waitFor(() => expect(textQuestions).toHaveLength(1));
+    server.close();
+    expect(textQuestions[0][0]).toBe(asks[0]);
+    expect(textQuestions[0][1]).toBe(question);
+  });
+
+  it("a Stop that ends on a statement does not call onTextQuestion", () => {
+    const s = sinks();
+    runMappers(stop("Done."), s, { askPanel: true, offered: false });
+    expect(s.asks).toHaveLength(1);
+    expect(s.textQuestions).toEqual([]);
+  });
+
+  it("onTextQuestion is not called when askPanel is false", () => {
+    const s = sinks();
+    runMappers(stop(question), s, { askPanel: false, offered: false });
+    expect(s.textQuestions).toEqual([]);
   });
 });
 
