@@ -756,3 +756,24 @@ describe("AGENT_GUIDE note lookup model", () => {
     expect(dailyBriefNudge(notes, "My Vault")).not.toContain("sonnet");
   });
 });
+
+describe("AGENT_GUIDE morning resume", () => {
+  it("asks which open threads to resume and handles resume, fresh launch, None and cap", () => {
+    const from = AGENT_GUIDE.indexOf("## Morning resume");
+    expect(from).toBeGreaterThan(-1);
+    const section = AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    );
+    for (const needle of [
+      "AskUserQuestion",
+      "multiSelect",
+      "/resume",
+      "resume: true",
+      "None",
+      "cap",
+    ]) {
+      expect(section).toContain(needle);
+    }
+  });
+});
