@@ -83,6 +83,7 @@ import {
   SETTINGS_Z,
   besideTodos,
   fittedView,
+  fitHeight,
   VIEW_W,
   clampToViewport,
   defaultPanel,
@@ -449,16 +450,8 @@ export default function App() {
   const viewContentHeight = useRef(0);
   const refitView = () => {
     const current = panelState("view");
-    // a minimised view stays minimised through a window resize
-    setPanel("view", {
-      ...fittedView(
-        settings.viewWidth ?? VIEW_W,
-        viewContentHeight.current,
-        viewport,
-        current.z,
-      ),
-      collapsed: current.collapsed,
-    });
+    // a window resize keeps the view where it was put, minimised or not
+    setPanel("view", fitHeight(current, viewContentHeight.current, viewport));
   };
   const refitViewRef = useRef(refitView);
   refitViewRef.current = refitView;
@@ -561,16 +554,23 @@ export default function App() {
     return r;
   }, []);
 
-  const growTodos = useCallback(
-    (px: number) => {
-      const s = panelState("todos");
-      const next = clampToViewport({ ...s, h: s.h + px }, viewport);
-      // at full height the list still overflows; writing an unchanged box
-      // would re-render, re-measure and write again forever
-      if (next.h !== s.h) setPanel("todos", next);
-    },
-    [panels, settings.panels.home, viewport, setPanel],
-  );
+  // the list's natural height; a ref because it changes with every edit and
+  // must not re-render the app
+  const todosContentHeight = useRef(0);
+  const fitTodos = (px: number) => {
+    todosContentHeight.current = px;
+    const s = panelState("todos");
+    const next = fitHeight(s, px, viewport);
+    // an unchanged box would re-render, re-measure and write again forever
+    if (next !== s) setPanel("todos", next);
+  };
+  const fitTodosRef = useRef(fitTodos);
+  fitTodosRef.current = fitTodos;
+  // the window resize clamps the list; its content decides the height again
+  useEffect(() => {
+    if (todosContentHeight.current > 0)
+      fitTodosRef.current(todosContentHeight.current);
+  }, [viewport]);
 
   const todoProjects = useMemo(
     () =>
@@ -2194,7 +2194,7 @@ export default function App() {
             setShowHome(false);
             openWorkspace(ws);
           }}
-          onOverflow={growTodos}
+          onContentHeight={(px) => fitTodosRef.current(px)}
         />
       </Panel>
 

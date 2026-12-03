@@ -97,7 +97,7 @@ export function defaultPanel(id: PanelId, vp: Viewport): PanelState {
       vp,
     );
   if (id === "todos") {
-    // half height, centred; TodoPanel grows it as the list outgrows it
+    // half height, centred; TodoPanel fits it to the list
     const h = Math.round(vp.height * 0.5);
     return clampToViewport(
       {

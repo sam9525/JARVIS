@@ -66,67 +66,53 @@ const $ = (sel: string) => container.querySelector(sel) as HTMLElement;
 const $$ = (sel: string) =>
   [...container.querySelectorAll(sel)] as HTMLElement[];
 const rows = () => $$('[data-testid="todo-row"]');
-describe("TodoPanel growth", () => {
-  // jsdom lays nothing out, so the box sizes are stubbed on the prototype
-  const stub = (client: number, scroll: number) => {
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
-      client,
+describe("TodoPanel content height", () => {
+  // jsdom lays nothing out: a section is 10px plus 20px per row
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return (
+          10 + 20 * this.querySelectorAll('[data-testid="todo-row"]').length
+        );
+      },
     );
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(
-      scroll,
-    );
-  };
+  });
   afterEach(() => vi.restoreAllMocks());
-  const mount = (onOverflow: (px: number) => void) =>
+  const mount = (todos: TodoList, onContentHeight: (px: number) => void) =>
     act(() =>
       root.render(
         <TodoPanel
-          list={list}
+          list={todos}
           projects={[]}
           onOp={ok()}
           onNew={onNew}
           onEdit={onEdit}
-          onOverflow={onOverflow}
+          onContentHeight={onContentHeight}
         />,
       ),
     );
 
-  it("asks for the missing height when the list overflows", () => {
-    stub(200, 260);
-    const onOverflow = vi.fn();
-    mount(onOverflow);
-    expect(onOverflow).toHaveBeenCalledWith(60);
+  it("reports a smaller height when a task is removed", () => {
+    const report = vi.fn();
+    mount(parseTodos("- [ ] a\n- [ ] b\n- [ ] c\n"), report);
+    const first = report.mock.calls.at(0)![0];
+    mount(parseTodos("- [ ] a\n"), report);
+    expect(report.mock.calls.at(-1)![0]).toBeLessThan(first);
   });
 
-  it("asks for nothing when the list fits, or the box is not laid out", () => {
-    const fits = vi.fn();
-    stub(200, 200);
-    mount(fits);
-    const hidden = vi.fn();
-    stub(0, 260);
-    mount(hidden);
-    expect(fits).not.toHaveBeenCalled();
-    expect(hidden).not.toHaveBeenCalled();
+  it("reports a larger height when DONE unfolds", () => {
+    const report = vi.fn();
+    mount(parseTodos("- [ ] a\n- [x] b\n- [x] c\n"), report);
+    const folded = report.mock.calls.at(-1)![0];
+    act(() => ($('[data-testid="todo-done"] button') as HTMLElement).click());
+    expect(report.mock.calls.at(-1)![0]).toBeGreaterThan(folded);
   });
 
-  it("asks nothing when only the owner's callback changes, so a resize holds", () => {
-    stub(200, 260);
-    mount(vi.fn());
+  it("reports nothing new when only the owner's callback changes", () => {
+    mount(list, vi.fn());
     const afterResize = vi.fn();
-    mount(afterResize);
+    mount(list, afterResize);
     expect(afterResize).not.toHaveBeenCalled();
-  });
-
-  it("gives back the height DONE took when it folds again", () => {
-    stub(200, 200);
-    const onOverflow = vi.fn();
-    mount(onOverflow);
-    const doneButton = () =>
-      $('[data-testid="todo-done"] button') as HTMLElement;
-    act(() => doneButton().click());
-    stub(320, 320); // the owner grew the box to fit the done list
-    act(() => doneButton().click());
-    expect(onOverflow).toHaveBeenLastCalledWith(-120);
   });
 });
 

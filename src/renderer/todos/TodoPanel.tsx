@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   projectKey,
   type Todo,
@@ -7,6 +7,7 @@ import {
   type TodoOpResult,
 } from "../../shared/types";
 import { groupTodos } from "./group-todos";
+import { useContentHeight } from "../ui/use-content-height";
 import { taskAge, type AgeTier } from "./task-age";
 
 const NONE = "";
@@ -30,7 +31,7 @@ export default function TodoPanel({
   onEdit,
   onView,
   onOpenProject,
-  onOverflow,
+  onContentHeight,
 }: {
   list: TodoList;
   projects: string[];
@@ -45,9 +46,8 @@ export default function TodoPanel({
   /** a double-clicked row; `project` as for onEdit */
   onView?(todo: Todo, project: string): void;
   onOpenProject?(name: string): void;
-  /** the list is this many px taller than its box; the owner grows the panel.
-   *  Negative when folding DONE gives back the height its unfolding took. */
-  onOverflow?(px: number): void;
+  /** the height the list needs at its natural size; the owner fits the panel to it */
+  onContentHeight?(px: number): void;
 }) {
   const [openFolded, setOpenFolded] = useState(false);
   const [workingFolded, setWorkingFolded] = useState(false);
@@ -56,36 +56,14 @@ export default function TodoPanel({
   // a ref, not dataTransfer: the drop only needs to know which row left, and
   // the group key is what keeps a row inside its own project
   const dragged = useRef<{ todo: Todo; group: string } | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
-  // the owner's callback changes with every panel resize; as an effect dep it
-  // would re-measure mid-drag and grow the panel back past the user's edge
-  const overflowRef = useRef(onOverflow);
-  overflowRef.current = onOverflow;
-
-  // grow-only: a shorter list leaves the panel at the height it has, and only
-  // a change in the content grows it
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    const grow = overflowRef.current;
-    // a box that measures 0 is not laid out; growing it would never converge
-    if (!el || !grow || el.clientHeight === 0) return;
-    const over = el.scrollHeight - el.clientHeight;
-    if (over > 0) grow(over);
-  }, [list, openFolded, workingFolded, doneFolded, error]);
-
-  // the box height before DONE unfolded; folding it again shrinks back to it,
-  // but never grows a box the user made smaller meanwhile
-  const heightBeforeDone = useRef<number | null>(null);
-  const toggleDone = () => {
-    const el = scroller.current;
-    if (doneFolded) heightBeforeDone.current = el?.clientHeight ?? null;
-    else if (el && heightBeforeDone.current !== null) {
-      const extra = el.clientHeight - heightBeforeDone.current;
-      if (extra > 0) overflowRef.current?.(-extra);
-      heightBeforeDone.current = null;
-    }
-    setDoneFolded((v) => !v);
-  };
+  const content = useRef<HTMLDivElement>(null);
+  useContentHeight(content, onContentHeight, [
+    list,
+    openFolded,
+    workingFolded,
+    doneFolded,
+    error,
+  ]);
 
   // the chip for a task: the workspace's spelling when the token names one,
   // the token itself when it names nothing
@@ -304,14 +282,27 @@ export default function TodoPanel({
       }}
     >
       <div className="relative min-h-0 flex-1">
-        <div ref={scroller} className="h-full overflow-y-auto">
-          {section("open", "TO DO", open, openFolded, () =>
-            setOpenFolded((v) => !v),
-          )}
-          {section("working", "WORKING", working, workingFolded, () =>
-            setWorkingFolded((v) => !v),
-          )}
-          {section("done", "DONE", done, doneFolded, toggleDone)}
+        <div className="h-full overflow-y-auto">
+          <div ref={content}>
+            {section("open", "TO DO", open, openFolded, () =>
+              setOpenFolded((v) => !v),
+            )}
+            {section("working", "WORKING", working, workingFolded, () =>
+              setWorkingFolded((v) => !v),
+            )}
+            {section("done", "DONE", done, doneFolded, () =>
+              setDoneFolded((v) => !v),
+            )}
+            {error && (
+              <div
+                data-testid="todo-error"
+                role="alert"
+                className="px-2 pt-1 text-[11.5px] text-ink-dim"
+              >
+                {error}
+              </div>
+            )}
+          </div>
         </div>
         <button
           title="New task (N)"
@@ -321,15 +312,6 @@ export default function TodoPanel({
           +
         </button>
       </div>
-      {error && (
-        <div
-          data-testid="todo-error"
-          role="alert"
-          className="px-2 pt-1 text-[11.5px] text-ink-dim"
-        >
-          {error}
-        </div>
-      )}
     </div>
   );
 }
