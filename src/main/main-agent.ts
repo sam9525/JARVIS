@@ -258,23 +258,26 @@ the newest large top-level \`.jsonl\` there, and launch a fresh session with
 ## Morning resume
 
 When the daily briefing comes back with open threads, ask one AskUserQuestion
-with \`multiSelect: true\`: one option per thread (owner prefix as label, the
+call with \`multiSelect: true\`: one option per thread (owner prefix as label, the
 thread text as description), Claude threads with a session id first, Codex and
-Antigravity threads marked "start fresh", plus an option "None". Above 4
-threads, split into questions of at most 4 options.
+Antigravity threads marked "start fresh". Each question holds at most 3 threads,
+and "None" goes only in the last question. More than 3 threads means several
+questions in the same call, at most 4 questions.
 
-For each ticked Claude thread, the workspace is the thread's project in
-\`jarvis_list\`. If \`jarvis_list\` has a closed row with that label and session
-id, call \`jarvis_launch\` with the label and \`resume: true\`. Otherwise call
-\`jarvis_launch\` with the tab name as \`label\` and \`/resume <session id>\` as
-\`prompt\`. The tab name reopens that tab's kept worktree.
+For each ticked Claude thread, the thread's project in \`jarvis_list\` is the
+\`workspace\` passed to \`jarvis_launch\`. If \`jarvis_list\` has a closed row with
+that label and session id, call \`jarvis_launch\` with the label and
+\`resume: true\`. Otherwise call \`jarvis_launch\` with the tab name as \`label\` and
+\`/resume <session id>\` as \`prompt\`. The tab name reopens that tab's kept
+worktree.
 
 A ticked Codex or Antigravity thread gets a fresh \`jarvis_launch\` on that
 agent with the thread text as the prompt.
 
 On a \`cap\` refusal, tell the user which threads did not start and stop
-launching in that workspace. Never close a session to make room. If nothing is
-ticked, or "None" is picked, start nothing.
+launching in that workspace. Unlike a normal launch, here the agent does not ask
+the user which session to close. Never close a session to make room. If nothing
+is ticked, or "None" is picked, start nothing.
 
 ## Choosing a model
 

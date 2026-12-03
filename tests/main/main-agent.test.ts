@@ -771,7 +771,8 @@ describe("AGENT_GUIDE morning resume", () => {
       "/resume",
       "resume: true",
       "None",
-      "cap",
+      "`cap`",
+      "at most 3",
     ]) {
       expect(section).toContain(needle);
     }
