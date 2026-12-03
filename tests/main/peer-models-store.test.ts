@@ -1,13 +1,13 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   isSafeModel,
   readPeerModels,
   writePeerModel,
 } from "../../src/main/peer-models-store";
-import { chooseModel } from "../../src/main/peer-model-lists";
+import { chooseModel, reviewModelFor } from "../../src/main/peer-model-lists";
 
 describe("peer models store", () => {
   it("returns {} when the file is missing", async () => {
@@ -50,5 +50,28 @@ describe("chooseModel", () => {
   });
   it("defaults on an unsafe saved model with an empty list", () => {
     expect(chooseModel("claude", "--x", [])).toBe("sonnet");
+  });
+});
+
+describe("reviewModelFor", () => {
+  const lists = {
+    claude: [{ id: "sonnet", label: "Sonnet" }],
+    codex: [{ id: "gpt-a", label: "A" }],
+    antigravity: [],
+  };
+  const load = async (c: "claude" | "codex" | "antigravity") => lists[c];
+
+  it("falls back for a claude model the list lacks", async () => {
+    expect(await reviewModelFor("claude", "claude-sonnet-4-6", load)).toBe(
+      "sonnet",
+    );
+  });
+  it("falls back for a codex model missing from the cache list", async () => {
+    expect(await reviewModelFor("codex", "gpt-gone", load)).toBe("gpt-6.2-sol");
+  });
+  it("keeps a safe antigravity model and never loads its list", async () => {
+    const spy = vi.fn(load);
+    expect(await reviewModelFor("antigravity", "gem-x", spy)).toBe("gem-x");
+    expect(spy).not.toHaveBeenCalled();
   });
 });

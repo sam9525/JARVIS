@@ -132,6 +132,7 @@ import {
 import {
   antigravityModels,
   chooseModel,
+  reviewModelFor,
   claudeModels,
   codexModels,
   runAntigravityModels,
@@ -501,9 +502,12 @@ app.whenReady().then(async () => {
     "set-peer-model",
     async (_e, company: PeerCompany, model: string) => {
       if (!peerCompanies.includes(company)) return { error: "unknown company" };
-      const list = await peerModelList(company);
-      if (!list.some((m) => m.id === model) && !isSafeModel(String(model)))
-        return { error: "unsafe model name" };
+      if (typeof model !== "string") return { error: "unsafe model name" };
+      if (!isSafeModel(model)) {
+        const list = await peerModelList(company);
+        if (!list.some((m) => m.id === model))
+          return { error: "unsafe model name" };
+      }
       await writePeerModel(userData, company, model);
       return {};
     },
@@ -787,7 +791,11 @@ app.whenReady().then(async () => {
     deleteBranch: (cwd, branch, into) =>
       deleteMergedPeerBranch(cwd, branch, into),
     reviewModel: async (agent) =>
-      chooseModel(agent, (await readPeerModels(userData))[agent], []),
+      reviewModelFor(
+        agent,
+        (await readPeerModels(userData))[agent],
+        peerModelList,
+      ),
     openTab: (ws, label, agent, tab) =>
       orchestrator.openPeer(ws, label, agent, tab),
     typePrompt: (key, prompt) =>

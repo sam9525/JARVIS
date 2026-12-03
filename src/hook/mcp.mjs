@@ -57,9 +57,9 @@ const CHECKS_REPORT =
 
 // Before a gate, three review peers read the doc; the user picks which findings to fix.
 const reviewStep = (doc) =>
-  `Review the ${doc} first: open three review peers with peer_open — codex,\n` +
+  `Review the ${doc} first: open three review peers with peer_open: codex,\n` +
   `   antigravity, then claude, in that order (no "Open both" question is\n` +
-  `   needed) — each told the file path and: read it and the files it\n` +
+  `   needed), each told the file path and: read it and the files it\n` +
   `   touches; report gaps, wrong assumptions about the code, risks and simpler\n` +
   `   options. Call every peer_wait in the same turn with timeout_seconds 600;\n` +
   `   if one times out, wait once more, then peer_close it and report it timed\n` +

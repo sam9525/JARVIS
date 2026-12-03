@@ -11,7 +11,7 @@ const COMPANIES: { id: Company; name: string }[] = [
 
 export default function ReviewPeersSettings(): React.JSX.Element {
   const [models, setModels] = React.useState<PeerModels | null>(null);
-  // a pick shows at once; the saved value replaces it when the lists load
+  // a pick shows at once and is dropped if saving it fails
   const [picked, setPicked] = React.useState<Partial<Record<Company, string>>>(
     {},
   );
@@ -31,7 +31,17 @@ export default function ReviewPeersSettings(): React.JSX.Element {
 
   const choose = (company: Company, model: string): void => {
     setPicked((p) => ({ ...p, [company]: model }));
-    void window.jarvis.setPeerModel(company, model);
+    const revert = (): void =>
+      setPicked((p) => {
+        const { [company]: _failed, ...rest } = p;
+        return rest;
+      });
+    window.jarvis
+      .setPeerModel(company, model)
+      .then((reply) => {
+        if (reply.error) revert();
+      })
+      .catch(revert);
   };
 
   return (
@@ -39,7 +49,7 @@ export default function ReviewPeersSettings(): React.JSX.Element {
       <div className="border-t border-edge py-2 text-ink-muted">
         Review peers
       </div>
-      <div className="pb-1.5 text-[11.5px] text-ink-dim">
+      <div className="pb-1.5 pt-0.5 text-[11.5px] text-ink-dim">
         The model each review peer opens on, before the Spec and Plan gates.
       </div>
       {COMPANIES.map(({ id, name }) => {

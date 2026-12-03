@@ -85,3 +85,14 @@ export function chooseModel(
   }
   return PEER_MODEL_DEFAULTS[company];
 }
+
+// agy is checked by name only: its list comes from a slow `agy models`, and
+// peer_open must never wait on it
+export async function reviewModelFor(
+  company: PeerCompany,
+  saved: string | undefined,
+  loadList: (company: PeerCompany) => Promise<ModelOption[]>,
+): Promise<string> {
+  const list = company === "antigravity" ? [] : await loadList(company);
+  return chooseModel(company, saved, list);
+}

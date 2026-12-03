@@ -305,6 +305,11 @@ describe("codex command", () => {
     expect(unsafe?.args).not.toContain("-m");
   });
 
+  it("a launch that is not read-only gets no -m", async () => {
+    const cmd = await adapter.command({ ...opts, model: "opus" });
+    expect(cmd?.args).not.toContain("-m");
+  });
+
   it("resumes a session id and ignores anything else", async () => {
     const byId = await adapter.command({ ...opts, resume: UUID });
     const args = byId?.args ?? [];

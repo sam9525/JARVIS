@@ -87,4 +87,28 @@ describe("ReviewPeersSettings", () => {
     expect(setPeerModel).toHaveBeenCalledWith("codex", "gpt-b");
     expect(select("codex").value).toBe("gpt-b");
   });
+
+  const pickGptB = async (): Promise<void> => {
+    await act(async () => root.render(<ReviewPeersSettings />));
+    await act(async () => {
+      const el = select("codex");
+      Object.getOwnPropertyDescriptor(
+        HTMLSelectElement.prototype,
+        "value",
+      )!.set!.call(el, "gpt-b");
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+
+  it("reverts the pick when the save replies with an error", async () => {
+    setPeerModel.mockResolvedValue({ error: "unsafe model name" });
+    await pickGptB();
+    expect(select("codex").value).toBe("gpt-a");
+  });
+
+  it("reverts the pick when the save rejects", async () => {
+    setPeerModel.mockRejectedValue(new Error("ipc"));
+    await pickGptB();
+    expect(select("codex").value).toBe("gpt-a");
+  });
 });
