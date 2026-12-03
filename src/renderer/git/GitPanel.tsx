@@ -113,10 +113,12 @@ export default function GitPanel({
     let live = true;
     (async () => {
       const [log, working] = await Promise.all([
-        window.jarvis.gitLog(folderKey, {
-          limit: LOG_LIMIT,
-          ...(bySession ? { since } : {}),
-        }),
+        window.jarvis.gitLog(
+          folderKey,
+          bySession
+            ? { limit: LOG_LIMIT, since }
+            : { limit: LOG_LIMIT, allBranches: true },
+        ),
         window.jarvis.gitWorking(folderKey),
       ]);
       if (!live) return;
@@ -294,6 +296,27 @@ export default function GitPanel({
                   {c.short} · {relativeTime(c.at, now)}
                   {c.added !== undefined && ` · +${c.added} −${c.removed}`}
                 </span>
+                {c.branches.length > 0 && (
+                  <span
+                    data-testid="git-branch-row"
+                    className="mt-0.5 flex flex-wrap gap-1"
+                  >
+                    {c.branches.map((name) => {
+                      const current = name === listing?.branch;
+                      return (
+                        <span
+                          key={name}
+                          data-testid="git-branch"
+                          data-current={current ? "1" : undefined}
+                          title={name}
+                          className={`max-w-[160px] truncate rounded-[3px] border px-1.5 font-hud text-[10px] ${current ? "border-accent bg-accent/10 text-accent" : "border-edge text-ink-muted"}`}
+                        >
+                          {name}
+                        </span>
+                      );
+                    })}
+                  </span>
+                )}
               </button>
             ))}
           </div>

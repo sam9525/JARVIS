@@ -15,6 +15,7 @@ const commit = (hash: string, subject: string) => ({
   at: Date.now() - 3 * 3600_000,
   added: 4,
   removed: 1,
+  branches: [] as string[],
 });
 
 const DIFF = `diff --git a/src/a.ts b/src/a.ts
@@ -174,7 +175,51 @@ describe("GitPanel", () => {
 
   it("asks for the last 50 commits", async () => {
     await mount(<GitPanel projectKey="p" session={null} />);
-    expect(jarvis.gitLog).toHaveBeenCalledWith("p", { limit: 50 });
+    expect(jarvis.gitLog).toHaveBeenCalledWith("p", {
+      limit: 50,
+      allBranches: true,
+    });
+  });
+
+  it("labels branch tips under the meta line, current branch first-class", async () => {
+    jarvis.gitLog.mockResolvedValue({
+      ok: true,
+      value: {
+        branch: "develop",
+        commits: [
+          {
+            ...commit("aaaaaaa111", "fix: newest"),
+            branches: ["develop", "feature/x"],
+          },
+          commit("bbbbbbb222", "feat: older"),
+        ],
+      },
+    });
+    const h = await mount(<GitPanel projectKey="p" session={null} />);
+    const [tip, older] = [...h.querySelectorAll('[data-testid="git-commit"]')];
+    const chips = [...tip.querySelectorAll('[data-testid="git-branch"]')];
+    expect(chips.map((c) => c.textContent)).toEqual(["develop", "feature/x"]);
+    expect(chips.map((c) => c.getAttribute("data-current"))).toEqual([
+      "1",
+      null,
+    ]);
+    expect(chips[1].getAttribute("title")).toBe("feature/x");
+    expect(older.querySelector('[data-testid="git-branch-row"]')).toBeNull();
+  });
+
+  it("a detached HEAD marks no chip as current", async () => {
+    jarvis.gitLog.mockResolvedValue({
+      ok: true,
+      value: {
+        branch: "HEAD",
+        commits: [
+          { ...commit("aaaaaaa111", "fix: newest"), branches: ["develop"] },
+        ],
+      },
+    });
+    const h = await mount(<GitPanel projectKey="p" session={null} />);
+    const chip = h.querySelector('[data-testid="git-branch"]')!;
+    expect(chip.getAttribute("data-current")).toBeNull();
   });
 
   it("names a deleted file by its old path, never /dev/null", async () => {
