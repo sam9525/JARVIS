@@ -1,5 +1,11 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { summarizeQuestion } from "../../src/main/question-summary";
+import { EventEmitter } from "node:events";
+import {
+  haikuRunner,
+  summarizeQuestion,
+} from "../../src/main/question-summary";
 
 const reply = (obj: unknown) => JSON.stringify({ result: obj });
 
@@ -92,5 +98,56 @@ describe("summarizeQuestion", () => {
       labels: [],
     });
     expect(run.mock.calls[0][0]).not.toMatch(/Option labels/);
+  });
+});
+
+describe("summarizeQuestion error and blank results", () => {
+  it("returns null when the CLI reports is_error", async () => {
+    const run = vi.fn().mockResolvedValue(
+      JSON.stringify({
+        result: '{"question":"x","labels":[]}',
+        is_error: true,
+      }),
+    );
+    expect(await summarizeQuestion("r", [], run)).toBeNull();
+  });
+
+  it("returns null for blank labels", async () => {
+    const run = vi
+      .fn()
+      .mockResolvedValue(reply('{"question":"Q?","labels":["",""]}'));
+    expect(await summarizeQuestion("r", ["A", "B"], run)).toBeNull();
+  });
+
+  it("trims the question and labels", async () => {
+    const run = vi
+      .fn()
+      .mockResolvedValue(reply('{"question":" Q? ","labels":[" Yes "]}'));
+    expect(await summarizeQuestion("r", ["A"], run)).toEqual({
+      question: "Q?",
+      labels: ["Yes"],
+    });
+  });
+});
+
+describe("haikuRunner", () => {
+  it("rejects at the deadline even when the child never closes", async () => {
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new EventEmitter(),
+      stdin: { on: vi.fn(), end: vi.fn() },
+      pid: undefined,
+      kill: vi.fn(),
+    });
+    const spawnFake = vi.fn().mockReturnValue(child);
+    const run = haikuRunner(
+      join(tmpdir(), "question-summary-test"),
+      spawnFake as never,
+    );
+    const outcome = run("hello", 50).then(
+      () => "resolved",
+      (e: Error) => e.message,
+    );
+    expect(await outcome).toBe("claude timed out");
+    expect(child.stdin.end).toHaveBeenCalledWith("hello");
   });
 });

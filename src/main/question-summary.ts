@@ -1,16 +1,33 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
 
 export type RunClaude = (stdin: string, timeoutMs: number) => Promise<string>;
 
 const TIMEOUT_MS = 20_000;
 const MAX_REPLY_CHARS = 8000;
+const MAX_OUTPUT_CHARS = 4 * 1024 * 1024;
 const FLAGS = ["-p", "--model", "haiku", "--output-format", "json"];
+
+type Spawn = typeof spawn;
+
+/** Ends the child and, on Windows, the claude.cmd shim's node child with it. */
+function killTree(child: ChildProcess): void {
+  if (process.platform === "win32" && child.pid !== undefined)
+    execFile(
+      "taskkill",
+      ["/pid", String(child.pid), "/T", "/F"],
+      { windowsHide: true },
+      () => undefined,
+    );
+  else child.kill();
+}
 
 /** Runs `claude -p` with the prompt on stdin only, so the reply text never
  * reaches a command line (`cmd.exe /c` would run anything after a `&`). `cwd`
- * holds no `.claude/settings.local.json`, so no JARVIS hook fires for the call. */
-export function haikuRunner(cwd: string): RunClaude {
+ * holds no `.claude/settings.local.json`, so no JARVIS hook fires for the call.
+ * The promise settles at the deadline from its own timer, whether or not the
+ * child ever closes its pipes. */
+export function haikuRunner(cwd: string, spawnChild: Spawn = spawn): RunClaude {
   return async (stdin, timeoutMs) => {
     await fs.mkdir(cwd, { recursive: true });
     const [file, args] =
@@ -18,16 +35,33 @@ export function haikuRunner(cwd: string): RunClaude {
         ? ["cmd.exe", ["/c", "claude", ...FLAGS]]
         : ["claude", FLAGS];
     return new Promise<string>((resolve, reject) => {
-      const child = execFile(
-        file,
-        args,
-        {
-          cwd,
-          timeout: timeoutMs,
-          windowsHide: true,
-          maxBuffer: 4 * 1024 * 1024,
-        },
-        (err, stdout) => (err ? reject(err) : resolve(stdout)),
+      const child = spawnChild(file, args, { cwd, windowsHide: true });
+      let out = "";
+      let settled = false;
+      const settle = (finish: () => void): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        finish();
+      };
+      const timer = setTimeout(() => {
+        settle(() => reject(new Error("claude timed out")));
+        killTree(child);
+      }, timeoutMs);
+      child.stdout?.on("data", (chunk: Buffer | string) => {
+        out += chunk;
+        if (out.length > MAX_OUTPUT_CHARS) {
+          settle(() => reject(new Error("claude output too large")));
+          killTree(child);
+        }
+      });
+      child.on("error", (err) => settle(() => reject(err)));
+      child.on("close", (code) =>
+        settle(() =>
+          code === 0
+            ? resolve(out)
+            : reject(new Error(`claude exited ${code}`)),
+        ),
       );
       child.stdin?.on("error", () => undefined);
       child.stdin?.end(stdin);
@@ -70,7 +104,11 @@ export async function summarizeQuestion(
 ): Promise<{ question: string; labels: string[] } | null> {
   try {
     const out = await run(buildPrompt(reply, labels), TIMEOUT_MS);
-    const { result } = JSON.parse(out) as { result?: unknown };
+    const { result, is_error } = JSON.parse(out) as {
+      result?: unknown;
+      is_error?: unknown;
+    };
+    if (is_error === true) return null;
     if (typeof result !== "string") return null;
     const parsed = JSON.parse(stripFence(result)) as {
       question?: unknown;
@@ -78,15 +116,18 @@ export async function summarizeQuestion(
     };
     if (typeof parsed.question !== "string" || !parsed.question.trim())
       return null;
-    if (labels.length === 0)
-      return { question: parsed.question.trim(), labels: [] };
+    const question = parsed.question.trim();
+    if (labels.length === 0) return { question, labels: [] };
     if (
       !Array.isArray(parsed.labels) ||
       parsed.labels.length !== labels.length ||
-      !parsed.labels.every((l) => typeof l === "string")
+      !parsed.labels.every((l) => typeof l === "string" && l.trim())
     )
       return null;
-    return { question: parsed.question.trim(), labels: parsed.labels };
+    return {
+      question,
+      labels: (parsed.labels as string[]).map((l) => l.trim()),
+    };
   } catch {
     return null;
   }
