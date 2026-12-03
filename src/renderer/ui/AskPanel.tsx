@@ -32,6 +32,28 @@ export function answerKeys(index: number, options: number): string {
   return "\x1b[A".repeat(options) + "\x1b[B".repeat(index);
 }
 
+/**
+ * The PTY writes for one multi-select answer, one key per entry. Rows are the
+ * options, then "Type something", "Next" and "Chat about this". Up on the
+ * first row wraps but Down clamps on the last, so the walk homes by going to
+ * the bottom and back up. Space toggles a row; Enter on "Next" submits.
+ */
+export function multiSelectKeys(ticked: number[], options: number): string[] {
+  const down = "\x1b[B";
+  const next = options + 1;
+  const keys: string[] = [
+    ...Array<string>(options + 3).fill(down),
+    ...Array<string>(options + 2).fill("\x1b[A"),
+  ];
+  let row = 0;
+  for (const i of [...ticked].sort((a, b) => a - b)) {
+    keys.push(...Array<string>(i - row).fill(down), " ");
+    row = i;
+  }
+  keys.push(...Array<string>(next - row).fill(down), "\r");
+  return keys;
+}
+
 /** The question to show, from questions keyed by session key: this screen's
  *  own session first, else the newest open one in the fleet — a question must
  *  not hide behind the current view. `exclude` names a session whose question
@@ -93,18 +115,18 @@ export default function AskPanel({
   const [sent, setSent] = useState(false);
   const [typed, setTyped] = useState("");
   const [refused, setRefused] = useState<ReplyResult | null>(null);
+  // the current question's ticked options; nothing is written until Send
+  const [ticked, setTicked] = useState<Set<number>>(() => new Set());
   // a second click or Enter while the draft check is pending must not type
   // the reply twice
   const replying = useRef(false);
   const q = prompt.questions[Math.min(index, prompt.questions.length - 1)];
-  // multi-select needs a toggle key this design cannot verify, and a wrong
-  // guess submits a partial answer
   const textMode = prompt.source === "text";
+  const multi = !textMode && q.multiSelect;
   const readOnly =
-    !textMode &&
-    (q.multiSelect ||
-      q.options.some((o) => o.label.trim().toLowerCase() === OTHER));
-  const inert = readOnly || (textMode && sent);
+    !textMode && q.options.some((o) => o.label.trim().toLowerCase() === OTHER);
+  // a sent multi-select answer locks its ticks: the keys are already typed
+  const inert = readOnly || (textMode && sent) || (multi && sent);
 
   // Claude Code lists the options, then its own "Type something." input row.
   // A confirm has no such row, and its list wraps: one Up too many moves the
@@ -136,14 +158,27 @@ export default function AskPanel({
     setSent(true);
   };
 
-  const send = (writes: string[]) => {
-    onAnswer([...writes, "\r", ...submit]);
-    setTyped("");
+  const advance = () => {
     setSent(true);
     if (!last) {
       setIndex(index + 1);
       setSent(false);
+      setTicked(new Set());
     }
+  };
+  const send = (writes: string[]) => {
+    onAnswer([...writes, "\r", ...submit]);
+    setTyped("");
+    advance();
+  };
+  const sendTicked = () => {
+    onAnswer([...multiSelectKeys([...ticked], q.options.length), ...submit]);
+    advance();
+  };
+  const toggle = (i: number) => {
+    const next = new Set(ticked);
+    if (!next.delete(i)) next.add(i);
+    setTicked(next);
   };
   const docKind = docKindOf(q.header);
   const docNodeId = docKind ? prompt.docs?.[docKind] : undefined;
@@ -169,6 +204,7 @@ export default function AskPanel({
     sent,
     refused,
     typed === "",
+    ticked,
   ]);
 
   return (
@@ -186,32 +222,77 @@ export default function AskPanel({
         dangerouslySetInnerHTML={{ __html: inlineHtml(q.question) }}
       />
       <div className="flex flex-col gap-1.5">
-        {q.options.map((o, i) => (
-          <div
-            key={o.label + i}
-            data-testid={`ask-option-${i}`}
-            title={o.description || o.label}
-            onClick={inert ? undefined : () => answer(i)}
-            className={
-              "border border-edge px-3 py-2 " +
-              (inert
-                ? ""
-                : "cursor-pointer transition-colors hover:border-accent")
-            }
-          >
-            <div
-              className="text-[13px] text-ink [&_code]:text-accent-soft"
-              dangerouslySetInnerHTML={{ __html: inlineHtml(o.label) }}
-            />
-            {o.description && (
+        {q.options.map((o, i) => {
+          const tickable = multi && !readOnly;
+          const on = tickable && ticked.has(i);
+          const text = (
+            <>
               <div
-                className="mt-0.5 text-[11px] text-ink-dim [&_code]:text-accent-soft"
-                dangerouslySetInnerHTML={{ __html: inlineHtml(o.description) }}
+                className="text-[13px] text-ink [&_code]:text-accent-soft"
+                dangerouslySetInnerHTML={{ __html: inlineHtml(o.label) }}
               />
-            )}
-          </div>
-        ))}
+              {o.description && (
+                <div
+                  className="mt-0.5 text-[11px] text-ink-dim [&_code]:text-accent-soft"
+                  dangerouslySetInnerHTML={{
+                    __html: inlineHtml(o.description),
+                  }}
+                />
+              )}
+            </>
+          );
+          return (
+            <div
+              key={o.label + i}
+              data-testid={`ask-option-${i}`}
+              title={o.description || o.label}
+              role={tickable ? "checkbox" : undefined}
+              aria-checked={tickable ? on : undefined}
+              aria-disabled={tickable ? inert : undefined}
+              onClick={
+                inert ? undefined : () => (tickable ? toggle(i) : answer(i))
+              }
+              className={
+                "border px-3 py-2 " +
+                (on ? "border-accent/60 " : "border-edge ") +
+                (tickable ? "flex items-start gap-2.5 " : "") +
+                (inert
+                  ? ""
+                  : "cursor-pointer transition-colors hover:border-accent")
+              }
+            >
+              {tickable ? (
+                <>
+                  <span
+                    className={
+                      "mt-0.5 grid size-3.5 flex-none place-items-center border text-[10px] leading-none text-accent " +
+                      (on ? "border-accent bg-accent/15" : "border-edge")
+                    }
+                  >
+                    {on ? "✓" : ""}
+                  </span>
+                  <div className="min-w-0">{text}</div>
+                </>
+              ) : (
+                text
+              )}
+            </div>
+          );
+        })}
       </div>
+      {multi && !readOnly && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            data-testid="ask-send"
+            disabled={ticked.size === 0 || sent}
+            onClick={sendTicked}
+            className="cursor-pointer rounded border border-accent px-2.5 py-0.5 text-[11.5px] text-accent disabled:cursor-default disabled:opacity-40"
+          >
+            Send
+          </button>
+        </div>
+      )}
       {onOpenDoc && docKind && typeof docNodeId === "string" && (
         <button
           type="button"
@@ -230,7 +311,7 @@ export default function AskPanel({
           <span className={LBL_CY}>open ›</span>
         </button>
       )}
-      {!readOnly && !confirm && (
+      {!readOnly && !confirm && !multi && (
         <input
           data-testid="ask-typed"
           value={typed}

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 // values handed to the next useState calls in order: index, sent, typed,
-// refused
+// refused, ticked
 const seeded = vi.hoisted(() => [] as any[]);
 
 vi.mock("react", async () => {
@@ -25,7 +25,11 @@ vi.mock("react", async () => {
   };
 });
 
-import AskPanel, { answerKeys, pickAsk } from "../../src/renderer/ui/AskPanel";
+import AskPanel, {
+  answerKeys,
+  multiSelectKeys,
+  pickAsk,
+} from "../../src/renderer/ui/AskPanel";
 import type { AskPrompt } from "../../src/main/ask-mapper";
 
 // depth-first, source order
@@ -244,19 +248,21 @@ describe("AskPanel", () => {
     ).toBeUndefined();
   });
 
-  it("gives a multi-select question no click target", () => {
-    const tree = (
-      <AskPanel
-        prompt={prompt({ multiSelect: true })}
-        workspaceName="jarvis"
-        onAnswer={() => {}}
-      />
-    ) as any;
-    const rows = walk(tree.type(tree.props)).filter((n: any) =>
-      n?.props?.["data-testid"]?.startsWith?.("ask-option-"),
-    );
-    expect(rows).toHaveLength(2);
-    for (const r of rows) expect(r.props.onClick).toBeUndefined();
+  it("walks a multi-select list to the bottom, up to the top, ticks, then Next", () => {
+    const D = "\x1b[B";
+    const U = "\x1b[A";
+    const home = [...Array(6).fill(D), ...Array(5).fill(U)];
+    expect(multiSelectKeys([0, 2], 3)).toEqual([
+      ...home,
+      " ",
+      D,
+      D,
+      " ",
+      D,
+      D,
+      "\r",
+    ]);
+    expect(multiSelectKeys([1], 3)).toEqual([...home, D, " ", D, D, D, "\r"]);
   });
 
   describe("doc preview row", () => {
@@ -358,8 +364,10 @@ describe("AskPanel", () => {
     });
 
     it("follows the current question", () => {
-      // rowOf renders twice, each render reads index, sent, typed, refused
-      seeded.push(1, false, "", false, 1, false, "", false);
+      // rowOf renders twice, each render reads index, sent, typed, refused,
+      // ticked
+      const none = new Set<number>();
+      seeded.push(1, false, "", false, none, 1, false, "", false, none);
       const { html } = rowOf(
         docPrompt(["Spec", "Plan"], {
           spec: path,
