@@ -2,6 +2,8 @@
 // main-agent workspace via .mcp.json; it proxies its tools to the app's localhost
 // listener and knows nothing about the app beyond two URLs. Hand-rolled
 // newline-delimited JSON-RPC, same school as forward.mjs — no SDK dependency.
+import { postJson } from "./post-json.mjs";
+
 const PORT = process.env.JARVIS_PORT ?? 4599;
 const BASE = `http://127.0.0.1:${PORT}`;
 // overrides every request's bound, so tests can reach the timeout path quickly
@@ -506,15 +508,14 @@ const TOOLS = [
   },
 ];
 
-async function post(path, body, timeoutMs = 1500) {
-  const res = await fetch(`${BASE}${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-jarvis": "1" },
-    body: JSON.stringify(body ?? {}),
-    signal: AbortSignal.timeout(TIMEOUT_MS || timeoutMs), // never hang the orchestrating session
-  });
-  return res.json();
-}
+const post = (path, body, timeoutMs = 1500) =>
+  // the bound keeps a silent app from hanging the orchestrating session
+  postJson(
+    `${BASE}${path}`,
+    { "x-jarvis": "1" },
+    body,
+    TIMEOUT_MS || timeoutMs,
+  );
 
 const textResult = (text, isError) =>
   isError
@@ -711,6 +712,11 @@ async function callTool(name, args) {
           "in progress — check jarvis_list before launching or sending again",
         true,
       );
+    // a watch that outlasts its bound is the same answer the app gives at its end
+    if (name === "jarvis_watch" && err?.name === "TimeoutError")
+      return textResult(JSON.stringify({ timeout: true }, null, 2));
+    if (err?.name === "TimeoutError")
+      return textResult(`${name} timed out waiting for the JARVIS app`, true);
     return textResult(
       `JARVIS app is not reachable on 127.0.0.1:${PORT} — is it running?`,
       true,

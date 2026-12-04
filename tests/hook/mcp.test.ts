@@ -1294,6 +1294,38 @@ describe("mcp.mjs", () => {
     server.close();
   }, 15000);
 
+  it("jarvis_watch that outlasts its bound returns a timeout, not 'not reachable'", async () => {
+    const { server, port } = await startStubServer(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      return {};
+    });
+    const { request } = startMcp(port, { JARVIS_TIMEOUT_MS: "200" });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_watch", arguments: { timeout_seconds: 5 } },
+    });
+    expect(JSON.parse(res.result.content[0].text)).toEqual({ timeout: true });
+    expect(res.result.isError).toBeFalsy();
+    server.closeAllConnections();
+    server.close();
+  });
+
+  it("names the app as not reachable only when nothing listens", async () => {
+    const { server, port } = await startStubServer(() => ({}));
+    server.close();
+    const { request } = startMcp(port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_todos", arguments: {} },
+    });
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toContain("not reachable");
+  });
+
   it("reports a say failure as a tool error", async () => {
     const { server, port } = await startStubServer(() => ({
       ok: false,

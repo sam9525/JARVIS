@@ -157,6 +157,31 @@ describe("peer.mjs", () => {
     }
   });
 
+  it("peer_wait that outlasts its bound returns a timeout, not 'not reachable'", async () => {
+    // the app never answers; peer_wait's own bound is timeout_seconds + 5 s
+    const server = http.createServer((req) => req.resume());
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    servers.push(server);
+    const request = startPeer((server.address() as AddressInfo).port, "s1");
+    const res = await request(
+      call("peer_wait", { peer: "p1", timeout_seconds: 1 }),
+    );
+    expect(JSON.parse(res.result.content[0].text)).toEqual({ timeout: true });
+    expect(res.result.isError).toBeFalsy();
+    server.closeAllConnections();
+  }, 15000);
+
+  it("says the app is not reachable when nothing listens", async () => {
+    const server = http.createServer();
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as AddressInfo).port;
+    await new Promise((r) => server.close(r));
+    const request = startPeer(port, "s1");
+    const res = await request(call("peer_close", { peer: "p1" }));
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toContain("not reachable");
+  });
+
   it("returns an error and sends nothing without JARVIS_SESSION", async () => {
     const { seen, port } = await startStub({ ok: true });
     const request = startPeer(port, null);

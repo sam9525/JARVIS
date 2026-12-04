@@ -2,6 +2,8 @@
 // via --mcp-config; it lets the session open reviewer and build sessions and
 // proxies to the app's localhost listener. Hand-rolled newline-delimited
 // JSON-RPC, same school as mcp.mjs — no SDK dependency.
+import { postJson } from "./post-json.mjs";
+
 const PORT = process.env.JARVIS_PORT ?? 4599;
 const BASE = `http://127.0.0.1:${PORT}`;
 const WAIT_MAX_SECONDS = 1800;
@@ -105,19 +107,13 @@ const textResult = (text, isError) =>
     ? { content: [{ type: "text", text }], isError: true }
     : { content: [{ type: "text", text }] };
 
-async function post(route, body, timeoutMs) {
-  const res = await fetch(`${BASE}${route}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-jarvis": "1",
-      "x-jarvis-session": process.env.JARVIS_SESSION,
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  return res.json();
-}
+const post = (route, body, timeoutMs) =>
+  postJson(
+    `${BASE}${route}`,
+    { "x-jarvis": "1", "x-jarvis-session": process.env.JARVIS_SESSION },
+    body,
+    timeoutMs,
+  );
 
 async function call(route, body, timeoutMs, failure) {
   const out = await post(route, body, timeoutMs);
@@ -167,7 +163,12 @@ async function callTool(name, args) {
         "peer_close failed",
       );
     return textResult(`unknown tool: ${name}`, true);
-  } catch {
+  } catch (err) {
+    // a wait that outlasts its bound is the same answer the app gives at its end
+    if (err?.name === "TimeoutError")
+      return name === "peer_wait"
+        ? textResult(JSON.stringify({ timeout: true }, null, 2))
+        : textResult(`${name} timed out waiting for the JARVIS app`, true);
     return textResult(
       `JARVIS app is not reachable on 127.0.0.1:${PORT} — is it running?`,
       true,
