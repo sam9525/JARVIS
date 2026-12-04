@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   MAIN_LABEL,
-  MAX_SESSIONS,
   sessionKey,
   parseSessionKey,
   cleanLabel,
@@ -12,9 +11,8 @@ import {
 } from "../../src/shared/session-key";
 
 describe("session key constants", () => {
-  it("names the main label and caps sessions per workspace", () => {
+  it("names the main label", () => {
     expect(MAIN_LABEL).toBe("main");
-    expect(MAX_SESSIONS).toBe(4);
   });
 });
 

@@ -178,19 +178,31 @@ describe("SessionTabs", () => {
     ]);
   });
 
-  it("offers + below the cap and hides it at 4 tabs", () => {
+  it("shows + with one tab", () => {
     render({ tabs: [tab("w", "main")], onNew: vi.fn() });
     expect(newButton()).not.toBeNull();
+  });
+
+  it.each([4, 8])("shows + with %i tabs", (count) => {
     render({
-      tabs: [
-        tab("w", "main"),
-        tab("w#1", "1"),
-        tab("w#2", "2"),
-        tab("w#3", "3"),
-      ],
+      tabs: Array.from({ length: count }, (_, i) =>
+        tab(i ? `w#${i}` : "w", i ? String(i) : "main"),
+      ),
       onNew: vi.fn(),
     });
-    expect(newButton()).toBeNull();
+    expect(newButton()).not.toBeNull();
+  });
+
+  it("8 tabs keep the status dot", () => {
+    render({
+      tabs: Array.from({ length: 8 }, (_, i) =>
+        tab(i ? `w#${i}` : "w", i ? String(i) : "main"),
+      ),
+      onNew: vi.fn(),
+    });
+    expect(
+      container.querySelectorAll('[data-testid="session-dot"]'),
+    ).toHaveLength(8);
   });
 
   it("offers no + without onNew", () => {

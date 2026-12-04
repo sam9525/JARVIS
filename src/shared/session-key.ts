@@ -1,5 +1,4 @@
 export const MAIN_LABEL = "main";
-export const MAX_SESSIONS = 4;
 
 export const LABEL_MAX_LENGTH = 20;
 const KEY_SEPARATOR = "#";

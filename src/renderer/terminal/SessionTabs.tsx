@@ -2,9 +2,11 @@ import React, { useMemo, useRef } from "react";
 import Segmented from "../ui/Segmented";
 import { AGENT_MARK, LBL_DIM } from "../ui/hud";
 import { AGENT_LABELS } from "../../shared/agent-labels";
-import { MAX_SESSIONS } from "../../shared/session-key";
 import { PILL } from "./status-colours";
 import type { AgentId, StatusKind } from "../../shared/types";
+
+// tab count from which the strip is too narrow for hint text
+const HINT_TAB_LIMIT = 4;
 
 const Dot = ({ kind }: { kind: StatusKind }) => (
   <span
@@ -68,10 +70,10 @@ export default function SessionTabs({
   tabsRef.current = tabs;
   const canClose = onClose !== undefined;
   // words give way to width: the state is spelled out with two tabs, hints
-  // last until the cap, and the dot always stays
+  // last until HINT_TAB_LIMIT tabs, and the dot always stays
   const top = tabs.filter((t) => !t.parent);
   const spellKind = top.length === 2;
-  const showHints = top.length < MAX_SESSIONS;
+  const showHints = top.length < HINT_TAB_LIMIT;
   const shape = tabs
     .map((t) =>
       [t.key, t.label, t.kind, t.main, t.hint, t.agent, t.parent, t.done].join(
@@ -171,7 +173,7 @@ export default function SessionTabs({
           strip={fit ? "fit" : "fill"}
         />
       )}
-      {onNew && top.length < MAX_SESSIONS && (
+      {onNew && (
         <button
           data-testid="session-new"
           title="New session"

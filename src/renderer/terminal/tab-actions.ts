@@ -1,5 +1,3 @@
-import { MAX_SESSIONS } from "../../shared/session-key";
-
 export type NoticeAction = { label: string; run: () => void };
 
 /**
@@ -49,11 +47,7 @@ export function openSessionTab(
     .ptyLaunch(ownerId, null, size.cols, size.rows)
     .then((r) => {
       if (r.ok && r.key) return deps.select(r.key);
-      deps.notify(
-        r.error === "cap"
-          ? `${MAX_SESSIONS} sessions are already open`
-          : `Could not open a session${r.error ? `: ${r.error}` : ""}`,
-      );
+      deps.notify(`Could not open a session${r.error ? `: ${r.error}` : ""}`);
     })
     .catch((err) => deps.notify(`Could not open a session: ${err}`));
 }
