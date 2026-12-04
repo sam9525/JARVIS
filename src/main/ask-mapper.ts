@@ -89,7 +89,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 // tool_response and echoes them in tool_input. A reply that is not exactly one
 // of the question's offered labels (free text, a multi-select join) is dropped,
 // so a caller can trust every label it gets.
-function toAnswers(raw: RawHookEvent): AskAnswer[] {
+export function toAnswers(raw: RawHookEvent): AskAnswer[] {
   const response = isRecord(raw.tool_response) ? raw.tool_response : {};
   const input = isRecord(raw.tool_input) ? raw.tool_input : {};
   const questions = toQuestions(response.questions ?? input.questions);

@@ -19,6 +19,7 @@ export interface RawHookEvent {
   error?: unknown; // StopFailure only: the API error type
   last_assistant_message?: string; // Stop only; the final assistant text of the turn
   background_tasks?: unknown; // Stop only; tasks still running when the turn ends. Read by status-mapper.ts
+  source?: string; // SessionStart only: startup | resume | clear | compact
   prompt?: string; // UserPromptSubmit only; read by status-mapper.ts
   transcript_path?: string; // Stop only; read by status-mapper.ts for the topic
 }

@@ -15,7 +15,7 @@ function askHeader(input: Record<string, unknown>): string {
   return typeof h === "string" && h ? h : "AskUserQuestion";
 }
 
-const STAGE_BY_SKILL: Record<string, PipelineStage> = {
+export const STAGE_BY_SKILL: Record<string, PipelineStage> = {
   brainstorming: "Spec",
   "writing-plans": "Plan",
   "subagent-driven-development": "Build",

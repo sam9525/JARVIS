@@ -186,8 +186,45 @@ export type PanelId =
   | "todos"
   | "compose"
   | "view"
-  | "git";
+  | "git"
+  | "progress";
 export type LayoutId = "home" | "workspace";
+
+export type PipelineStep =
+  | "spec"
+  | "spec-review"
+  | "spec-gate"
+  | "plan"
+  | "plan-review"
+  | "plan-gate"
+  | "build"
+  | "manual-check"
+  | "merge";
+
+export const PIPELINE_STEPS: readonly PipelineStep[] = [
+  "spec",
+  "spec-review",
+  "spec-gate",
+  "plan",
+  "plan-review",
+  "plan-gate",
+  "build",
+  "manual-check",
+  "merge",
+];
+
+export interface Pipeline {
+  sessionKey: string;
+  workspaceId: string;
+  sessionId: string;
+  step: PipelineStep;
+  from: PipelineStep; // first step this pipeline saw
+  buildStartedAt?: number; // epoch ms, set on entry into build only
+  plan?: string; // planKey of the bound plan
+  planLocked?: boolean; // true once step is build: later Reads do not rebind
+  build?: { done: number; total: number };
+  ts: number;
+}
 
 /**
  * A mouth marked on a head model: a centre and three half-extents in the
