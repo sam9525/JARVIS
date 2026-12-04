@@ -9,7 +9,7 @@ function registryWithLive(workspaceId: string, labels: string[]) {
       key: `${workspaceId}#${label}`,
       workspaceId,
       label,
-      cwd: "D:\repo",
+      cwd: "D:\\repo",
       worktree: true,
       delegated: false,
     });
