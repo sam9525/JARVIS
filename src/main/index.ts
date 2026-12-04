@@ -106,15 +106,8 @@ import {
   worktreePath,
 } from "./worktrees";
 import { sweepWorktrees } from "./worktree-sweep";
-import {
-  MAIN_LABEL,
-  MAX_SESSIONS,
-  cleanLabel,
-  freeLabel,
-  nextLabel,
-  parseSessionKey,
-  sessionKey,
-} from "../shared/session-key";
+import { claimSession } from "./claim-session";
+import { MAIN_LABEL, parseSessionKey, sessionKey } from "../shared/session-key";
 import { readAiTitle, topicWord } from "./transcript-title";
 import { readsTopic } from "./topic-read";
 import { followsSubagents } from "./subagent-follow";
@@ -1250,25 +1243,10 @@ app.whenReady().then(async () => {
     const folders = gitRepo ? await existingWorktreeFolders(ws.rootPath) : [];
     // From here to the reservation nothing awaits, so a launch running
     // concurrently either sees this one's reservation or has already made its
-    // own: labels stay distinct and the cap holds.
-    const reserved = sessions.reserved(ws.id);
-    const registered = sessions.forWorkspace(ws.id);
-    const taken = [...registered, ...reserved].map((s) => s.label);
-    const cleaned = cleanLabel(opts.label ?? "");
-    const label =
-      opts.unique && cleaned
-        ? freeLabel(cleaned, taken, folders)
-        : cleaned || nextLabel(taken, folders);
-    const key = sessionKey(ws.id, label);
-    // a key already launching is the same no-op as relaunching a live one
-    if (reserved.some((r) => r.key === key))
-      return { ok: true, hooksOk: true, key, label };
-    const live =
-      registered.filter((s) => ptyManager.has(s.key)).length + reserved.length;
-    // relaunching a live key is a no-op in the pty manager, never a refusal
-    if (!ptyManager.has(key) && live >= MAX_SESSIONS)
-      return { ok: false, hooksOk: false, key, label, error: "cap" };
-    sessions.reserve({ key, workspaceId: ws.id, label });
+    // own: labels stay distinct.
+    const claim = claimSession(sessions, ws.id, opts, folders);
+    const { key, label } = claim;
+    if (claim.launching) return { ok: true, hooksOk: true, key, label };
     try {
       return await startSession(ws, key, label, gitRepo, opts);
     } finally {
