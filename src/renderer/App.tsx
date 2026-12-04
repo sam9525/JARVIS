@@ -73,6 +73,9 @@ import TodoComposer, { type ComposeRequest } from "./todos/TodoComposer";
 import TodoToggle from "./todos/TodoToggle";
 import GitPanel, { type GitOpenRequest, type GitSession } from "./git/GitPanel";
 import GitToggle from "./git/GitToggle";
+import ProgressPanel, { type ProgressView } from "./progress/ProgressPanel";
+import ProgressToggle from "./progress/ProgressToggle";
+import { progressTabs } from "./progress/progress-rows";
 import { gitProjectOf } from "./git/git-project";
 import type { GitTarget } from "./session-screen/git-target";
 import { nextViewState } from "./todos/view-geometry";
@@ -711,6 +714,10 @@ export default function App() {
   statusesRef.current = statuses;
 
   const [showGit, setShowGit] = useState(false);
+  const [showProgress, setShowProgress] = useState(false);
+  // mounted from the first open on, so the panel keeps its content while the
+  // exit plays
+  const [progressMounted, setProgressMounted] = useState(false);
   const [gitView, setGitView] = useState<{
     projectKey: string;
     name: string;
@@ -1491,6 +1498,7 @@ export default function App() {
     if (composeShown) live.compose = panelState("compose");
     if (viewShown) live.view = panelState("view");
     if (showGit) live.git = panelState("git");
+    if (showProgress) live.progress = panelState("progress");
     return live;
   }, [
     deckCleared,
@@ -1503,6 +1511,7 @@ export default function App() {
     composeShown,
     viewShown,
     showGit,
+    showProgress,
     panels,
   ]);
 
@@ -1714,6 +1723,7 @@ export default function App() {
   // the Git button reads the shown project's folder, so it has none to offer
   // on the command center
   const gitProject = gitProjectOf(active, showHome);
+  const progressView = settings.progressView ?? "chips";
   // hands + refresh + settings — shown on the workspace graph and the command
   // center
   const graphButtons = (
@@ -1752,6 +1762,18 @@ export default function App() {
                   ? terminalTab.key
                   : undefined,
               );
+          }}
+        />
+      )}
+      {gitProject && (
+        <ProgressToggle
+          open={showProgress}
+          onToggle={() => {
+            if (!showProgress) {
+              focusPanel("progress");
+              setProgressMounted(true);
+            }
+            setShowProgress(!showProgress);
           }}
         />
       )}
@@ -2200,6 +2222,38 @@ export default function App() {
             projectKey={gitView.projectKey}
             session={gitView.session}
             request={gitView.request}
+          />
+        )}
+      </Panel>
+
+      <Panel
+        id="progress"
+        title={`PROGRESS · ${gitProject?.name ?? ""}`}
+        open={showProgress}
+        state={panelState("progress")}
+        focused={focusedPanel === "progress"}
+        hidden={deckCleared || showHome}
+        onChange={(next) => setPanel("progress", next)}
+        onFocus={() => focusPanel("progress")}
+        onClose={() => setShowProgress(false)}
+        badge={
+          // the title bar starts a drag on press, so the control claims it
+          <span onPointerDown={(e) => e.stopPropagation()}>
+            <Segmented<ProgressView>
+              options={[
+                { value: "chips", label: "Chips" },
+                { value: "flow", label: "Flow" },
+              ]}
+              value={progressView}
+              onChange={(v) => updateSettings({ ...settings, progressView: v })}
+            />
+          </span>
+        }
+      >
+        {progressMounted && gitProject && (
+          <ProgressPanel
+            tabs={progressTabs(gitProject, statuses)}
+            view={progressView}
           />
         )}
       </Panel>

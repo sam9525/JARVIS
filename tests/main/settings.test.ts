@@ -365,6 +365,24 @@ describe("settings", () => {
     expect((await loadSettings(f)).panels.home.todos).toEqual(todos);
   });
 
+  it("keeps the progress panel's geometry", async () => {
+    const progress = { x: 5, y: 44, w: 520, h: 300, collapsed: false, z: 21 };
+    const f = await writeSettings({ panels: { workspace: { progress } } });
+    expect((await loadSettings(f)).panels.workspace.progress).toEqual(progress);
+  });
+
+  it("keeps a saved progressView and falls back to chips", async () => {
+    expect(
+      (await loadSettings(await writeSettings({ progressView: "flow" })))
+        .progressView,
+    ).toBe("flow");
+    expect(
+      (await loadSettings(await writeSettings({ progressView: "bogus" })))
+        .progressView,
+    ).toBe("chips");
+    expect(defaultSettings().progressView).toBe("chips");
+  });
+
   it("round-trips the window the panels were measured in", async () => {
     const f = await writeSettings({
       panelViewport: { width: 1536, height: 864 },

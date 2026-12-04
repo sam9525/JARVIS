@@ -27,6 +27,9 @@ export async function loadSettings(file: string): Promise<Settings> {
     ) {
       s.sectionFilter = p.sectionFilter;
     }
+    if (p.progressView === "chips" || p.progressView === "flow") {
+      s.progressView = p.progressView;
+    }
     // absent stays absent for both: the renderer treats "no entry" as "never
     // drawn" and draws one, where a 0 or an [] would read as a real value
     const main = asRecord(p.mainColors);
@@ -166,6 +169,7 @@ const PANEL_IDS: readonly PanelId[] = [
   "mouth",
   "todos",
   "git",
+  "progress",
 ];
 
 function readPanelMap(u: unknown): PanelMap {

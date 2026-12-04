@@ -41,6 +41,8 @@ const ASK_H = 420;
 const TODOS_W = 380;
 const GIT_W = 860;
 const GIT_H = 520;
+const PROGRESS_W = 640;
+const PROGRESS_H = 360;
 export const COMPOSE_W = 340;
 export const VIEW_W = 380;
 /** tall enough for the text box and a few rows of project chips */
@@ -118,6 +120,18 @@ export function defaultPanel(id: PanelId, vp: Viewport): PanelState {
         y: Math.round((vp.height - GIT_H) / 2),
         w: GIT_W,
         h: GIT_H,
+        collapsed: false,
+        z: Z_BASE,
+      },
+      vp,
+    );
+  if (id === "progress")
+    return clampToViewport(
+      {
+        x: Math.round((vp.width - PROGRESS_W) / 2),
+        y: Math.round((vp.height - PROGRESS_H) / 2),
+        w: PROGRESS_W,
+        h: PROGRESS_H,
         collapsed: false,
         z: Z_BASE,
       },

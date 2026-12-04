@@ -343,6 +343,7 @@ export interface Settings {
   dimensions: Dimensions; // 2d canvas vs 3d WebGL graph
   codeGraphLevel: CodeGraphLevel; // code workspaces: File graph vs symbol graph
   sectionFilter: SectionFilter;
+  progressView?: "chips" | "flow"; // the Progress panel's view; absent = chips
   showTags: boolean;
   showOrphans: boolean;
   groups: Record<string, GraphGroup[]>; // per workspace id; first match wins
@@ -458,6 +459,7 @@ export function defaultSettings(): Settings {
     dimensions: "3d",
     codeGraphLevel: "file",
     sectionFilter: "wiki",
+    progressView: "chips",
     showTags: true,
     showOrphans: true,
     groups: {},
