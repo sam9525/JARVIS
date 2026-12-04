@@ -107,7 +107,7 @@ import {
 } from "./worktrees";
 import { sweepWorktrees } from "./worktree-sweep";
 import { claimSession } from "./claim-session";
-import { MAIN_LABEL, parseSessionKey } from "../shared/session-key";
+import { MAIN_LABEL, parseSessionKey, sessionKey } from "../shared/session-key";
 import { readAiTitle, topicWord } from "./transcript-title";
 import { readsTopic } from "./topic-read";
 import { followsSubagents } from "./subagent-follow";
