@@ -26,7 +26,7 @@ export type Reservation = Pick<SessionInfo, "key" | "workspaceId" | "label">;
  * session that ended on its own keeps its entry, so closing its tab still
  * finds the worktree to remove. A reservation holds a key while its launch is
  * still awaiting, so a second launch started meanwhile sees its label and
- * counts it against the cap. */
+ * sees it as taken. */
 export function createSessionRegistry() {
   const sessions = new Map<string, SessionInfo>();
   const reservations = new Map<string, Reservation>();

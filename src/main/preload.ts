@@ -93,7 +93,7 @@ const api = {
   staleReindexCommand: (workspaceId: string): Promise<string | null> =>
     ipcRenderer.invoke("stale-reindex-command", workspaceId),
   // label "main" is the main-folder session; null opens the next numbered
-  // one. `error: "cap"` means the workspace already has its maximum.
+  // one.
   ptyLaunch: (
     workspaceId: string,
     label: string | null,

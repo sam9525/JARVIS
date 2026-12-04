@@ -255,8 +255,7 @@ function setup(
     nudgeMain: (workspace, tab) => nudges.push([workspace, tab]),
     initialQueue: over.initialQueue,
     saveQueue: (list) => saves.push(list),
-    // the real launch: next free number, a worktree in a code workspace,
-    // refused as "cap" at four live sessions
+    // the real launch: next free number, a worktree in a code workspace
     closedOf: (id) =>
       (over.closedSessions ?? []).filter((c) => c.workspaceId === id),
     launch: async (ws, label, resumeId, agent, tab, model, unique) => {
@@ -269,8 +268,6 @@ function setup(
       if (over.launchFails)
         return { ok: false, error: over.launchError ?? "spawn ENOENT" };
       const mine = registered.filter((s) => s.workspaceId === ws.id);
-      if (mine.filter((s) => live.has(s.key)).length >= 4)
-        return { ok: false, error: "cap" };
       let n = 1;
       while (mine.some((s) => s.label === String(n))) n++;
       const name =
@@ -1164,8 +1161,8 @@ describe("orchestrate.send with fresh", () => {
     expect(writes.every(([key]) => key === "d:/aero#1")).toBe(true);
   });
 
-  it("at the cap writes nothing and lists the sessions with their status", async () => {
-    const { orch, attempted, delegated } = setup({
+  it("fresh send opens a fifth session", async () => {
+    const { orch } = setup({
       sessions: [
         mainOf("d:/aero"),
         worktreeOf("d:/aero", "1"),
@@ -1185,13 +1182,7 @@ describe("orchestrate.send with fresh", () => {
     });
     const out = orch.send("AeroGraph", "x", { fresh: true });
     await vi.runAllTimersAsync();
-    expect(await out).toEqual({
-      ok: false,
-      error:
-        "AeroGraph has 4 sessions: main (idle), 1 (working), 2 (asking), 3 (idle) — ask the user which to close",
-    });
-    expect(attempted).toEqual([]);
-    expect(delegated).toEqual([]);
+    expect(await out).toMatchObject({ ok: true });
   });
 
   it("into an untrusted new worktree returns trustPrompt and writes nothing", async () => {
@@ -1890,26 +1881,6 @@ describe("orchestrate.launch", () => {
       session: "1",
     });
     expect(launched).toEqual([["d:/aero", undefined]]);
-  });
-
-  it("at the cap refuses and lists the sessions", async () => {
-    const { orch } = setup({
-      sessions: [
-        mainOf("d:/aero"),
-        worktreeOf("d:/aero", "1"),
-        worktreeOf("d:/aero", "2"),
-        worktreeOf("d:/aero", "3"),
-      ],
-      statuses: [
-        status({ sessions: [sessionRow({ key: "d:/aero", kind: "working" })] }),
-      ],
-    });
-    const out = await orch.launch("AeroGraph");
-    expect(out).toEqual({
-      ok: false,
-      error:
-        "AeroGraph has 4 sessions: main (working), 1 (none), 2 (none), 3 (none) — ask the user which to close",
-    });
   });
 
   it("names the rail's workspaces when the target is unknown", async () => {
@@ -3298,24 +3269,6 @@ describe("openPeer", () => {
     expect(launchedAgents).toEqual(["claude"]);
     expect(writes).toEqual([["d:/aero#first-review-claude", "<wait>"]]);
     expect(delegated).toEqual([]);
-  });
-
-  it("at the cap refuses with the jarvis_launch wording", async () => {
-    const { orch } = setup({
-      sessions: [
-        mainOf("d:/aero"),
-        worktreeOf("d:/aero", "1"),
-        worktreeOf("d:/aero", "2"),
-        worktreeOf("d:/aero", "3"),
-      ],
-    });
-    expect(await orch.openPeer(aero, "1-review-claude", "claude", tab)).toEqual(
-      {
-        ok: false,
-        error:
-          "AeroGraph has 4 sessions: main (none), 1 (none), 2 (none), 3 (none) — ask the user which to close",
-      },
-    );
   });
 
   it("closes a tab that did not settle against its start point and refuses", async () => {

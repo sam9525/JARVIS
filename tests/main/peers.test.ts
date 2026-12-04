@@ -36,10 +36,13 @@ describe("peers", () => {
 
   it("passes a launch failure through", async () => {
     const { deps, peers } = setup();
-    deps.launch.mockResolvedValueOnce({ ok: false, error: "cap" } as never);
+    deps.launch.mockResolvedValueOnce({
+      ok: false,
+      error: "spawn ENOENT",
+    } as never);
     expect(await peers.open("p", "claude", "a", "x")).toEqual({
       ok: false,
-      error: "cap",
+      error: "spawn ENOENT",
     });
   });
 

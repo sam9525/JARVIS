@@ -49,7 +49,6 @@ export interface OrchestrateDeps {
   hasDraft: (key: string) => boolean;
   write: (key: string, data: string) => boolean;
   // the launch the tab bar's `+` makes; no label means the next free number.
-  // error "cap" means the workspace already has its four live sessions.
   // resumeId continues that Claude conversation instead of starting empty;
   // no agent means Claude
   launch: (
@@ -532,17 +531,6 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     return null;
   }
 
-  function capError(ws: Workspace): Failure {
-    const live = liveSessions(ws);
-    const rows = live
-      .map((s) => `${s.label} (${sessionKind(s.key, ws.id)})`)
-      .join(", ");
-    return {
-      ok: false,
-      error: `${ws.name} has ${live.length} sessions: ${rows} — ask the user which to close`,
-    };
-  }
-
   // An agent's trust question takes Enter as its answer, so no prompt may be
   // typed into a session that still shows one.
   function agentTrustError(
@@ -660,7 +648,6 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       unique,
     );
     if (!out.ok || !out.key) {
-      if (out.error === "cap") return capError(ws);
       return launchFailure(ws, out.error);
     }
     if (topic) deps.nameSession(out.key, out.label ?? topic);
@@ -1284,7 +1271,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
 
     /** Opens a peer's tab and waits for it to settle. A tab left on
      * a trust question or that never settled is closed, since nothing may be
-     * typed into it. The cap refusal reads as jarvis_launch's. */
+     * typed into it. */
     async openPeer(
       ws: Workspace,
       label: string,
