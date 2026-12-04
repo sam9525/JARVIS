@@ -7,7 +7,7 @@ import {
   type PipelineSignal,
 } from "./pipeline-mapper";
 import { countBuild, ledgerPlan } from "./sdd-ledger";
-import type { Pipeline } from "../shared/types";
+import { PIPELINE_STEPS, type Pipeline } from "../shared/types";
 
 export interface PipelineStore {
   /** true when the snapshot changed */
@@ -53,6 +53,10 @@ interface RefreshState {
 
 const THROTTLE_MS = 2000;
 const LOG_DIR = path.join(".superpowers", "sdd");
+
+const BUILD_INDEX = PIPELINE_STEPS.indexOf("build");
+const pastBuild = (row: Pipeline) =>
+  PIPELINE_STEPS.indexOf(row.step) >= BUILD_INDEX;
 
 const comparable = (p: string) => p.replaceAll("\\", "/").toLowerCase();
 
@@ -203,11 +207,11 @@ export function createPipelineStore(
       });
   };
 
+  // a rival is another tab at build or later bound to the same plan, so the
+  // log cannot be tied to one tab
   const ambiguous = (row: Pipeline) =>
-    row.step === "build" &&
     [...rows.values()].some(
-      (other) =>
-        other !== row && other.step === "build" && other.plan === row.plan,
+      (other) => other !== row && pastBuild(other) && other.plan === row.plan,
     );
 
   return {

@@ -280,8 +280,25 @@ describe("createPipelineStore build count", () => {
     expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
   });
 
-  it("reads at most once per 2 s", async () => {
+  it("shows no count while a sibling tab past build shares the plan", async () => {
     await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0, "s1");
+    await store.idle();
+    store.apply(manualCheck("w1#1"), T0 + 100);
+    toBuild(store, "w1#2", "a.md", T0, "s2");
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.step).toBe("manual-check");
+    expect(rowOf(store, "w1#2")?.build).toBeUndefined();
+  });
+
+  it("reads at most once per 2 s", async () => {
+    const log = await writeLog(
       main,
       "a",
       "docs/superpowers/plans/a.md",
@@ -293,9 +310,13 @@ describe("createPipelineStore build count", () => {
     await store.idle();
     const once = calls.length;
     expect(once).toBe(2);
+    await fs.appendFile(log, "Task 2: complete\n");
+    const later = Date.now() / 1000 + 5;
+    await fs.utimes(log, later, later);
     store.apply(stop("w1#1"), T0 + 500);
     await store.idle();
     expect(calls.length).toBe(once);
+    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
   });
 
   it("reads once more when build gives way to the manual check", async () => {
