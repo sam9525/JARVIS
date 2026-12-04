@@ -6,6 +6,7 @@ import {
   antigravityModels,
   claudeModels,
   codexModels,
+  reviewModelFor,
 } from "../../src/main/peer-model-lists";
 
 async function homeWithCache(content: string): Promise<string> {
@@ -48,5 +49,29 @@ describe("model lists", () => {
       { id: "gemini-4-hydrogen-high", label: "Gemini 4 Hydrogen (High)" },
     ]);
     expect(await antigravityModels(async () => "")).toEqual([]);
+  });
+});
+
+describe("reviewModelFor antigravity", () => {
+  it("antigravity falls back when the saved model left the list", async () => {
+    expect(
+      await reviewModelFor("antigravity", "gemini-0-gone-high", async () => [
+        { id: "gemini-4-neon-high", label: "x" },
+      ]),
+    ).toBe("gemini-4-hydrogen-high");
+  });
+
+  it("antigravity keeps a listed saved model", async () => {
+    expect(
+      await reviewModelFor("antigravity", "gemini-4-neon-high", async () => [
+        { id: "gemini-4-neon-high", label: "x" },
+      ]),
+    ).toBe("gemini-4-neon-high");
+  });
+
+  it("antigravity keeps a safe saved name when the list is empty", async () => {
+    expect(
+      await reviewModelFor("antigravity", "gemini-4-neon-high", async () => []),
+    ).toBe("gemini-4-neon-high");
   });
 });

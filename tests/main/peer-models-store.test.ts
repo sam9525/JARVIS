@@ -69,9 +69,7 @@ describe("reviewModelFor", () => {
   it("falls back for a codex model missing from the cache list", async () => {
     expect(await reviewModelFor("codex", "gpt-gone", load)).toBe("gpt-6.2-sol");
   });
-  it("keeps a safe antigravity model and never loads its list", async () => {
-    const spy = vi.fn(load);
-    expect(await reviewModelFor("antigravity", "gem-x", spy)).toBe("gem-x");
-    expect(spy).not.toHaveBeenCalled();
+  it("keeps a safe antigravity model when its list is empty", async () => {
+    expect(await reviewModelFor("antigravity", "gem-x", load)).toBe("gem-x");
   });
 });

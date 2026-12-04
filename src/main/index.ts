@@ -130,6 +130,7 @@ import {
   codexModels,
   runAntigravityModels,
 } from "./peer-model-lists";
+import { createModelListCache } from "./model-list-cache";
 import {
   hasTranscript,
   latestNotes,
@@ -472,18 +473,19 @@ app.whenReady().then(async () => {
     return null;
   });
 
-  const peerModelList = (company: PeerCompany) =>
+  const loadPeerModelList = (company: PeerCompany) =>
     company === "claude"
       ? Promise.resolve(claudeModels())
       : company === "codex"
         ? codexModels(os.homedir())
         : antigravityModels(runAntigravityModels);
+  const peerModelList = createModelListCache(loadPeerModelList);
   const peerCompanies: PeerCompany[] = ["claude", "antigravity", "codex"];
   ipcMain.handle("get-peer-models", async () => {
     const saved = await readPeerModels(userData);
     const entries = await Promise.all(
       peerCompanies.map(async (company) => {
-        const list = await peerModelList(company);
+        const list = await peerModelList.get(company);
         return [
           company,
           { list, chosen: chooseModel(company, saved[company], list) },
@@ -498,7 +500,7 @@ app.whenReady().then(async () => {
       if (!peerCompanies.includes(company)) return { error: "unknown company" };
       if (typeof model !== "string") return { error: "unsafe model name" };
       if (!isSafeModel(model)) {
-        const list = await peerModelList(company);
+        const list = await peerModelList.get(company);
         if (!list.some((m) => m.id === model))
           return { error: "unsafe model name" };
       }
@@ -788,7 +790,7 @@ app.whenReady().then(async () => {
       reviewModelFor(
         agent,
         (await readPeerModels(userData))[agent],
-        peerModelList,
+        peerModelList.get,
       ),
     openTab: (ws, label, agent, tab) =>
       orchestrator.openPeer(ws, label, agent, tab),
