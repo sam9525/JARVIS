@@ -28,6 +28,7 @@ interface Entry {
   kind: StatusKind;
   call: string;
   step: string;
+  peerOf: string;
   stage: PipelineStage | "";
   message: string;
   messageAt: number;
@@ -78,6 +79,7 @@ export interface StatusStore {
     worktree: boolean,
     now: number,
     agent?: AgentId,
+    peerOf?: string,
   ): boolean;
   setTopic(key: string, topic: string, pinned?: boolean): boolean;
   ptyExited(key: string, now: number, exitCode: number): boolean;
@@ -134,6 +136,7 @@ export function createStatusStore(
         kind: "none",
         call: "",
         step: "",
+        peerOf: "",
         stage: "",
         message: "",
         messageAt: 0,
@@ -341,17 +344,19 @@ export function createStatusStore(
       return !wasOwned;
     },
 
-    sessionOpened(key, worktree, now, agent) {
+    sessionOpened(key, worktree, now, agent, peerOf) {
       const e = entry(key, now);
       // a reopened label is a new conversation, so the old topic is dropped
       const changed =
         e.worktree !== worktree ||
         e.agent !== agent ||
+        e.peerOf !== (peerOf ?? "") ||
         e.topic !== "" ||
         e.step !== "" ||
         e.stage !== "";
       e.worktree = worktree;
       e.agent = agent;
+      e.peerOf = peerOf ?? "";
       e.step = "";
       e.stage = "";
       e.topic = "";
@@ -455,6 +460,7 @@ export function createStatusStore(
           ...(e.ended ? { ended: e.ended } : {}),
           ...(e.ended === "failed" && e.error ? { error: e.error } : {}),
           ...(e.agent ? { agent: e.agent } : {}),
+          ...(e.peerOf ? { peerOf: e.peerOf } : {}),
           ...(e.awaitingBackground ? { awaitingBackground: true } : {}),
           ...(e.startedAt ? { startedAt: e.startedAt } : {}),
         }));

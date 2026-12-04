@@ -45,6 +45,7 @@ export interface SessionStatus {
   ended?: TurnEnd; // how the idle session's last turn ended; absent while working
   error?: string; // the API error type when ended is "failed"
   agent?: AgentId; // the agent running in the tab; absent means Claude
+  peerOf?: string; // the opening session's key on a peer's row; absent otherwise
   awaitingBackground?: boolean; // the last Stop waited on background work; absent otherwise
   startedAt?: number; // ms epoch the app's pty for this key started (a resumed conversation's own start); absent with no pty
 }

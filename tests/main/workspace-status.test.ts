@@ -613,6 +613,32 @@ describe("crashed", () => {
       });
     });
 
+    it("sessionOpened records the opener's key on a peer's row", () => {
+      const s = createStatusStore(() => ["w"]);
+      expect(
+        s.sessionOpened("w#main-review-codex", true, 1, "codex", "w"),
+      ).toBe(true);
+      const row = s
+        .snapshot()[0]
+        .sessions.find((x) => x.key === "w#main-review-codex");
+      expect(row?.peerOf).toBe("w");
+    });
+
+    it("leaves peerOf off a session that is not a peer", () => {
+      const s = createStatusStore(() => ["w"]);
+      s.sessionOpened("w#first", true, 1);
+      expect(
+        s.snapshot()[0].sessions.find((x) => x.key === "w#first"),
+      ).not.toHaveProperty("peerOf");
+    });
+
+    it("reopening a label without an opener clears peerOf", () => {
+      const s = createStatusStore(() => ["w"]);
+      s.sessionOpened("w#x", true, 1, undefined, "w");
+      expect(s.sessionOpened("w#x", true, 2)).toBe(true);
+      expect(s.snapshot()[0].sessions[0]).not.toHaveProperty("peerOf");
+    });
+
     it("sessionId is per session", () => {
       const s = createStatusStore();
       s.applyStatus(ev({ ...sess("main"), sessionId: "a" }));

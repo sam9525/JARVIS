@@ -1410,7 +1410,13 @@ app.whenReady().then(async () => {
       if (resumedTranscript) void feed.follow(key, resumedTranscript);
       const now = Date.now();
       const launched = status.ptyLaunched(key, now, startedAt);
-      const opened = status.sessionOpened(key, useWorktree, now, agent);
+      const opened = status.sessionOpened(
+        key,
+        useWorktree,
+        now,
+        agent,
+        opts.peerOf ? sessionKey(ws.id, opts.peerOf) : undefined,
+      );
       pushStatus(launched || opened);
     } catch (err) {
       // native load or spawn failure — the terminal reports it, app lives on
