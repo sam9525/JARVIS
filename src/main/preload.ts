@@ -3,6 +3,7 @@ import type { ScreenEntry } from "../shared/screen-types";
 import type {
   CardLayout,
   LineChanges,
+  Pipeline,
   Settings,
   StatusLineView,
   StoredSnapshot,
@@ -53,6 +54,9 @@ const api = {
     subscribe<[]>("workspaces-changed", cb),
   onToolEvent: (cb: (e: ToolEvent) => void) =>
     subscribe<[ToolEvent]>("tool-event", cb),
+  getPipelines: (): Promise<Pipeline[]> => ipcRenderer.invoke("get-pipelines"),
+  onPipelines: (cb: (p: Pipeline[]) => void) =>
+    subscribe<[Pipeline[]]>("pipelines", cb),
   onStatus: (cb: (s: WorkspaceStatus[]) => void) =>
     subscribe<[WorkspaceStatus[]]>("status", cb),
   onAsk: (cb: (p: AskPrompt) => void) => subscribe<[AskPrompt]>("ask", cb),

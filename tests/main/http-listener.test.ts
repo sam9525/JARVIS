@@ -11,6 +11,7 @@ import type { AddressInfo } from "node:net";
 import { runMappers, startListener } from "../../src/main/http-listener";
 import type { StatusEvent, ToolEvent, Workspace } from "../../src/shared/types";
 import { buildWorkspaces } from "../../src/main/workspaces";
+import type { PipelineSignal } from "../../src/main/pipeline-mapper";
 import type { DeliveredResult } from "../../src/main/orchestrate";
 
 const workspaces: Workspace[] = buildWorkspaces("D:\\vault", []);
@@ -2047,5 +2048,62 @@ describe("/peer routes", () => {
     expect(await res.json()).toEqual({ ok: true });
     expect(s.peers.closes).toEqual([[PARENT, "d:/aero#p"]]);
     s.close();
+  });
+});
+
+describe("the pipeline sink", () => {
+  const specSkill = {
+    session_id: "s1",
+    cwd: "D:\\vault",
+    hook_event_name: "PreToolUse",
+    tool_name: "Skill",
+    tool_input: { skill: "superpowers:brainstorming" },
+    jarvis_session: workspaces[0].id,
+  };
+
+  it("hands a tagged POSTed hook to onPipeline", async () => {
+    const signals: PipelineSignal[] = [];
+    const server = startListener(
+      0,
+      () => undefined,
+      () => undefined,
+      () => workspaces,
+      stubOrchestrator(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (s) => signals.push(s),
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    await post(port, specSkill);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    server.close();
+    expect(signals[0]).toMatchObject({ tagged: true });
+  });
+
+  it("still maps status when onPipeline throws", () => {
+    const statuses: StatusEvent[] = [];
+    runMappers(
+      {
+        ...specSkill,
+        tool_name: "Read",
+        tool_input: { file_path: "D:\\vault\\notes\\beta.md" },
+      },
+      {
+        onEvent: () => undefined,
+        onStatus: (s) => statuses.push(s),
+        onPipeline: () => {
+          throw new Error("boom");
+        },
+        getWorkspaces: () => workspaces,
+      },
+      { askPanel: false, offered: false },
+    );
+    expect(statuses.length).toBeGreaterThan(0);
   });
 });

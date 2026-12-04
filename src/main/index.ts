@@ -166,6 +166,7 @@ import { createReadyGate } from "./agents/ready-gate";
 import { createAntigravityTerminal } from "./agents/antigravity-terminal";
 import { HOOKS_DIR_NAME } from "./agents/antigravity-hooks";
 import { briefThenNudge } from "./brief-then-nudge";
+import { createPipelineStore } from "./pipeline-store";
 import { AGENT_LABELS } from "../shared/agent-labels";
 import type {
   AgentId,
@@ -929,6 +930,18 @@ app.whenReady().then(async () => {
     map: (payload) =>
       runMappers(payload, listenerSinks, { askPanel: false, offered: false }),
   });
+  // each Claude tab's pipeline step; peers and non-Claude tabs have no row
+  const pipelines = createPipelineStore(
+    (key) =>
+      ptyManager.has(key) &&
+      sessions.get(key) !== undefined &&
+      !sessions.get(key)?.peerOf &&
+      agentById(sessions.get(key)?.agent).id === "claude",
+  );
+  const pushPipelines = (changed: boolean) => {
+    if (changed) send("pipelines", pipelines.snapshot());
+  };
+  ipcMain.handle("get-pipelines", () => pipelines.snapshot());
   // restored Codex sessions, keyed by session, with the time their resumed
   // launch returned, which isFailedResume reads at exit
   const codexResumes = new Map<
@@ -959,6 +972,7 @@ app.whenReady().then(async () => {
         // a crashed session's tab stays, and its screen with it
         if (id.includes("#") && code === 0) stopFeed(id);
         pushStatus(status.ptyExited(id, Date.now(), code));
+        pushPipelines(pipelines.forget(id));
         const resumed = codexResumes.get(id);
         codexResumes.delete(id);
         if (
@@ -1124,6 +1138,7 @@ app.whenReady().then(async () => {
       hooksHeardFrom.add(s.sessionKey);
       feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
     },
+    onPipeline: (s) => pushPipelines(pipelines.apply(s, Date.now())),
     getWorkspaces: () => workspaces,
   };
 
@@ -1184,8 +1199,23 @@ app.whenReady().then(async () => {
     listenerSinks.onSessionStart,
     hookReply.reply,
     (key, hookEventName) => readyGate.note(key, hookEventName),
-    peerHost,
+    {
+      ...peerHost,
+      open: async (parentKey, agent, label, prompt, role) => {
+        const opened = await peerHost.open(
+          parentKey,
+          agent,
+          label,
+          prompt,
+          role,
+        );
+        if (role === "review" && (opened as { ok?: boolean }).ok === true)
+          pushPipelines(pipelines.peerOpened(parentKey, Date.now()));
+        return opened;
+      },
+    },
     listenerSinks.onTextQuestion,
+    listenerSinks.onPipeline,
   );
 
   // Claude Code spawns both of these as its own child processes, so they must
@@ -1498,6 +1528,7 @@ app.whenReady().then(async () => {
     const killed = await ptyManager.kill(key);
     // a crashed session has nothing to kill, and this is what ends its tab
     pushStatus(status.ptyExited(key, Date.now(), 0));
+    pushPipelines(pipelines.forget(key));
     if (killed) send("pty-exit", key, 0);
     if (!info) {
       await peerHost.settleClose(key, false);

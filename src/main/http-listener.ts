@@ -4,6 +4,7 @@ import { mapStatusEvent } from "./status-mapper";
 import { mapAskEvent, type AskPrompt } from "./ask-mapper";
 import { mapTextQuestion } from "./text-question-mapper";
 import { mapSessionStart, type SessionStart } from "./session-start";
+import { pipelineSignal, type PipelineSignal } from "./pipeline-mapper";
 import type {
   CloseResult,
   DeliveredResult,
@@ -73,6 +74,7 @@ export interface MapperSinks {
   // a text question just sent to onAsk, with the reply it was read from
   onTextQuestion?(p: AskPrompt, reply: string): void;
   onSessionStart?(s: SessionStart): void;
+  onPipeline?(s: PipelineSignal): void;
   getWorkspaces(): Workspace[];
 }
 
@@ -133,6 +135,12 @@ export function runMappers(
     if (started) sinks.onSessionStart?.(started);
   } catch {
     /* a missed switch is caught up by the session's next hook */
+  }
+  try {
+    const p = pipelineSignal(raw, ws);
+    if (p) sinks.onPipeline?.(p);
+  } catch {
+    /* a missed signal is caught up by the tab's next hook */
   }
 }
 
@@ -288,9 +296,11 @@ export function startListener(
   onHook?: (sessionKey: string, hookEventName: string) => void,
   peers?: PeerRoutes,
   onTextQuestion?: (p: AskPrompt, reply: string) => void,
+  onPipeline?: (s: PipelineSignal) => void,
 ): http.Server {
   const sinks: MapperSinks = {
     onEvent,
+    onPipeline,
     onStatus,
     onAsk,
     onTextQuestion,
