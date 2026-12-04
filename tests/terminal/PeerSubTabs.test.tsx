@@ -37,7 +37,11 @@ afterEach(() => {
   container.remove();
 });
 
-const render = (props: { peers: SessionTab[]; value?: string }) => {
+const render = (props: {
+  peers: SessionTab[];
+  value?: string;
+  closable?: boolean;
+}) => {
   const onSelect = vi.fn<(key: string) => void>();
   const onClose = vi.fn<(key: string) => void>();
   act(() => {
@@ -45,7 +49,7 @@ const render = (props: { peers: SessionTab[]; value?: string }) => {
       <PeerSubTabs
         value="w#a"
         onSelect={onSelect}
-        onClose={onClose}
+        onClose={props.closable === false ? undefined : onClose}
         {...props}
       />,
     );
@@ -122,5 +126,9 @@ describe("PeerSubTabs", () => {
       value: "w#a",
     });
     expect(sub("w#a-p1").className).toContain("text-warm");
+  });
+  it("draws no close control without onClose", () => {
+    render({ peers: [peer("w#a-p1", "x")], closable: false });
+    expect(container.querySelector("[data-close]")).toBeNull();
   });
 });

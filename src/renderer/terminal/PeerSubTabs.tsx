@@ -90,8 +90,11 @@ export default function PeerSubTabs({
 
   if (peers.length === 0) return null;
   return (
-    <div className="flex h-[22px] flex-none border-b border-accent/20 bg-accent/[0.025]">
-      <span aria-hidden className="w-[22px] flex-none text-center text-edge">
+    <div className="flex h-[26px] flex-none items-stretch border-b border-accent/20 bg-accent/[0.025]">
+      <span
+        aria-hidden
+        className="flex w-[22px] flex-none items-center justify-center text-edge"
+      >
         └
       </span>
       <Segmented
