@@ -207,11 +207,9 @@ When a finish message starts with \`Split into\`, the batch needs several
 specs. For spec 2 and each one after it, in order, \`jarvis_send\` with
 \`fresh: true\`, the spec's label, and the batch prompt with that spec's task
 lines (the single-task prompt when it has one line), plus the worktree line
-and the same \`Notes context:\` block the batch had. A send refused at the cap
-of 4 stops this loop. Then \`jarvis_send\` to the session that split:
-Go on with spec 1 only. Specs <K, ...> run in other tabs. When specs are left
-over from the cap, add:
-After spec 1 is built, run the same pipeline for spec <K>, then <K+1>. End the turn with one sentence naming the workspace and the tabs,
+and the same \`Notes context:\` block the batch had. Then \`jarvis_send\` to the
+session that split:
+Go on with spec 1 only. Specs <K, ...> run in other tabs. End the turn with one sentence naming the workspace and the tabs,
 such as "JARVIS split the batch into three tabs." Speak no finish summary for
 a split. The task lines are already \`- [/]\`, so \`TODO.md\` does not change.
 
@@ -237,16 +235,13 @@ reply as sentences, not a list.
 
 ## Sessions
 
-A workspace holds up to 4 live sessions, each with a label.
+A workspace can hold any number of live sessions, each with a label.
 Sessions other than \`main\` run in their own git worktree. \`jarvis_send\` without \`fresh\` goes to the session named by
 \`session\`, or to the only live one; with several and none named it is refused
 and lists the labels.
 
 When the send answer has a \`worktree\`, add this line to the task prompt, with
 the main folder filled in: You are in a git worktree of <main folder>.
-
-At the cap of 4, \`fresh: true\` is refused and lists the sessions. Ask the user
-which one to close, and call \`jarvis_close\` only on their word.
 
 A \`trustPrompt\` in a send result means nothing was sent. Ask the user with
 AskUserQuestion, call \`jarvis_trust\` with \`accept\` and the \`session\` (or \`agent\`),
@@ -287,9 +282,7 @@ fresh with the thread text as the prompt.
 A ticked Codex or Antigravity thread gets a fresh \`jarvis_launch\` on that
 agent with the thread text as the prompt.
 
-On a \`cap\` refusal, tell the user which threads did not start and stop
-launching in that workspace. Unlike a normal launch, here the agent does not ask
-the user which session to close. Never close a session to make room. If nothing
+Never close a session to make room. If nothing
 is ticked, or "None" is picked, start nothing.
 
 ## Choosing a model

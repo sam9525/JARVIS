@@ -66,8 +66,8 @@ const reviewStep = (doc) =>
   `   out. peer_close every peer that opened. Then ask me with\n` +
   `   AskUserQuestion, header "Review findings", multiSelect, one option per\n` +
   `   finding plus "Fix none (Recommended)"; revise the ${doc} only for the\n` +
-  `   findings I choose. If a peer is refused (cap or missing CLI), say so in\n` +
-  `   one line, never ask which tab to close, and still wait for, close and\n` +
+  `   findings I choose. If a peer is refused (missing CLI), say so in\n` +
+  `   one line, and still wait for, close and\n` +
   `   use the peers that did open; skip the review and go on to the gate only\n` +
   `   if no peer opened.\n   `;
 
@@ -90,7 +90,7 @@ const PEER_BUILD_STEP =
   "   --no-ff <branch>. For a larger fix, first merge the first peer's branch\n" +
   "   and peer_close it, then open a new build peer (it then starts from your\n" +
   "   HEAD, which includes that work). peer_close the peer once it is merged.\n" +
-  "   If peer_open is refused (cap or missing CLI), say so in one line and\n" +
+  "   If peer_open is refused (missing CLI), say so in one line and\n" +
   "   give the task to a Claude implementer instead. Unmarked tasks go to\n" +
   "   Claude implementers as usual.\n";
 
@@ -130,9 +130,7 @@ const TOOLS = [
       "the only live one; with several live and none named it is refused and " +
       "the answer lists their labels. With fresh: true it opens a NEW session " +
       "(in its own git worktree for a code repo) and sends there, answering " +
-      "{ session, worktree? }. At 4 live sessions it is refused and lists " +
-      "them: ask the user which one to close, and call jarvis_close only on " +
-      "their word. If the answer carries a trustPrompt, nothing was sent: ask " +
+      "{ session, worktree? }. If the answer carries a trustPrompt, nothing was sent: ask " +
       "the user, call jarvis_trust with accept: true or false and the session (or agent), then " +
       "send again with that session.\n\n" +
       "Working a to-do task: when the user asks you to do an open @project task from\n" +
@@ -153,7 +151,7 @@ const TOOLS = [
       "started before; if docs/superpowers/specs has its spec, read it first.\n" +
       'Never write "follow the pipeline" or "the Spec gate" in place of the\n' +
       "pipeline text: a session that never received it cannot follow it.\n" +
-      "If fresh is refused at the cap of 4 sessions, ask the user which to close.\n\n" +
+      "\n" +
       "Routing a project task: this applies to every new project task in a code\n" +
       "workspace, a single to-do, a batch, or the send after a note lookup, and\n" +
       "overrides any older guide text that says every task gets a fresh session or\n" +
@@ -387,8 +385,8 @@ const TOOLS = [
   {
     name: "jarvis_close",
     description:
-      "Close one session of a workspace, only when the user named it (at the " +
-      "cap, ask which). Refused while that session is working, asking or " +
+      "Close one session of a workspace, only when the user named it. " +
+      "Refused while that session is working, asking or " +
       "blocked, or printed output a moment ago. A worktree " +
       "with uncommitted or unmerged work stays on disk, and the answer names it.",
     inputSchema: {

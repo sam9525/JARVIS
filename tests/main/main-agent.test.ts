@@ -281,9 +281,7 @@ describe("ensureMainAgent", () => {
   it("the guide tells the agent to open a tab per split spec", () => {
     expect(AGENT_GUIDE).toContain("Split into");
     expect(AGENT_GUIDE).toContain("Go on with spec 1 only.");
-    expect(AGENT_GUIDE).toContain(
-      "After spec 1 is built, run the same pipeline for spec",
-    );
+    expect(AGENT_GUIDE).not.toContain("After spec 1 is built");
     expect(AGENT_GUIDE).not.toContain("writes separate specs one at a time");
     expect(AGENT_GUIDE).toContain("instead, with no");
     expect(AGENT_GUIDE).toContain("is not summarised; see the");
@@ -762,7 +760,7 @@ describe("AGENT_GUIDE note lookup model", () => {
 });
 
 describe("AGENT_GUIDE morning resume", () => {
-  it("asks which open threads to resume and handles resume, fresh launch, None and cap", () => {
+  it("asks which open threads to resume and handles resume, fresh launch, None", () => {
     const from = AGENT_GUIDE.indexOf("## Morning resume");
     expect(from).toBeGreaterThan(-1);
     const section = AGENT_GUIDE.slice(
@@ -777,7 +775,7 @@ describe("AGENT_GUIDE morning resume", () => {
       '"main"',
       "start fresh",
       "None",
-      "`cap`",
+      "Never close a session to make room.",
       "at most 3",
     ]) {
       expect(section).toContain(needle);

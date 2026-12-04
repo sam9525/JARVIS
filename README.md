@@ -56,8 +56,7 @@ The main agent does not need to poll. When a delegate finishes, JARVIS types a s
 A workspace holds up to four live Claude Code sessions, shown as tabs in its terminal panel. The `+` tab opens another.
 
 - **Worktrees.** In a code repo, the `main` session runs in your folder and is yours. Every other session runs in its own git worktree at `<repo>/.worktrees/<label>`, cut from `develop` (or `HEAD` without it). JARVIS adds `.worktrees/` to the repo's `.git/info/exclude`. Closing a tab removes its worktree only when it is clean and merged into `develop`; otherwise the folder stays and the close message names it. Vaults and folders that are not git repos share the folder.
-- **Fresh task, fresh session.** `jarvis_send` with `fresh` opens a new session for a new spec or task. A follow-up goes to the session that did the work. At four sessions the main agent asks which one to close.
-- **Scratch.** A `Scratch` workspace (hidden from the rail) takes the jobs the main agent should not do itself: anything that needs files, the web, code, or more than a short spoken answer. It shows as a `SCRATCH` tab beside `MAIN AGENT`.
+- **Fresh task, fresh session.** `jarvis_send` with `fresh` opens a new session for a new spec or task. A follow-up goes to the session that did the work.- **Scratch.** A `Scratch` workspace (hidden from the rail) takes the jobs the main agent should not do itself: anything that needs files, the web, code, or more than a short spoken answer. It shows as a `SCRATCH` tab beside `MAIN AGENT`.
 - **Vault lookup.** Before a project task, the main agent asks your vault workspace (found by its kind, not its name) for related notes, then passes the answer to the new session as `Notes context:`.
 - **Trust.** If a new session asks Claude Code to trust its folder, the main agent asks you. JARVIS never writes `~/.claude.json`.
 

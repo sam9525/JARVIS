@@ -448,10 +448,12 @@ describe("mcp.mjs", () => {
     // a refused peer is reported in one line; the ones that opened are still
     // waited for, closed and used, and the review is skipped only when none did
     expect(
-      description.split("one line, never ask which tab to close"),
+      description.split("one line, and still wait for, close and"),
     ).toHaveLength(5);
     expect(
-      flat.split("skip the review and go on to the gate only if no peer opened"),
+      flat.split(
+        "skip the review and go on to the gate only if no peer opened",
+      ),
     ).toHaveLength(5);
     expect(description.split("timeout_seconds 600")).toHaveLength(5);
     expect(description.split("wait once more,")).toHaveLength(5);
@@ -555,7 +557,6 @@ describe("mcp.mjs", () => {
       "--ff-only",
       "Note lookup for:",
       "Notes context:",
-      "jarvis_close",
       "never by name",
       "trustPrompt",
       "nothing relevant",
