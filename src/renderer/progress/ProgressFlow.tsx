@@ -3,7 +3,7 @@ import type { PipelineStep } from "../../shared/types";
 import { LBL, LBL_DIM } from "../ui/hud";
 import { isGate } from "./progress-rows";
 import type { ProgressRow, StepState } from "./progress-rows";
-import { stateClass } from "./progress-style";
+import { outlineClass } from "./progress-style";
 
 const BOX_LABEL: Partial<Record<PipelineStep, string>> = {
   spec: "spec",
@@ -42,7 +42,7 @@ function Gate({ step, state }: { step: PipelineStep; state: StepState }) {
   return (
     <div className="flex flex-col items-center gap-1">
       <div
-        className={`flex h-[30px] w-[30px] rotate-45 items-center justify-center border ${stateClass(state, step)}`}
+        className={`flex h-[30px] w-[30px] rotate-45 items-center justify-center border ${outlineClass(state, step)}`}
       >
         <span className="-rotate-45 font-hud text-[9px]">
           {state === "done" ? "✓" : ""}
@@ -64,9 +64,10 @@ function Box({
 }) {
   const box = (
     <div
-      className={`box-border flex h-[30px] items-center justify-center whitespace-nowrap border px-[9px] font-hud text-[10.5px] uppercase tracking-[0.1em] ${
-        state === "later" ? "border-edge text-ink-dim" : stateClass(state, step)
-      }`}
+      className={`box-border flex h-[30px] items-center justify-center whitespace-nowrap border px-[9px] font-hud text-[10.5px] uppercase tracking-[0.1em] ${outlineClass(
+        state,
+        step,
+      )}`}
     >
       {BOX_LABEL[step]}
     </div>

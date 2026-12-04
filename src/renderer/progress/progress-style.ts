@@ -17,3 +17,10 @@ export function stateClass(state: StepState, step: PipelineStep): string {
       return "border-transparent text-ink-dim";
   }
 }
+
+/** Like `stateClass`, but a later step keeps its edge outline (flow boxes and gate diamonds). */
+export function outlineClass(state: StepState, step: PipelineStep): string {
+  return state === "later"
+    ? "border-edge text-ink-dim"
+    : stateClass(state, step);
+}
