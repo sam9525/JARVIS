@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   cardTab,
   homeTabs,
+  peerName,
+  peersOf,
   pickTab,
   projectTabs,
   pruneSelections,
@@ -197,6 +199,96 @@ describe("projectTabs", () => {
       projectTabs(vault, [row("v", [session("v#1", "1")])])[1].hint,
     ).toBeUndefined();
   });
+
+  it("marks a peer with its parent's key and puts it right after the parent", () => {
+    const tabs = projectTabs(REPO, [
+      row("repo", [
+        session("repo", "main"),
+        session("repo#second", "second"),
+        session("repo#third", "third"),
+        session("repo#second-review-codex", "second-review-codex", {
+          peerOf: "repo#second",
+          agent: "codex",
+        }),
+      ]),
+    ]);
+    expect(tabs.map((t) => t.key)).toEqual([
+      "repo",
+      "repo#second",
+      "repo#second-review-codex",
+      "repo#third",
+    ]);
+    expect(tabs[2]).toMatchObject({
+      parent: "repo#second",
+      label: "review-codex",
+      agent: "codex",
+    });
+    expect(tabs[2]).not.toHaveProperty("hint");
+  });
+
+  it("shows a peer whose parent is not a tab as a top-level tab", () => {
+    const tabs = projectTabs(REPO, [
+      row("repo", [
+        session("repo", "main"),
+        session("repo#x-review-agy", "x-review-agy", { peerOf: "repo#gone" }),
+      ]),
+    ]);
+    expect(tabs.find((t) => t.key === "repo#x-review-agy")).not.toHaveProperty(
+      "parent",
+    );
+  });
+
+  it("marks a peer done once its turn finished", () => {
+    const tabs = projectTabs(REPO, [
+      row("repo", [
+        session("repo", "main"),
+        session("repo#a", "a"),
+        session("repo#a-p", "a-p", {
+          peerOf: "repo#a",
+          kind: "idle",
+          ended: "finished",
+        }),
+      ]),
+    ]);
+    expect(tabs[2].done).toBe(true);
+    expect(tabs[1]).not.toHaveProperty("done");
+  });
+});
+
+describe("peerName", () => {
+  it("drops the parent's label", () =>
+    expect(peerName("second-review-codex", "second")).toBe("review-codex"));
+  it("drops a parent label that was cut to fit", () =>
+    expect(peerName("peer-subt-review-codex", "peer-subtabs-x")).toBe(
+      "review-codex",
+    ));
+  it("keeps the whole label when no part of the parent leads it", () =>
+    expect(peerName("spec", "second")).toBe("spec"));
+});
+
+describe("peersOf", () => {
+  const tabs = projectTabs(REPO, [
+    row("repo", [
+      session("repo", "main"),
+      session("repo#a", "a"),
+      session("repo#a-p1", "a-p1", { peerOf: "repo#a" }),
+      session("repo#a-p2", "a-p2", { peerOf: "repo#a" }),
+      session("repo#b", "b"),
+      session("repo#b-p", "b-p", { peerOf: "repo#b" }),
+    ]),
+  ]);
+  it("lists the selected parent's peers", () =>
+    expect(peersOf(tabs, "repo#a").map((t) => t.key)).toEqual([
+      "repo#a-p1",
+      "repo#a-p2",
+    ]));
+  it("lists the siblings when a peer is selected", () =>
+    expect(peersOf(tabs, "repo#a-p2").map((t) => t.key)).toEqual([
+      "repo#a-p1",
+      "repo#a-p2",
+    ]));
+  it("is empty for a tab with no peers", () =>
+    expect(peersOf(tabs, "repo")).toEqual([]));
 });
 
 describe("pickTab", () => {
