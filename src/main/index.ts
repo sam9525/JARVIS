@@ -937,6 +937,17 @@ app.whenReady().then(async () => {
       sessions.get(key) !== undefined &&
       !sessions.get(key)?.peerOf &&
       agentById(sessions.get(key)?.agent).id === "claude",
+    {
+      folders: (key) => {
+        const info = sessions.get(key);
+        if (!info) return [];
+        const root = workspaces.find(
+          (w) => w.id === info.workspaceId,
+        )?.rootPath;
+        return [...new Set([info.cwd, root].filter((f): f is string => !!f))];
+      },
+      onChange: () => send("pipelines", pipelines.snapshot()),
+    },
   );
   const pushPipelines = (changed: boolean) => {
     if (changed) send("pipelines", pipelines.snapshot());

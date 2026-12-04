@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { createPipelineStore } from "../../src/main/pipeline-store";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createPipelineStore,
+  type BuildFs,
+  type PipelineStore,
+} from "../../src/main/pipeline-store";
+import { GATE_OPTIONS, MANUAL_CHECK_GATE } from "../../src/main/pipeline-gates";
 import type { PipelineSignal } from "../../src/main/pipeline-mapper";
 
 function specSkill(key: string, tagged: boolean): PipelineSignal {
@@ -66,5 +74,316 @@ describe("createPipelineStore", () => {
     expect(store.forget("w1#1")).toBe(true);
     expect(store.snapshot()).toEqual([]);
     expect(store.forget("w1#1")).toBe(false);
+  });
+});
+
+const T0 = Date.now() - 60_000;
+
+function hook(
+  key: string,
+  raw: Partial<PipelineSignal["raw"]>,
+  sessionId = "s1",
+): PipelineSignal {
+  return {
+    key,
+    workspaceId: "w1",
+    tagged: true,
+    raw: { session_id: sessionId, cwd: "D:\\app", ...raw },
+  };
+}
+
+const skill = (key: string, name: string, sessionId?: string) =>
+  hook(
+    key,
+    {
+      hook_event_name: "PreToolUse",
+      tool_name: "Skill",
+      tool_input: { skill: `superpowers:${name}` },
+    },
+    sessionId,
+  );
+
+const readPlan = (key: string, plan: string, sessionId?: string) =>
+  hook(
+    key,
+    {
+      hook_event_name: "PreToolUse",
+      tool_name: "Read",
+      tool_input: { file_path: `D:\\app\\docs\\superpowers\\plans\\${plan}` },
+    },
+    sessionId,
+  );
+
+const stop = (key: string) => hook(key, { hook_event_name: "Stop" });
+
+const manualCheck = (key: string) =>
+  hook(key, {
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_input: {
+      questions: [
+        {
+          header: MANUAL_CHECK_GATE,
+          question: "Check it?",
+          options: GATE_OPTIONS[MANUAL_CHECK_GATE].map((label) => ({ label })),
+        },
+      ],
+    },
+  });
+
+const PLAN_A = "### Task 1: One\n\n### Task 2: Two\n";
+
+async function writeLog(
+  folder: string,
+  name: string,
+  plan: string,
+  body: string,
+  mtime?: number,
+): Promise<string> {
+  const dir = path.join(folder, ".superpowers", "sdd", name);
+  await fs.mkdir(dir, { recursive: true });
+  const file = path.join(dir, "progress.md");
+  await fs.writeFile(file, `# SDD ledger — plan: ${plan}\n\n## Log\n${body}`);
+  if (mtime !== undefined) await fs.utimes(file, mtime / 1000, mtime / 1000);
+  return file;
+}
+
+async function writePlan(folder: string, name: string, text = PLAN_A) {
+  const dir = path.join(folder, "docs", "superpowers", "plans");
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, name), text);
+}
+
+/** Moves `key` to build at `at`, bound to `plan`. */
+function toBuild(
+  store: PipelineStore,
+  key: string,
+  plan: string,
+  at: number,
+  sessionId?: string,
+) {
+  store.apply(skill(key, "writing-plans", sessionId), at - 2);
+  store.apply(readPlan(key, plan, sessionId), at - 1);
+  store.apply(skill(key, "subagent-driven-development", sessionId), at);
+}
+
+function countingFs(overrides: Partial<BuildFs> = {}) {
+  const calls: string[] = [];
+  const fsx: BuildFs = {
+    readdir: (p) => fs.readdir(p),
+    stat: (p) => fs.stat(p),
+    realpath: (p) => fs.realpath(p),
+    readFile: (p, enc) => {
+      calls.push(p);
+      return fs.readFile(p, enc);
+    },
+    ...overrides,
+  };
+  return { fsx, calls };
+}
+
+const rowOf = (store: PipelineStore, key: string) =>
+  store.snapshot().find((p) => p.sessionKey === key);
+
+describe("createPipelineStore build count", () => {
+  let base: string;
+  let main: string;
+  let worktree: string;
+
+  beforeEach(async () => {
+    base = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-build-"));
+    main = path.join(base, "repo", "main");
+    worktree = path.join(base, "repo", "wt");
+    await fs.mkdir(main, { recursive: true });
+    await fs.mkdir(worktree, { recursive: true });
+    await writePlan(main, "a.md");
+    await writePlan(worktree, "a.md");
+  });
+
+  afterEach(async () => {
+    await fs.rm(base, { recursive: true, force: true });
+  });
+
+  function makeStore(fsx?: BuildFs, folders = () => [worktree, main]) {
+    const onChange = vi.fn();
+    const store = createPipelineStore(() => true, { folders, fsx, onChange });
+    return { store, onChange };
+  }
+
+  it("counts a fresh log against its plan", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store, onChange } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it("ignores a log written before build started", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\nTask 2: complete\n",
+      T0 - 10_000,
+    );
+    const { store } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+  });
+
+  it("ignores a log naming another plan", async () => {
+    await writePlan(main, "b.md");
+    await writeLog(
+      main,
+      "b",
+      "docs/superpowers/plans/b.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+  });
+
+  it("shows no count when two tabs build the same plan", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0, "s1");
+    toBuild(store, "w1#2", "a.md", T0, "s2");
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+    expect(rowOf(store, "w1#2")?.build).toBeUndefined();
+  });
+
+  it("finds a worktree tab's log in the main folder", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
+  });
+
+  it("reads at most once per 2 s", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { fsx, calls } = countingFs();
+    const { store } = makeStore(fsx);
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    const once = calls.length;
+    expect(once).toBe(2);
+    store.apply(stop("w1#1"), T0 + 500);
+    await store.idle();
+    expect(calls.length).toBe(once);
+  });
+
+  it("reads once more when build gives way to the manual check", async () => {
+    const log = await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
+    await fs.appendFile(log, "Task 2: complete\n");
+    const later = Date.now() / 1000 + 5;
+    await fs.utimes(log, later, later);
+    store.apply(stop("w1#1"), T0 + 500);
+    store.apply(manualCheck("w1#1"), T0 + 600);
+    await store.idle();
+    expect(rowOf(store, "w1#1")).toMatchObject({
+      step: "manual-check",
+      build: { done: 2, total: 2 },
+    });
+  });
+
+  it("refuses a plan path outside the folders", async () => {
+    await writePlan(path.join(base, "x"), "a.md");
+    await fs.rm(path.join(main, "docs"), { recursive: true });
+    await fs.rm(path.join(worktree, "docs"), { recursive: true });
+    await writeLog(
+      main,
+      "a",
+      "../../x/docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+  });
+
+  it("drops a result whose key was forgotten mid-read", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { fsx } = countingFs({
+      readFile: async (p, enc) => {
+        await gate;
+        return fs.readFile(p, enc);
+      },
+    });
+    const { store, onChange } = makeStore(fsx);
+    toBuild(store, "w1#1", "a.md", T0);
+    store.forget("w1#1");
+    release();
+    await store.idle();
+    expect(rowOf(store, "w1#1")).toBeUndefined();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("retries a plan read that failed", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    let failPlan = true;
+    const { fsx } = countingFs({
+      readFile: (p, enc) => {
+        if (failPlan && p.endsWith("a.md") && p.includes("plans")) {
+          failPlan = false;
+          return Promise.reject(new Error("EBUSY"));
+        }
+        return fs.readFile(p, enc);
+      },
+    });
+    const { store } = makeStore(fsx);
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+    store.apply(stop("w1#1"), T0 + 3000);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
   });
 });
