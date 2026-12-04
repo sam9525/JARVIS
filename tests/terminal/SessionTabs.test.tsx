@@ -97,6 +97,42 @@ describe("SessionTabs", () => {
     ).not.toBeNull();
   });
 
+  it("returns to the parent when its tab is clicked while a peer is shown", () => {
+    const onSelect = vi.fn();
+    render({
+      tabs: [
+        tab("w", "main"),
+        tab("w#a", "a"),
+        tab("w#a-p", "p", { parent: "w#a" }),
+      ],
+      value: "w#a-p",
+      onSelect,
+    });
+    act(() =>
+      container
+        .querySelector<HTMLElement>('[data-tab="w#a"]')
+        ?.closest("button")
+        ?.click(),
+    );
+    expect(onSelect).toHaveBeenCalledWith("w#a");
+  });
+
+  it("names the peer and its state on each peer dot", () => {
+    render({
+      tabs: [
+        tab("w", "main"),
+        tab("w#x", "x"),
+        tab("w#p", "review-codex", { parent: "w", kind: "working" }),
+      ],
+      value: "w",
+    });
+    expect(
+      container
+        .querySelector('[data-testid="peer-dot"]')
+        ?.getAttribute("title"),
+    ).toBe("review-codex · working");
+  });
+
   it("turns a parent amber when a hidden peer is asking", () => {
     render({
       tabs: [

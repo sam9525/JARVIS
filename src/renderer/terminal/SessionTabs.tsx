@@ -27,9 +27,9 @@ type Tab = {
 
 // One tab per session, except a peer: it shows as a dot on the tab that
 // opened it, and the strip selects that parent while the peer is shown.
-// Tabs are drawn by the app's one segmented control stretched
-// across the title bar. A lone session shows only its status dot beside the
-// title: there is nothing to switch to. The title bar starts a drag on
+// Tabs are drawn by the app's one segmented control stretched across the
+// title bar. A lone session shows only its status dot beside the title: there
+// is nothing to switch to. The title bar starts a drag on
 // pointerdown, so presses here stop before they reach it.
 export default function SessionTabs({
   tabs,
@@ -110,6 +110,7 @@ export default function SessionTabs({
                   <span
                     key={p.key}
                     data-testid="peer-dot"
+                    title={`${p.label} · ${p.kind}`}
                     className={
                       "inline-block h-[5px] w-[5px] flex-none rounded-full border " +
                       PILL[p.kind]

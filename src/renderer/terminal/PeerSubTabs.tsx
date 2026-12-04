@@ -16,8 +16,8 @@ const stateWord = (t: SessionTab): string =>
           ? "failed"
           : "idle";
 
-// The peers of the shown tab, as a row of sub-tabs under the strip. A peer is
-// never a top-level tab, so while the parent itself is shown no sub-tab fills.
+// The peers of the shown tab, as a row of sub-tabs under the strip. While the
+// parent itself is shown, the value matches no peer and no sub-tab fills.
 export default function PeerSubTabs({
   peers,
   value,
