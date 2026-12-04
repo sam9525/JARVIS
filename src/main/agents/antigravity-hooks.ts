@@ -53,8 +53,9 @@ export function antigravityArgs(opts: {
   hooksRoot: string;
   readOnly?: boolean;
   model?: string;
+  workspaceRoot?: string;
 }): string[] {
-  const { dangerous, resume, hooksRoot, readOnly, model } = opts;
+  const { dangerous, resume, hooksRoot, readOnly, model, workspaceRoot } = opts;
   return [
     ...(dangerous ? ["--dangerously-skip-permissions"] : []),
     ...(readOnly ? ["--mode", "plan"] : []),
@@ -63,6 +64,9 @@ export function antigravityArgs(opts: {
     ...(readOnly && model && isSafeModel(model) ? ["--model", model] : []),
     "--add-dir",
     hooksRoot,
+    // plan mode asks before reading outside the workspace, and a review peer
+    // sits in a worktree while its prompt names files in the main folder
+    ...(readOnly && workspaceRoot ? ["--add-dir", workspaceRoot] : []),
     "--settings",
     JSON.stringify({ notifications: true }),
     ...(typeof resume === "string" && isSessionId(resume)

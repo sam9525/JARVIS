@@ -66,6 +66,23 @@ describe("antigravityArgs", () => {
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
 
+  it("a read-only launch adds the workspace folder, so plan mode reads it without asking", () => {
+    const base = { dangerous: false, resume: false, hooksRoot: "R" };
+    const args = antigravityArgs({
+      ...base,
+      readOnly: true,
+      workspaceRoot: "D:/proj",
+    });
+    const at = args.lastIndexOf("--add-dir");
+    expect(args.slice(at, at + 2)).toEqual(["--add-dir", "D:/proj"]);
+    expect(
+      args.slice(args.indexOf("--add-dir"), args.indexOf("--add-dir") + 2),
+    ).toEqual(["--add-dir", "R"]);
+    expect(
+      antigravityArgs({ ...base, workspaceRoot: "D:/proj" }),
+    ).not.toContain("D:/proj");
+  });
+
   it("a read-only launch passes the model next to plan mode, and only a safe one", () => {
     const base = {
       dangerous: false,

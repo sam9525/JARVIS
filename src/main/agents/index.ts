@@ -35,6 +35,8 @@ export interface AgentCommandOpts {
   peerConfigPath?: string;
   forwardPath: string;
   hooksRoot: string;
+  /** the workspace's own folder, which a worktree session sits outside of */
+  workspaceRoot?: string;
 }
 
 export interface TrustLaunch {

@@ -165,7 +165,14 @@ export function createAntigravityAdapter(deps: {
       resume: true,
     },
     // agy.exe is a real program, spawned directly so no shell parses the --settings JSON.
-    command: async ({ dangerous, resume, hooksRoot, readOnly, model }) => {
+    command: async ({
+      dangerous,
+      resume,
+      hooksRoot,
+      readOnly,
+      model,
+      workspaceRoot,
+    }) => {
       const file = await deps.locate();
       if (file === null) return null;
       return {
@@ -176,6 +183,7 @@ export function createAntigravityAdapter(deps: {
           hooksRoot,
           readOnly,
           model,
+          workspaceRoot,
         }),
       };
     },

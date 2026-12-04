@@ -1383,6 +1383,7 @@ app.whenReady().then(async () => {
         : undefined,
       forwardPath,
       hooksRoot,
+      workspaceRoot: ws.rootPath,
     });
     if (cmd === null) {
       await dropCreatedWorktree();
