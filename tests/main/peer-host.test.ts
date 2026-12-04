@@ -270,11 +270,11 @@ describe("open", () => {
 
   it("passes a launch refusal through", async () => {
     const { host } = setup({
-      openTab: async () => ({ ok: false, error: "AeroGraph has 4 sessions" }),
+      openTab: async () => ({ ok: false, error: "spawn ENOENT" }),
     });
     expect(await host.open(PARENT, "claude", "", "a")).toEqual({
       ok: false,
-      error: "AeroGraph has 4 sessions",
+      error: "spawn ENOENT",
     });
   });
 

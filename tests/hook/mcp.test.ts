@@ -124,6 +124,23 @@ describe("mcp.mjs", () => {
     expect(send.inputSchema.required).toEqual(["workspace", "prompt"]);
   });
 
+  it("no tool description mentions a session cap", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 3, method: "tools/list" });
+    const texts: string[] = [];
+    const collect = (node: any): void => {
+      if (Array.isArray(node)) return node.forEach(collect);
+      if (!node || typeof node !== "object") return;
+      if (typeof node.description === "string") texts.push(node.description);
+      Object.values(node).forEach(collect);
+    };
+    collect(res.result.tools);
+    const cap =
+      /\b4 (live )?sessions\b|four sessions|at the cap|which (one )?to close/i;
+    expect(texts.length).toBeGreaterThan(0);
+    expect(texts.filter((t) => cap.test(t))).toEqual([]);
+  });
+
   it("tools/call jarvis_send POSTs to /orchestrate/send with the header", async () => {
     const listener = await fakeListener({ ok: true });
     const { request } = startMcp(listener.port);

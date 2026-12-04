@@ -273,7 +273,7 @@ const TOOLS = [
         fresh: {
           type: "boolean",
           description:
-            "true to open a new session for the workspace (its own git worktree in a code repo) and send the prompt there. Answers with the new session's label. Refused at 4 sessions.",
+            "true to open a new session for the workspace (its own git worktree in a code repo) and send the prompt there. Answers with the new session's label.",
         },
         label: {
           type: "string",
@@ -306,8 +306,8 @@ const TOOLS = [
       "whether they trust that folder, then call jarvis_trust with accept: " +
       "true or false and the session (or agent, for Antigravity or Codex), then jarvis_send the prompt. If it " +
       "says the prompt is held, the user is answering the resume question " +
-      "in the panel and the prompt follows; do not send it again. Fails if the name is unknown, the workspace " +
-      "already has 4 sessions, a session with that label is live, or you omit " +
+      "in the panel and the prompt follows; do not send it again. Fails if the name is unknown, a " +
+      "session with that label is live, or you omit " +
       "the label while the main tab is live and not busy. With resume: true " +
       "it continues the label's closed conversation (a closed: true row in " +
       "jarvis_list) instead of starting empty; a live idle session holding " +

@@ -485,7 +485,7 @@ describe("orchestrate routes", () => {
     const { port, orch, close } = await start(() => {
       /* no-op */
     });
-    orch.sendResult = { ok: false, error: "A has 4 sessions" };
+    orch.sendResult = { ok: false, error: "spawn ENOENT" };
     const res = await post(
       port,
       "/orchestrate/send",
@@ -495,7 +495,7 @@ describe("orchestrate routes", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       ok: false,
-      error: "A has 4 sessions",
+      error: "spawn ENOENT",
     });
     close();
   });

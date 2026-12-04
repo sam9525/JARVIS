@@ -1162,7 +1162,7 @@ describe("orchestrate.send with fresh", () => {
   });
 
   it("fresh send opens a fifth session", async () => {
-    const { orch } = setup({
+    const { orch, launched } = setup({
       sessions: [
         mainOf("d:/aero"),
         worktreeOf("d:/aero", "1"),
@@ -1183,6 +1183,7 @@ describe("orchestrate.send with fresh", () => {
     const out = orch.send("AeroGraph", "x", { fresh: true });
     await vi.runAllTimersAsync();
     expect(await out).toMatchObject({ ok: true });
+    expect(launched.map(([id]) => id)).toEqual(["d:/aero"]);
   });
 
   it("into an untrusted new worktree returns trustPrompt and writes nothing", async () => {
