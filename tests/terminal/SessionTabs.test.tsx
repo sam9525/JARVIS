@@ -53,6 +53,84 @@ const closeControl = (key: string) =>
   container.querySelector<HTMLElement>(`[data-close="${key}"]`);
 
 describe("SessionTabs", () => {
+  it("draws no top-level tab for a peer", () => {
+    render({
+      tabs: [
+        tab("w", "main"),
+        tab("w#a", "a"),
+        tab("w#a-p", "p", { parent: "w#a" }),
+      ],
+      value: "w",
+    });
+    expect(container.querySelector('[data-tab="w#a-p"]')).toBeNull();
+    expect(tabButtons().length).toBe(2);
+  });
+
+  it("shows one dot per peer on its parent, coloured by the peer's status", () => {
+    render({
+      tabs: [
+        tab("w", "main"),
+        tab("w#x", "x"),
+        tab("w#p1", "p1", { parent: "w", kind: "working" }),
+        tab("w#p2", "p2", { parent: "w", kind: "asking" }),
+      ],
+      value: "w",
+    });
+    const dots = container.querySelectorAll(
+      '[data-tab="w"] [data-testid="peer-dot"]',
+    );
+    expect(dots.length).toBe(2);
+    expect(dots[1].className).toContain("text-warm");
+  });
+
+  it("selects the parent in the strip while one of its peers is shown", () => {
+    render({
+      tabs: [
+        tab("w", "main"),
+        tab("w#a", "a"),
+        tab("w#a-p", "p", { parent: "w#a" }),
+      ],
+      value: "w#a-p",
+    });
+    expect(
+      container.querySelector('button[data-on="1"] [data-tab="w#a"]'),
+    ).not.toBeNull();
+  });
+
+  it("turns a parent amber when a hidden peer is asking", () => {
+    render({
+      tabs: [
+        tab("w", "main"),
+        tab("w#a", "a"),
+        tab("w#a-p", "p", { parent: "w#a", kind: "asking" }),
+      ],
+      value: "w",
+    });
+    expect(container.querySelector('[data-tab="w#a"]')!.className).toContain(
+      "text-warm",
+    );
+  });
+
+  it("counts only top-level tabs: two tabs plus a peer still spell the state", () => {
+    render({
+      tabs: [
+        tab("w", "main", { kind: "working" }),
+        tab("w#a", "a"),
+        tab("w#a-p", "p", { parent: "w#a" }),
+      ],
+      value: "w",
+    });
+    expect(container.textContent).toContain("· working");
+  });
+
+  it("shows the lone-session dot when the only other tab is a peer", () => {
+    render({
+      tabs: [tab("w", "main"), tab("w#p", "p", { parent: "w" })],
+      value: "w",
+    });
+    expect(container.querySelector("[data-tab]")).toBeNull();
+  });
+
   it("renders the labels in order", () => {
     render({
       tabs: [tab("w", "main"), tab("w#1", "1"), tab("w#2", "2")],
