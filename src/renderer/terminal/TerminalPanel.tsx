@@ -133,8 +133,11 @@ export default function TerminalPanel({
   onAskAnswer,
   onOpenDoc,
   onOpenGit,
+  header,
 }: {
   workspace: Workspace;
+  // rendered above everything else in the panel, such as the peer sub-tab row
+  header?: React.ReactNode;
   // which of the workspace's sessions this panel shows
   sessionKey: string;
   // main spawns the main agent's pty at boot, so this panel never saw that
@@ -377,6 +380,7 @@ export default function TerminalPanel({
       ref={rootRef}
       className={"relative flex flex-col " + (inboxOnly ? "" : "h-full")}
     >
+      {header}
       {inbox && (
         <div
           className={

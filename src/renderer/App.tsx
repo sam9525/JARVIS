@@ -46,6 +46,7 @@ import {
   homeTabs,
   pickTab,
   projectTabs,
+  peersOf,
   pruneSelections,
   type TabSelection,
 } from "./terminal/session-tabs";
@@ -57,6 +58,7 @@ import {
 import FleetGraph from "./graph/FleetGraph";
 import Ring from "./home/Ring";
 import Segmented from "./ui/Segmented";
+import PeerSubTabs from "./terminal/PeerSubTabs";
 import EmptyGraph, { canIndex } from "./graph/EmptyGraph";
 import Timeline from "./session/Timeline";
 import Bezel from "./ui/Bezel";
@@ -2107,6 +2109,16 @@ export default function App() {
           >
             <TerminalPanel
               workspace={ws}
+              header={
+                showHome ? undefined : (
+                  <PeerSubTabs
+                    peers={peersOf(tabs, tab.key)}
+                    value={tab.key}
+                    onSelect={select}
+                    onClose={closeTab}
+                  />
+                )
+              }
               sessionKey={tab.key}
               live={statuses.some((s) =>
                 s.sessions.some((x) => x.key === tab.key && x.live),
