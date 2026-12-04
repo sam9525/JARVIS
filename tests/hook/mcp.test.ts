@@ -448,7 +448,7 @@ describe("mcp.mjs", () => {
     // a refused peer is reported in one line; the ones that opened are still
     // waited for, closed and used, and the review is skipped only when none did
     expect(
-      description.split("one line, and still wait for, close and"),
+      flat.split("say so in one line, and still wait for, close and"),
     ).toHaveLength(5);
     expect(
       flat.split(

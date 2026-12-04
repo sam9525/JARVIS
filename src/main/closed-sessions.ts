@@ -20,9 +20,8 @@ export function isResumable(info: SessionInfo): boolean {
   return (info.agent ?? "claude") === "claude" && !info.peerOf;
 }
 
-/** The newest closes kept per workspace; one workspace holds at most 4 live
- * sessions, so this covers a full set closing at once. */
-export const MAX_CLOSED_PER_WORKSPACE = 4;
+/** The newest closes kept per workspace. */
+export const MAX_CLOSED_PER_WORKSPACE = 10;
 
 /** A file of its own for the same reason as jarvis-sessions.json: the renderer
  * writes the whole settings object back and would clobber it. */

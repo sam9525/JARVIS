@@ -38,7 +38,18 @@ describe("recordClosed", () => {
     for (let i = 1; i <= MAX_CLOSED_PER_WORKSPACE + 2; i++)
       list = recordClosed(list, entry({ label: String(i), closedAt: i }));
     const mine = list.filter((c) => c.workspaceId === "d:/aero");
-    expect(mine.map((c) => c.label)).toEqual(["6", "5", "4", "3"]);
+    expect(mine.map((c) => c.label)).toEqual([
+      "12",
+      "11",
+      "10",
+      "9",
+      "8",
+      "7",
+      "6",
+      "5",
+      "4",
+      "3",
+    ]);
     expect(list.some((c) => c.workspaceId === "d:/other")).toBe(true);
   });
 });

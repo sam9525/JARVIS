@@ -289,7 +289,7 @@ describe("SessionTabs", () => {
     expect(tabButtons()[0].className).not.toContain("text-warm");
   });
 
-  it("drops hints at the cap", () => {
+  it("drops hints when tabs get narrow", () => {
     render({
       tabs: [
         tab("w", "main"),

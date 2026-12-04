@@ -66,10 +66,9 @@ const reviewStep = (doc) =>
   `   out. peer_close every peer that opened. Then ask me with\n` +
   `   AskUserQuestion, header "Review findings", multiSelect, one option per\n` +
   `   finding plus "Fix none (Recommended)"; revise the ${doc} only for the\n` +
-  `   findings I choose. If a peer is refused (missing CLI), say so in\n` +
-  `   one line, and still wait for, close and\n` +
-  `   use the peers that did open; skip the review and go on to the gate only\n` +
-  `   if no peer opened.\n   `;
+  `   findings I choose. If a peer is refused (missing CLI), say so in one\n` +
+  `   line, and still wait for, close and use the peers that did open; skip\n` +
+  `   the review and go on to the gate only if no peer opened.\n   `;
 
 // Plan tasks marked for Antigravity go to a build peer instead of a Claude implementer.
 const PEER_PLAN_MARK =
@@ -90,9 +89,9 @@ const PEER_BUILD_STEP =
   "   --no-ff <branch>. For a larger fix, first merge the first peer's branch\n" +
   "   and peer_close it, then open a new build peer (it then starts from your\n" +
   "   HEAD, which includes that work). peer_close the peer once it is merged.\n" +
-  "   If peer_open is refused (missing CLI), say so in one line and\n" +
-  "   give the task to a Claude implementer instead. Unmarked tasks go to\n" +
-  "   Claude implementers as usual.\n";
+  "   If peer_open is refused (missing CLI), say so in one line and give the\n" +
+  "   task to a Claude implementer instead. Unmarked tasks go to Claude\n" +
+  "   implementers as usual.\n";
 
 const TOOLS = [
   {
@@ -130,9 +129,9 @@ const TOOLS = [
       "the only live one; with several live and none named it is refused and " +
       "the answer lists their labels. With fresh: true it opens a NEW session " +
       "(in its own git worktree for a code repo) and sends there, answering " +
-      "{ session, worktree? }. If the answer carries a trustPrompt, nothing was sent: ask " +
-      "the user, call jarvis_trust with accept: true or false and the session (or agent), then " +
-      "send again with that session.\n\n" +
+      "{ session, worktree? }. If the answer carries a trustPrompt, nothing " +
+      "was sent: ask the user, call jarvis_trust with accept: true or false " +
+      "and the session (or agent), then send again with that session.\n\n" +
       "Working a to-do task: when the user asks you to do an open @project task from\n" +
       "TODO.md, send this prompt, with the task line copied in verbatim, as\n" +
       "routed under Routing a project task below. Pass label with every fresh send: one word that names the task, such as\n" +
@@ -150,8 +149,7 @@ const TOOLS = [
       "the full pipeline prompt below, verbatim, plus the line: This task was\n" +
       "started before; if docs/superpowers/specs has its spec, read it first.\n" +
       'Never write "follow the pipeline" or "the Spec gate" in place of the\n' +
-      "pipeline text: a session that never received it cannot follow it.\n" +
-      "\n" +
+      "pipeline text: a session that never received it cannot follow it.\n\n" +
       "Routing a project task: this applies to every new project task in a code\n" +
       "workspace, a single to-do, a batch, or the send after a note lookup, and\n" +
       "overrides any older guide text that says every task gets a fresh session or\n" +
@@ -386,9 +384,9 @@ const TOOLS = [
     name: "jarvis_close",
     description:
       "Close one session of a workspace, only when the user named it. " +
-      "Refused while that session is working, asking or " +
-      "blocked, or printed output a moment ago. A worktree " +
-      "with uncommitted or unmerged work stays on disk, and the answer names it.",
+      "Refused while that session is working, asking or blocked, or printed " +
+      "output a moment ago. A worktree with uncommitted or unmerged work " +
+      "stays on disk, and the answer names it.",
     inputSchema: {
       type: "object",
       properties: {

@@ -209,7 +209,8 @@ specs. For spec 2 and each one after it, in order, \`jarvis_send\` with
 lines (the single-task prompt when it has one line), plus the worktree line
 and the same \`Notes context:\` block the batch had. Then \`jarvis_send\` to the
 session that split:
-Go on with spec 1 only. Specs <K, ...> run in other tabs. End the turn with one sentence naming the workspace and the tabs,
+Go on with spec 1 only. Specs <K, ...> run in other tabs. End the turn with
+one sentence naming the workspace and the tabs,
 such as "JARVIS split the batch into three tabs." Speak no finish summary for
 a split. The task lines are already \`- [/]\`, so \`TODO.md\` does not change.
 
