@@ -2,9 +2,15 @@ import { describe, it, expect } from "vitest";
 import {
   isGate,
   progressRows,
+  progressTabs,
 } from "../../src/renderer/progress/progress-rows";
 import type { SessionTab } from "../../src/renderer/terminal/session-tabs";
-import type { Pipeline } from "../../src/shared/types";
+import type {
+  Pipeline,
+  SessionStatus,
+  Workspace,
+  WorkspaceStatus,
+} from "../../src/shared/types";
 
 const tab = (key: string, label: string): SessionTab => ({
   key,
@@ -101,5 +107,77 @@ describe("isGate", () => {
     expect(isGate("manual-check")).toBe(true);
     expect(isGate("build")).toBe(false);
     expect(isGate("spec-review")).toBe(false);
+  });
+});
+
+const REPO: Workspace = {
+  id: "repo",
+  name: "Repo",
+  rootPath: "/r",
+  kind: "code",
+  sourceId: "gitnexus",
+};
+
+const session = (
+  key: string,
+  label: string,
+  extra: Partial<SessionStatus> = {},
+): SessionStatus => ({
+  key,
+  label,
+  kind: "idle",
+  live: true,
+  call: "",
+  since: 0,
+  worktree: false,
+  ...extra,
+});
+
+const statusOf = (sessions: SessionStatus[]): WorkspaceStatus => ({
+  workspaceId: "repo",
+  kind: "idle",
+  call: "",
+  since: 0,
+  reads: 0,
+  edits: 0,
+  sessions,
+});
+
+describe("progressTabs", () => {
+  it("keeps the order and labels of the non-peer tabs", () => {
+    const tabs = progressTabs(REPO, [
+      statusOf([
+        session("repo", "main"),
+        session("repo#1", "1"),
+        session("repo#2", "2"),
+      ]),
+    ]);
+    expect(tabs.map((t) => [t.key, t.label])).toEqual([
+      ["repo", "main"],
+      ["repo#1", "1"],
+      ["repo#2", "2"],
+    ]);
+  });
+
+  it("makes no row for a peer", () => {
+    const tabs = progressTabs(REPO, [
+      statusOf([
+        session("repo", "main"),
+        session("repo#1", "1"),
+        session("repo#2", "peer", { peerOf: "repo#1" }),
+      ]),
+    ]);
+    expect(tabs.map((t) => t.key)).toEqual(["repo", "repo#1"]);
+  });
+
+  it("makes no row for a peer promoted to top level", () => {
+    const tabs = progressTabs(REPO, [
+      statusOf([
+        session("repo", "main"),
+        session("repo#1", "peer", { peerOf: "repo#9" }),
+        session("repo#2", "2"),
+      ]),
+    ]);
+    expect(tabs.map((t) => t.key)).toEqual(["repo", "repo#2"]);
   });
 });

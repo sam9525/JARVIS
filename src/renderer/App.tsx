@@ -2232,7 +2232,7 @@ export default function App() {
         open={showProgress}
         state={panelState("progress")}
         focused={focusedPanel === "progress"}
-        hidden={deckCleared || showHome}
+        hidden={deckCleared || !gitProject}
         onChange={(next) => setPanel("progress", next)}
         onFocus={() => focusPanel("progress")}
         onClose={() => setShowProgress(false)}

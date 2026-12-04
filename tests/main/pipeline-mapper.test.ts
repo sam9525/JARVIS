@@ -108,6 +108,13 @@ describe("pipelineSignal", () => {
 });
 
 describe("nextPipeline", () => {
+  it("ignores a skill or gate header named like an Object prototype key", () => {
+    expect(nextPipeline(undefined, skill("constructor"), 1)).toBeUndefined();
+    expect(
+      nextPipeline(undefined, gateQuestion("toString", ["a", "b"]), 1),
+    ).toBeUndefined();
+  });
+
   it("clears on a new non-compact SessionStart", () => {
     const r = nextPipeline(
       pipe("build"),

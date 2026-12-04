@@ -13,8 +13,13 @@ describe("outlineClass", () => {
     );
   });
 
-  it("matches stateClass for every other state", () => {
-    for (const state of ["done", "current", "unknown"] as const)
+  it("draws a done step with the ink-dim border", () => {
+    expect(outlineClass("done", "plan")).toContain("border-ink-dim");
+    expect(outlineClass("done", "plan-gate")).toContain("border-ink-dim");
+  });
+
+  it("matches stateClass for the current and unknown states", () => {
+    for (const state of ["current", "unknown"] as const)
       expect(outlineClass(state, "spec-gate")).toBe(
         stateClass(state, "spec-gate"),
       );

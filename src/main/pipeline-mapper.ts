@@ -64,7 +64,9 @@ type Stage = "Spec" | "Plan" | "Build";
 function gateStep(raw: RawHookEvent): PipelineStep | undefined {
   const input = raw.tool_input ?? {};
   for (const q of toQuestions(input.questions)) {
-    const options = GATE_OPTIONS[q.header];
+    const options = Object.hasOwn(GATE_OPTIONS, q.header)
+      ? GATE_OPTIONS[q.header]
+      : undefined;
     const labels = q.options.map((o) => o.label);
     if (
       !options ||
@@ -91,7 +93,8 @@ function approvedStage(raw: RawHookEvent): Stage | undefined {
 function stageOfSkill(raw: RawHookEvent): Stage | undefined {
   const skill = raw.tool_input?.skill;
   if (typeof skill !== "string") return undefined;
-  return STAGE_BY_SKILL[skill.split(":").pop() ?? ""];
+  const name = skill.split(":").pop() ?? "";
+  return Object.hasOwn(STAGE_BY_SKILL, name) ? STAGE_BY_SKILL[name] : undefined;
 }
 
 function earlier(a: PipelineStep, b: PipelineStep): PipelineStep {
