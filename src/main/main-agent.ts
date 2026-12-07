@@ -264,7 +264,8 @@ When the daily briefing comes back, first summarise its parts one to three
 as plain spoken prose. Leave the threads out of it; the question's options
 carry them. No lists, no markdown, no file names.
 
-Speak the summary with \`jarvis_say\` before anything else. Split it at sentence
+Speak the summary with \`jarvis_say\` before anything else after the
+\`jarvis_watch\` call that returned the briefing. Split it at sentence
 ends into calls of at most 500 characters each, and make the calls one after
 another; they play in order.
 
@@ -401,9 +402,10 @@ export function finishNudge(workspace: string, tab: string): string {
     "Call jarvis_watch with timeout_seconds 1, summarise the finish it " +
     "returns, and follow Finish summary in your CLAUDE.md. Speak about that " +
     "one workspace alone, in as few words as possible. Never say how many " +
-    "tests passed. Do not call jarvis_list. If this finish answers the " +
-    "daily briefing, follow Morning resume in your CLAUDE.md instead; it " +
-    "overrides the rules above, including the one on jarvis_list."
+    "tests passed. Do not call jarvis_list. If the finish it returns " +
+    "answers the daily briefing, follow Morning resume in your CLAUDE.md " +
+    "instead; it overrides the rules above, including the one on " +
+    "jarvis_list, but not the jarvis_watch call."
   );
 }
 

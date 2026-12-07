@@ -406,17 +406,20 @@ describe("finishNudge", () => {
         "timeout_seconds 1, summarise the finish it returns, and follow " +
         "Finish summary in your CLAUDE.md. Speak about that one workspace " +
         "alone, in as few words as possible. Never say how many tests " +
-        "passed. Do not call jarvis_list. If this finish answers the daily " +
-        "briefing, follow Morning resume in your CLAUDE.md instead; it " +
-        "overrides the rules above, including the one on jarvis_list.",
+        "passed. Do not call jarvis_list. If the finish it returns answers " +
+        "the daily briefing, follow Morning resume in your CLAUDE.md " +
+        "instead; it overrides the rules above, including the one on " +
+        "jarvis_list, but not the jarvis_watch call.",
     );
   });
 
-  it("ends with the daily briefing exception", () => {
+  it("ends with the daily briefing exception, which keeps the watch call", () => {
     const text = finishNudge("JARVIS", "review");
     expect(text.indexOf("Morning resume")).toBeGreaterThan(
       text.indexOf("Do not call jarvis_list"),
     );
+    const exception = text.slice(text.indexOf("If the finish it returns"));
+    expect(exception).toContain("but not the jarvis_watch call");
   });
 
   it("fits in one write and on one line", () => {
