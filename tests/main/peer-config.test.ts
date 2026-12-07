@@ -3,7 +3,12 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Workspace } from "../../src/shared/types";
-import { usesPeerServer, writePeerConfig } from "../../src/main/peer-config";
+import type { SessionInfo } from "../../src/main/sessions";
+import {
+  canProposeTodo,
+  usesPeerServer,
+  writePeerConfig,
+} from "../../src/main/peer-config";
 
 describe("writePeerConfig", () => {
   it("writes an mcpServers object holding the peer server", async () => {
@@ -34,5 +39,38 @@ describe("usesPeerServer", () => {
   it("is false for a peer's own tab, so a peer never sees the peer tools", () => {
     expect(usesPeerServer(ws, "first")).toBe(false);
     expect(usesPeerServer(ws, undefined)).toBe(true);
+  });
+});
+
+describe("canProposeTodo", () => {
+  const ws: Workspace = {
+    id: "x",
+    name: "X",
+    rootPath: "/x",
+    kind: "code",
+    sourceId: "gitnexus",
+  };
+  const info = (overrides: Partial<SessionInfo> = {}): SessionInfo => ({
+    key: "x#1",
+    workspaceId: "x",
+    label: "1",
+    cwd: "/x",
+    worktree: false,
+    delegated: false,
+    ...overrides,
+  });
+
+  it("is true for a code Claude session, including when agent is absent", () => {
+    expect(canProposeTodo(ws, info({ agent: "claude" }))).toBe(true);
+    expect(canProposeTodo(ws, info())).toBe(true);
+  });
+
+  it("is false for vault, self, scratch, peer, or non-Claude sessions", () => {
+    expect(canProposeTodo({ ...ws, kind: "vault" }, info())).toBe(false);
+    expect(canProposeTodo({ ...ws, isSelf: true }, info())).toBe(false);
+    expect(canProposeTodo({ ...ws, isScratch: true }, info())).toBe(false);
+    expect(canProposeTodo(ws, info({ peerOf: "main" }))).toBe(false);
+    expect(canProposeTodo(ws, info({ agent: "codex" }))).toBe(false);
+    expect(canProposeTodo(ws, info({ agent: "antigravity" }))).toBe(false);
   });
 });

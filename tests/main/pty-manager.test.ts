@@ -297,6 +297,70 @@ describe("pty-manager", () => {
     expect(calls[0]).not.toContain("--continue");
     expect(calls[1]).toContain("--continue");
   });
+
+  it("issues a fresh JARVIS_TOKEN per launch and clears it on exit or kill", async () => {
+    const spawned: ReturnType<typeof fakePty>[] = [];
+    const opts: SpawnOpts[] = [];
+    const spawn: SpawnFn = (_f, _a, o) => {
+      opts.push(o);
+      const p = fakePty();
+      spawned.push(p);
+      return p;
+    };
+    const mgr = createPtyManager(spawn, { onData: vi.fn(), onExit: vi.fn() });
+
+    mgr.launch("a", ws("a").rootPath, 80, 24);
+    mgr.launch("b", ws("b").rootPath, 80, 24);
+    const tokenA = opts[0].env.JARVIS_TOKEN ?? "";
+    const tokenB = opts[1].env.JARVIS_TOKEN ?? "";
+    expect(tokenA).toBeTruthy();
+    expect(tokenB).toBeTruthy();
+    expect(tokenB).not.toBe(tokenA);
+    expect(mgr.keyOfToken(tokenA)).toBe("a");
+    expect(mgr.keyOfToken(tokenB)).toBe("b");
+    expect(mgr.keyOfToken("unknown")).toBeUndefined();
+
+    // natural exit clears only that pty's token
+    spawned[0].emitExit(0);
+    expect(mgr.keyOfToken(tokenA)).toBeUndefined();
+    expect(mgr.keyOfToken(tokenB)).toBe("b");
+
+    // kill clears that pty's token immediately
+    const killed = mgr.kill("b");
+    expect(mgr.keyOfToken(tokenB)).toBeUndefined();
+    spawned[1].emitExit(0);
+    await killed;
+  });
+
+  it("a relaunch's token survives the old pty's late exit", () => {
+    const spawned: ReturnType<typeof fakePty>[] = [];
+    const opts: SpawnOpts[] = [];
+    const spawn: SpawnFn = (_f, _a, o) => {
+      opts.push(o);
+      const p = fakePty();
+      spawned.push(p);
+      return p;
+    };
+    const mgr = createPtyManager(spawn, { onData: vi.fn(), onExit: vi.fn() });
+
+    mgr.launch("d:/r#1", "d:/r/.worktrees/1", 80, 24);
+    const firstToken = opts[0].env.JARVIS_TOKEN ?? "";
+    expect(firstToken).toBeTruthy();
+    void mgr.kill("d:/r#1");
+    mgr.launch("d:/r#1", "d:/r/.worktrees/1", 80, 24);
+    const secondToken = opts[1].env.JARVIS_TOKEN ?? "";
+    expect(secondToken).toBeTruthy();
+    expect(secondToken).not.toBe(firstToken);
+    expect(mgr.keyOfToken(firstToken)).toBeUndefined();
+    expect(mgr.keyOfToken(secondToken)).toBe("d:/r#1");
+
+    // old pty exits late — must not wipe the relaunch's token
+    spawned[0].emitExit(0);
+    expect(mgr.keyOfToken(secondToken)).toBe("d:/r#1");
+
+    spawned[1].emitExit(0);
+    expect(mgr.keyOfToken(secondToken)).toBeUndefined();
+  });
 });
 
 describe("claudeCommand model flag", () => {

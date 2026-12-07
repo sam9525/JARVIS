@@ -42,7 +42,13 @@ export function claudeCommand(
   else if (typeof resume === "string" && isSessionId(resume))
     flags.push("--resume", resume);
   // last, because --mcp-config takes every argument that follows it
-  if (peerConfig && !readOnly) flags.push("--mcp-config", peerConfig);
+  if (peerConfig && !readOnly)
+    flags.push(
+      "--allowedTools",
+      "mcp__peer__jarvis_todo_add",
+      "--mcp-config",
+      peerConfig,
+    );
   return process.platform === "win32"
     ? { file: "cmd.exe", args: ["/c", "claude", ...flags] }
     : { file: "claude", args: flags };

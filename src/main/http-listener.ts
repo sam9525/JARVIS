@@ -297,6 +297,11 @@ export function startListener(
   peers?: PeerRoutes,
   onTextQuestion?: (p: AskPrompt, reply: string) => void,
   onPipeline?: (s: PipelineSignal) => void,
+  onTodoPropose?: (
+    callerKey: string,
+    text: unknown,
+  ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>,
+  keyOfToken?: (token: string) => string | undefined,
 ): http.Server {
   const sinks: MapperSinks = {
     onEvent,
@@ -681,6 +686,53 @@ export function startListener(
           if (res.writableEnded || res.destroyed) return;
           res.writeHead(500).end(JSON.stringify({ error: String(err) }));
         }
+      });
+      return;
+    }
+    if (req.url === "/todo/propose") {
+      if (req.headers["x-jarvis"] !== "1") {
+        res.writeHead(403).end();
+        return;
+      }
+      readBody(req, (body) => {
+        res.setHeader("content-type", "application/json");
+        const reply = (out: unknown) => {
+          if (res.writableEnded || res.destroyed) return;
+          res.writeHead(200).end(JSON.stringify(out));
+        };
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(body);
+        } catch {
+          reply({ ok: false, error: "malformed request" });
+          return;
+        }
+        if (
+          typeof parsed !== "object" ||
+          parsed === null ||
+          Array.isArray(parsed)
+        ) {
+          reply({ ok: false, error: "malformed request" });
+          return;
+        }
+        const token = req.headers["x-jarvis-token"];
+        const key =
+          typeof token === "string" && token ? keyOfToken?.(token) : undefined;
+        if (!key) {
+          reply({ ok: false, error: "not a JARVIS session" });
+          return;
+        }
+        if (!onTodoPropose) {
+          reply({ ok: false, error: "to-do proposals are not available" });
+          return;
+        }
+        Promise.resolve()
+          .then(() =>
+            onTodoPropose(key, (parsed as Record<string, unknown>).text),
+          )
+          .then(reply, (err: unknown) =>
+            reply({ ok: false, error: String(err) }),
+          );
       });
       return;
     }

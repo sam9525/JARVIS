@@ -100,6 +100,24 @@ const TOOLS = [
       required: ["peer"],
     },
   },
+  {
+    name: "jarvis_todo_add",
+    description:
+      "Propose a follow-up task you found that is outside your current job, " +
+      "written from what you know of the code. Never propose your current " +
+      "task. Leave out the @project and the date — the app adds them. The " +
+      "user approves it in the app, so do not ask them about it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: {
+          type: "string",
+          description: "Short task description without @project or date.",
+        },
+      },
+      required: ["text"],
+    },
+  },
 ];
 
 const textResult = (text, isError) =>
@@ -107,19 +125,23 @@ const textResult = (text, isError) =>
     ? { content: [{ type: "text", text }], isError: true }
     : { content: [{ type: "text", text }] };
 
-const post = (route, body, timeoutMs) =>
+const post = (route, body, timeoutMs, extraHeaders) =>
   postJson(
     `${BASE}${route}`,
-    { "x-jarvis": "1", "x-jarvis-session": process.env.JARVIS_SESSION },
+    {
+      "x-jarvis": "1",
+      "x-jarvis-session": process.env.JARVIS_SESSION,
+      ...extraHeaders,
+    },
     body,
     timeoutMs,
   );
 
-async function call(route, body, timeoutMs, failure) {
-  const out = await post(route, body, timeoutMs);
+async function call(route, body, timeoutMs, failure, { headers, format } = {}) {
+  const out = await post(route, body, timeoutMs, headers);
   if (out?.ok === false || out?.error)
     return textResult(String(out?.error ?? failure), true);
-  return textResult(JSON.stringify(out, null, 2));
+  return textResult(format ? format(out) : JSON.stringify(out, null, 2));
 }
 
 async function callTool(name, args) {
@@ -161,6 +183,17 @@ async function callTool(name, args) {
         { peer: args?.peer },
         30000,
         "peer_close failed",
+      );
+    if (name === "jarvis_todo_add")
+      return await call(
+        "/todo/propose",
+        { text: args?.text },
+        15000,
+        "jarvis_todo_add failed",
+        {
+          headers: { "x-jarvis-token": process.env.JARVIS_TOKEN },
+          format: () => "Proposed; the user approves it in the to-do panel.",
+        },
       );
     return textResult(`unknown tool: ${name}`, true);
   } catch (err) {

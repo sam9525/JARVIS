@@ -2107,3 +2107,186 @@ describe("the pipeline sink", () => {
     expect(statuses.length).toBeGreaterThan(0);
   });
 });
+
+describe("/todo/propose route", () => {
+  type TodoProposeHandler = (
+    callerKey: string,
+    text: unknown,
+  ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
+
+  async function startPropose(
+    onTodoPropose?: TodoProposeHandler,
+    keyOfToken?: (token: string) => string | undefined,
+  ) {
+    const server = startListener(
+      0,
+      () => undefined,
+      () => undefined,
+      () => workspaces,
+      stubOrchestrator(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      onTodoPropose,
+      keyOfToken,
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    return { port, close: () => server.close() };
+  }
+
+  const postPropose = (
+    port: number,
+    body: string,
+    headers: Record<string, string> = {},
+  ) =>
+    fetch(`http://127.0.0.1:${port}/todo/propose`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body,
+    });
+
+  it("answers 403 with an empty body without the x-jarvis header", async () => {
+    const handler = vi.fn<TodoProposeHandler>(() =>
+      Promise.resolve({ ok: true, id: "1" }),
+    );
+    const s = await startPropose(handler, () => "d:/aero#1");
+    const res = await postPropose(s.port, JSON.stringify({ text: "fix it" }), {
+      "x-jarvis-token": "tok-1",
+    });
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("");
+    expect(handler).not.toHaveBeenCalled();
+    s.close();
+  });
+
+  it.each(["[]", "null", '"x"', "{not json"])(
+    "answers malformed request for non-object body %s",
+    async (rawBody) => {
+      const handler = vi.fn<TodoProposeHandler>(() =>
+        Promise.resolve({ ok: true, id: "1" }),
+      );
+      const s = await startPropose(handler, () => "d:/aero#1");
+      const res = await postPropose(s.port, rawBody, {
+        "x-jarvis": "1",
+        "x-jarvis-token": "tok-1",
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        ok: false,
+        error: "malformed request",
+      });
+      expect(handler).not.toHaveBeenCalled();
+      s.close();
+    },
+  );
+
+  it("answers not a JARVIS session for missing, empty or unknown token", async () => {
+    const handler = vi.fn<TodoProposeHandler>(() =>
+      Promise.resolve({ ok: true, id: "1" }),
+    );
+    const s = await startPropose(handler, (t) =>
+      t === "valid-tok" ? "d:/aero#1" : undefined,
+    );
+    const missing = await postPropose(s.port, JSON.stringify({ text: "x" }), {
+      "x-jarvis": "1",
+    });
+    const empty = await postPropose(s.port, JSON.stringify({ text: "x" }), {
+      "x-jarvis": "1",
+      "x-jarvis-token": "",
+    });
+    const unknown = await postPropose(s.port, JSON.stringify({ text: "x" }), {
+      "x-jarvis": "1",
+      "x-jarvis-token": "wrong",
+    });
+    for (const res of [missing, empty, unknown]) {
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        ok: false,
+        error: "not a JARVIS session",
+      });
+    }
+    expect(handler).not.toHaveBeenCalled();
+    s.close();
+  });
+
+  it("hands the key the token maps to and forwards the handler's JSON result", async () => {
+    const calls: Array<[string, unknown]> = [];
+    const s = await startPropose(
+      (callerKey, text) => {
+        calls.push([callerKey, text]);
+        return Promise.resolve({ ok: true, id: "p-42" });
+      },
+      (t) => (t === "tok-a" ? "d:/aero#2" : undefined),
+    );
+    const res = await postPropose(
+      s.port,
+      JSON.stringify({ text: "add retry" }),
+      { "x-jarvis": "1", "x-jarvis-token": "tok-a" },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, id: "p-42" });
+    expect(calls).toEqual([["d:/aero#2", "add retry"]]);
+    s.close();
+  });
+
+  it("a non-string text is refused as JSON by the handler", async () => {
+    const s = await startPropose(
+      (_callerKey, text) =>
+        Promise.resolve(
+          typeof text === "string"
+            ? { ok: true, id: "1" }
+            : { ok: false, error: "text must be a string" },
+        ),
+      (t) => (t === "tok-a" ? "d:/aero#2" : undefined),
+    );
+    const res = await postPropose(s.port, JSON.stringify({ text: 123 }), {
+      "x-jarvis": "1",
+      "x-jarvis-token": "tok-a",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "text must be a string",
+    });
+    s.close();
+  });
+
+  it("a throwing or rejecting handler answers 200 JSON", async () => {
+    const s = await startPropose(
+      () => Promise.reject(new Error("disk full")),
+      (t) => (t === "tok-a" ? "d:/aero#2" : undefined),
+    );
+    const res = await postPropose(s.port, JSON.stringify({ text: "x" }), {
+      "x-jarvis": "1",
+      "x-jarvis-token": "tok-a",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "Error: disk full",
+    });
+    s.close();
+  });
+
+  it("without a handler the route answers not available", async () => {
+    const s = await startPropose(undefined, (t) =>
+      t === "tok-a" ? "d:/aero#2" : undefined,
+    );
+    const res = await postPropose(s.port, JSON.stringify({ text: "x" }), {
+      "x-jarvis": "1",
+      "x-jarvis-token": "tok-a",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "to-do proposals are not available",
+    });
+    s.close();
+  });
+});

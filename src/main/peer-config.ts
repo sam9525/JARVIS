@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import type { Workspace } from "../shared/types";
+import type { SessionInfo } from "./sessions";
 
 export const PEER_CONFIG_NAME = "peer-mcp.json";
 
@@ -23,3 +24,6 @@ export async function writePeerConfig(
 // hold no project to review, and a peer (`peerOf` set) never opens peers.
 export const usesPeerServer = (ws: Workspace, peerOf?: string): boolean =>
   ws.kind === "code" && !ws.isSelf && !ws.isScratch && !peerOf;
+
+export const canProposeTodo = (ws: Workspace, info: SessionInfo): boolean =>
+  usesPeerServer(ws, info.peerOf) && (info.agent ?? "claude") === "claude";

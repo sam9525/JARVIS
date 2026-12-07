@@ -22,13 +22,15 @@ afterEach(() => {
   for (const s of servers.splice(0)) s.close();
 });
 
-function startPeer(port: number, session: string | null) {
+function startPeer(port: number, session: string | null, token?: string) {
   const env: Record<string, string | undefined> = {
     ...process.env,
     JARVIS_PORT: String(port),
     JARVIS_SESSION: session ?? undefined,
   };
   if (session === null) delete env.JARVIS_SESSION;
+  if (token === undefined) delete env.JARVIS_TOKEN;
+  else env.JARVIS_TOKEN = token;
   const child = spawn(process.execPath, [PEER], { env });
   children.push(child);
   const lines: any[] = [];
@@ -93,7 +95,7 @@ const call = (name: string, args: unknown) => ({
 });
 
 describe("peer.mjs", () => {
-  it("lists peer_open, peer_wait and peer_close with schemas", async () => {
+  it("lists peer_open, peer_wait, peer_close and jarvis_todo_add with schemas", async () => {
     const request = startPeer(1, "s1");
     const res = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     const tools = res.result.tools;
@@ -101,6 +103,7 @@ describe("peer.mjs", () => {
       "peer_open",
       "peer_wait",
       "peer_close",
+      "jarvis_todo_add",
     ]);
     expect(tools[0].inputSchema.required).toEqual(["agent", "label", "prompt"]);
     expect(tools[0].inputSchema.properties.agent.enum).toEqual([
@@ -120,9 +123,12 @@ describe("peer.mjs", () => {
     );
     expect(tools[1].inputSchema.required).toEqual(["peer"]);
     expect(tools[2].inputSchema.required).toEqual(["peer"]);
+    expect(tools[3].inputSchema.required).toEqual(["text"]);
+    expect(tools[3].inputSchema.properties.text.type).toBe("string");
     expect(tools[0].description).toMatch(/read-only/);
     expect(tools[1].description).toMatch(/timeout/);
     expect(tools[2].description).toMatch(/peer_close/);
+    expect(tools[3].description).toMatch(/follow-up/);
   });
 
   it("posts each tool to its route with the session headers", async () => {
@@ -196,5 +202,32 @@ describe("peer.mjs", () => {
     const res = await request(call("peer_close", { peer: "zz" }));
     expect(res.result.isError).toBe(true);
     expect(res.result.content[0].text).toBe("no such peer");
+  });
+
+  it("jarvis_todo_add posts to /todo/propose with x-jarvis-token and formats success", async () => {
+    const { seen, port } = await startStub({ ok: true, id: "p-1" });
+    const request = startPeer(port, "sess-7", "tok-secret");
+    const res = await request(
+      call("jarvis_todo_add", { text: "Clean up old flag" }),
+    );
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe("/todo/propose");
+    expect(seen[0].headers["x-jarvis"]).toBe("1");
+    expect(seen[0].headers["x-jarvis-token"]).toBe("tok-secret");
+    expect(seen[0].body).toEqual({ text: "Clean up old flag" });
+    expect(res.result.isError).toBeFalsy();
+    expect(res.result.content[0].text).toBe(
+      "Proposed; the user approves it in the to-do panel.",
+    );
+  });
+
+  it("jarvis_todo_add turns an app refusal into an error result", async () => {
+    const { port } = await startStub({ ok: false, error: "already proposed" });
+    const request = startPeer(port, "sess-7", "tok-secret");
+    const res = await request(
+      call("jarvis_todo_add", { text: "Clean up old flag" }),
+    );
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toBe("already proposed");
   });
 });

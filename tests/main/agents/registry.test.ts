@@ -86,17 +86,24 @@ describe("peer MCP config flag", () => {
 
   it("puts it last, since --mcp-config takes every argument after it", () => {
     const args = claudeCommand(true, "opus", true, false, CFG).args;
-    expect(args.slice(-2)).toEqual(["--mcp-config", CFG]);
+    expect(args.slice(-4)).toEqual([
+      "--allowedTools",
+      "mcp__peer__jarvis_todo_add",
+      "--mcp-config",
+      CFG,
+    ]);
   });
 
-  it("a read-only peer never gets it", () => {
-    expect(claudeCommand(false, "opus", false, true, CFG).args).not.toContain(
-      "--mcp-config",
-    );
+  it("a read-only peer never gets it or the allowedTools flag", () => {
+    const args = claudeCommand(false, "opus", false, true, CFG).args;
+    expect(args).not.toContain("--mcp-config");
+    expect(args).not.toContain("--allowedTools");
   });
 
   it("no config path means no flag", () => {
-    expect(claudeCommand().args).not.toContain("--mcp-config");
+    const args = claudeCommand().args;
+    expect(args).not.toContain("--mcp-config");
+    expect(args).not.toContain("--allowedTools");
   });
 
   it("the claude adapter passes the path through, and drops it for a peer", async () => {
