@@ -1,6 +1,6 @@
 import type { AgentAdapter } from ".";
 import { isSessionId } from "../../shared/session-id";
-import { ensureHooks } from "../hook-install";
+import { ensureHooks, sessionTailRule } from "../hook-install";
 import { ensureMcp } from "../mcp-install";
 
 /** The aliases `--model` accepts. An unlisted string passes no flag at all,
@@ -61,7 +61,13 @@ export const claudeAdapter: AgentAdapter = {
   command: async ({ dangerous, model, resume, readOnly, peerConfigPath }) =>
     claudeCommand(dangerous, model, resume, readOnly, peerConfigPath),
   prepare: async ({ cwd, ws, forwardPath, mcpPath }) => {
-    const hooksOk = await ensureHooks(cwd, forwardPath);
+    const hooksOk = await ensureHooks(
+      cwd,
+      forwardPath,
+      ws.kind === "vault" && !ws.isSelf && !ws.isScratch
+        ? [sessionTailRule(forwardPath)]
+        : [],
+    );
     const mcpOk = await ensureMcp(ws, mcpPath);
     return hooksOk && mcpOk;
   },
