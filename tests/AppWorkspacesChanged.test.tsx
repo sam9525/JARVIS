@@ -104,6 +104,8 @@ beforeEach(() => {
     getTodos: () => Promise.resolve({ todos: [], malformed: [] }),
     todoOp: () => Promise.resolve({ ok: true }),
     onTodos: () => () => undefined,
+    getTodoProposals: () => Promise.resolve([]),
+    onTodoProposals: () => () => undefined,
     onShowTodos: () => () => undefined,
     onPreviewPath: () => () => undefined,
     onUserSubmitted: () => () => undefined,

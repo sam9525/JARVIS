@@ -93,6 +93,8 @@ beforeEach(() => {
     getTodos: () => Promise.resolve(LIST),
     todoOp,
     onTodos: () => () => undefined,
+    getTodoProposals: () => Promise.resolve([]),
+    onTodoProposals: () => () => undefined,
     onUserSubmitted: () => () => undefined,
     onPreviewPath: () => () => undefined,
     onShowTodos: (cb: () => void) => {

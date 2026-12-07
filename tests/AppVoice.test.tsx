@@ -5,7 +5,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { defaultSettings } from "../src/shared/types";
-import type { Settings, Workspace, WorkspaceStatus } from "../src/shared/types";
+import type {
+  Settings,
+  TodoProposal,
+  Workspace,
+  WorkspaceStatus,
+} from "../src/shared/types";
 
 // heavy visual children are stubs — this suite is about App's voice wiring,
 // which lives entirely in App state + the real speak() calls it makes
@@ -116,6 +121,9 @@ let sayListener: ((text: string) => void) | null = null;
 let askListener: ((prompt: any) => void) | null = null;
 let toolListener: ((e: any) => void) | null = null;
 let resolveWorkspaces: ((list: Workspace[]) => void) | null = null;
+let proposalListener: ((list: TodoProposal[], added: string[]) => void) | null =
+  null;
+let bootProposals: TodoProposal[] = [];
 
 const ORCHESTRATOR: Workspace = {
   id: "ws-self",
@@ -149,6 +157,8 @@ beforeEach(() => {
   captured.cards = null;
   captured.heard = null;
   resolveWorkspaces = null;
+  proposalListener = null;
+  bootProposals = [];
   settingsOnDisk = defaultSettings();
   (window as any).jarvis = {
     // controllable by the test: resolves only when the test calls it, so the
@@ -197,6 +207,13 @@ beforeEach(() => {
     getTodos: () => Promise.resolve({ todos: [], malformed: [] }),
     todoOp: () => Promise.resolve({ ok: true }),
     onTodos: () => () => undefined,
+    getTodoProposals: () => Promise.resolve(bootProposals),
+    onTodoProposals: (cb: (list: TodoProposal[], added: string[]) => void) => {
+      proposalListener = cb;
+      return () => {
+        proposalListener = null;
+      };
+    },
     onShowTodos: () => () => undefined,
     onPreviewPath: () => () => undefined,
     onUserSubmitted: () => () => undefined,
@@ -1339,5 +1356,112 @@ describe("App: the to-do toggle shortcut", () => {
     press();
     expect(terminalOpen()).toBe(false);
     expect(todosOpen()).toBe(false);
+  });
+});
+
+describe("App: a proposed to-do is spoken", () => {
+  const proposal = (id: string, workspace = "JARVIS"): TodoProposal => ({
+    id,
+    workspaceId: `ws-${workspace}`,
+    workspace,
+    tab: "main",
+    text: `task ${id}`,
+    proposedAt: 0,
+  });
+  const propose = (list: TodoProposal[], added: string[]) =>
+    act(async () => proposalListener!(list, added));
+  const spokenProposals = () =>
+    speakSpy.mock.calls.filter(([t]) => /to-do/.test(t));
+  const todosOpen = () =>
+    document
+      .querySelector('[data-testid="todo-toggle"]')!
+      .getAttribute("aria-expanded");
+  const boot = async (voiceControl: boolean) => {
+    settingsOnDisk = { ...defaultSettings(), voiceControl };
+    await mount();
+    await act(async () => {
+      resolveWorkspaces!([ORCHESTRATOR]);
+    });
+    await flush();
+  };
+
+  it("speaks a pushed proposal with voice on, and leaves the panel closed", async () => {
+    await boot(true);
+    await propose([proposal("p1")], ["p1"]);
+    expect(spokenProposals()).toEqual([["JARVIS proposes a to-do."]]);
+    expect(todosOpen()).toBe("false");
+  });
+
+  it("counts several proposals in one line", async () => {
+    await boot(true);
+    await propose([proposal("p1"), proposal("p2", "AeroGraph")], ["p1", "p2"]);
+    expect(spokenProposals()).toEqual([["2 new to-do proposals."]]);
+  });
+
+  it("holds the line while dictating and speaks it when dictation ends", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+      await propose([proposal("p1")], ["p1"]);
+      expect(spokenProposals()).toEqual([]);
+      act(() => {
+        vi.advanceTimersByTime(END_MS);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(spokenProposals()).toEqual([["JARVIS proposes a to-do."]]);
+  });
+
+  it("does not speak a proposal answered during dictation", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+      await propose([proposal("p1")], ["p1"]);
+      await propose([], []);
+      act(() => {
+        vi.advanceTimersByTime(END_MS);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(spokenProposals()).toEqual([]);
+  });
+
+  it("does not speak the proposals already waiting at boot", async () => {
+    bootProposals = [proposal("p1")];
+    await boot(true);
+    expect(spokenProposals()).toEqual([]);
+  });
+
+  it("speaks a push that arrived before settings loaded, once they load with voice on", async () => {
+    settingsOnDisk = { ...defaultSettings(), voiceControl: true };
+    let loadSettings!: (s: Settings) => void;
+    (window as any).jarvis.getSettings = () =>
+      new Promise<Settings>((resolve) => {
+        loadSettings = resolve;
+      });
+    await mount();
+    await propose([proposal("p1")], ["p1"]);
+    expect(spokenProposals()).toEqual([]);
+    await act(async () => loadSettings(settingsOnDisk));
+    await flush();
+    expect(spokenProposals()).toEqual([["JARVIS proposes a to-do."]]);
+  });
+
+  it("does not speak a push from while voice was off once voice turns on", async () => {
+    await boot(false);
+    await propose([proposal("p1")], ["p1"]);
+    act(() =>
+      (
+        document.querySelector('[data-testid="voice-toggle"]') as HTMLElement
+      ).click(),
+    );
+    await flush();
+    expect(spokenProposals()).toEqual([]);
   });
 });

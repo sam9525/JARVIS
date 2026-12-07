@@ -437,3 +437,60 @@ describe("TodoPanel checks", () => {
     expect(onView).not.toHaveBeenCalled();
   });
 });
+
+describe("TodoPanel proposals", () => {
+  const proposal = {
+    id: "p1",
+    workspaceId: "ws-jarvis",
+    workspace: "JARVIS",
+    tab: "main",
+    text: "Show closed tabs in Fleet view",
+    proposedAt: 0,
+  };
+  const renderWith = (onAnswerProposal: any) =>
+    act(() =>
+      root.render(
+        <TodoPanel
+          list={list}
+          projects={["JARVIS"]}
+          onOp={ok()}
+          onNew={onNew}
+          onEdit={onEdit}
+          proposals={[proposal]}
+          onAnswerProposal={onAnswerProposal}
+        />,
+      ),
+    );
+  const add = () => $('[data-testid="proposal-add"]') as HTMLButtonElement;
+
+  it("shows the section above TO DO", () => {
+    renderWith(vi.fn().mockResolvedValue({ ok: true }));
+    const text = container.textContent!;
+    expect(text).toContain("PROPOSED");
+    expect(text.indexOf("PROPOSED")).toBeLessThan(text.indexOf("TO DO"));
+  });
+
+  it("a refused answer shows its error under the card", async () => {
+    renderWith(vi.fn().mockResolvedValue({ ok: false, error: "duplicate" }));
+    await act(async () => add().click());
+    expect(container.textContent).toContain("duplicate");
+    expect(add().disabled).toBe(false);
+  });
+
+  it("a rejected answer re-enables the buttons and says the app is unreachable", async () => {
+    let reject!: (e: unknown) => void;
+    const onAnswer = vi.fn(
+      () =>
+        new Promise((_, r) => {
+          reject = r;
+        }),
+    );
+    renderWith(onAnswer);
+    act(() => add().click());
+    expect(onAnswer).toHaveBeenCalledWith("p1", true);
+    expect(add().disabled).toBe(true);
+    await act(async () => reject(new Error("ipc gone")));
+    expect(add().disabled).toBe(false);
+    expect(container.textContent).toContain("could not reach the app");
+  });
+});

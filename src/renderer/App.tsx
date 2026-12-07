@@ -83,6 +83,7 @@ import { nextAskState } from "./ui/ask-geometry";
 import AutoAnswerToggle from "./ui/AutoAnswerToggle";
 import TodoView from "./todos/TodoView";
 import { todosGrew } from "./todos/todo-growth";
+import { proposalLine } from "./todos/proposal-line";
 import { ENTER_MS, runMs, useBootStage } from "./ui/boot-stage";
 import {
   ASK_Z,
@@ -140,6 +141,7 @@ import type {
   TodoList,
   TodoOp,
   TodoOpResult,
+  TodoProposal,
   ToolEvent,
   VaultGraph,
   Workspace,
@@ -161,7 +163,13 @@ import {
   wasAutoFlipped,
 } from "./session-screen/view-mode";
 import { noteAgentStatuses } from "./session-screen/agent-view";
-import { nextUtterance, speak, stopSpeaking, type Spoken } from "./voice/speak";
+import {
+  isSpeaking,
+  nextUtterance,
+  speak,
+  stopSpeaking,
+  type Spoken,
+} from "./voice/speak";
 import VoiceToggle from "./voice/VoiceToggle";
 import type { Graph3DHandle } from "./graph/Graph3D";
 import type { GraphHandle } from "./graph/Graph";
@@ -549,6 +557,26 @@ export default function App() {
       offPreviewPath();
       offSubmitted();
     };
+  }, []);
+
+  const [proposals, setProposals] = useState<TodoProposal[]>([]);
+  // ids, not proposals: one answered before it is spoken drops out of the line
+  const pendingSpeech = useRef<string[]>([]);
+  useEffect(() => {
+    // the boot fetch can land after a push and must not roll it back
+    let pushed = false;
+    const off = window.jarvis.onTodoProposals((list, added) => {
+      pushed = true;
+      pendingSpeech.current.push(...added);
+      setProposals(list);
+    });
+    window.jarvis
+      .getTodoProposals()
+      .then((list) => {
+        if (!pushed) setProposals(list);
+      })
+      .catch(console.error);
+    return off;
   }, []);
 
   // a refused op means the panel was looking at an old file: reload it
@@ -1446,6 +1474,39 @@ export default function App() {
     spokenRef.current = { ...spokenRef.current, text: line };
     void speak(line);
   }, [asks, micOn, workspaces]);
+  // A proposal is announced, never shown: the panel stays as the user left it.
+  // Held while dictating or while the mouth is busy, so it cuts into neither.
+  const micBootedRef = useRef(false);
+  useEffect(() => {
+    if (!settingsReady) return;
+    // the commit that loads settings still has micOn false; the effect that
+    // turns it on from settings.voiceControl runs in that same commit
+    if (!micBootedRef.current) {
+      micBootedRef.current = true;
+      if (!micOn && settings.voiceControl) return;
+    }
+    if (!micOn) {
+      pendingSpeech.current = [];
+      return;
+    }
+    const waiting = new Set(pendingSpeech.current);
+    const fresh = proposals.filter((p) => waiting.has(p.id));
+    pendingSpeech.current = fresh.map((p) => p.id);
+    if (fresh.length === 0 || voice.capturing) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sayWhenQuiet = () => {
+      // nothing re-renders when the mouth closes, so look again
+      if (isSpeaking()) {
+        timer = setTimeout(sayWhenQuiet, 1000);
+        return;
+      }
+      pendingSpeech.current = [];
+      const line = proposalLine(fresh);
+      if (line) void speak(line);
+    };
+    sayWhenQuiet();
+    return () => clearTimeout(timer);
+  }, [proposals, micOn, settingsReady, voice.capturing]);
   // A long message keeps reading after voice is switched off without this —
   // the mouth must go quiet on the same transition that closes the ear.
   useEffect(() => {
@@ -1750,6 +1811,7 @@ export default function App() {
       />
       <TodoToggle
         open={showTodos}
+        waiting={proposals.length}
         onToggle={() => {
           if (!showTodos) focusPanel("todos");
           setShowTodos(!showTodos);
@@ -2295,6 +2357,10 @@ export default function App() {
             openWorkspace(ws);
           }}
           onContentHeight={(px) => fitTodosRef.current(px)}
+          proposals={proposals}
+          onAnswerProposal={(id, accept) =>
+            window.jarvis.answerTodoProposal(id, accept)
+          }
         />
       </Panel>
 

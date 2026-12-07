@@ -5,12 +5,16 @@ import {
   type TodoList,
   type TodoOp,
   type TodoOpResult,
+  type TodoProposal,
 } from "../../shared/types";
 import { groupTodos } from "./group-todos";
 import { useContentHeight } from "../ui/use-content-height";
 import { taskAge, type AgeTier } from "./task-age";
+import ProposedSection from "./ProposedSection";
 
 const NONE = "";
+// one identity across renders: it is a useContentHeight dep
+const NO_PROPOSALS: TodoProposal[] = [];
 // room under the last row for the absolutely placed "+" button (28px, 10px inset)
 const NEW_BUTTON_CLEARANCE_PX = 40;
 // display, not opacity: an idle row gives the icons' width to the text, and the
@@ -34,6 +38,8 @@ export default function TodoPanel({
   onView,
   onOpenProject,
   onContentHeight,
+  proposals = NO_PROPOSALS,
+  onAnswerProposal,
 }: {
   list: TodoList;
   projects: string[];
@@ -50,11 +56,19 @@ export default function TodoPanel({
   onOpenProject?(name: string): void;
   /** the height the list needs at its natural size; the owner fits the panel to it */
   onContentHeight?(px: number): void;
+  /** tasks other sessions proposed, shown above TO DO */
+  proposals?: TodoProposal[];
+  onAnswerProposal?(id: string, accept: boolean): Promise<TodoOpResult>;
 }) {
   const [openFolded, setOpenFolded] = useState(false);
   const [workingFolded, setWorkingFolded] = useState(false);
   const [doneFolded, setDoneFolded] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [proposedFolded, setProposedFolded] = useState(false);
+  const [proposalErrors, setProposalErrors] = useState<Record<string, string>>(
+    {},
+  );
+  const [proposalBusy, setProposalBusy] = useState<Set<string>>(new Set());
   // a ref, not dataTransfer: the drop only needs to know which row left, and
   // the group key is what keeps a row inside its own project
   const dragged = useRef<{ todo: Todo; group: string } | null>(null);
@@ -66,6 +80,10 @@ export default function TodoPanel({
     workingFolded,
     doneFolded,
     error,
+    proposals,
+    proposedFolded,
+    proposalErrors,
+    proposalBusy,
   ]);
 
   // the error sits below the rows, out of sight when the list scrolls
@@ -86,6 +104,28 @@ export default function TodoPanel({
     const r = await onOp(op);
     setError(r.ok ? null : `Not saved: ${r.error}`);
     return r.ok;
+  };
+
+  const answerProposal = (id: string, accept: boolean) => {
+    if (!onAnswerProposal) return;
+    const settle = (failure: string | null) => {
+      setProposalBusy((b) => {
+        const next = new Set(b);
+        next.delete(id);
+        return next;
+      });
+      setProposalErrors((errs) => {
+        const next = { ...errs };
+        if (failure) next[id] = failure;
+        else delete next[id];
+        return next;
+      });
+    };
+    setProposalBusy((b) => new Set(b).add(id));
+    onAnswerProposal(id, accept).then(
+      (r) => settle(r.ok ? null : r.error),
+      () => settle("could not reach the app"),
+    );
   };
 
   // ponytail: read at render, so an open panel keeps yesterday's ages until
@@ -292,6 +332,14 @@ export default function TodoPanel({
       <div className="relative min-h-0 flex-1">
         <div className="h-full overflow-y-auto">
           <div ref={content} style={{ paddingBottom: NEW_BUTTON_CLEARANCE_PX }}>
+            <ProposedSection
+              proposals={proposals}
+              folded={proposedFolded}
+              onFold={() => setProposedFolded((v) => !v)}
+              errors={proposalErrors}
+              busy={proposalBusy}
+              onAnswer={answerProposal}
+            />
             {section("open", "TO DO", open, openFolded, () =>
               setOpenFolded((v) => !v),
             )}
