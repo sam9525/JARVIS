@@ -1,5 +1,6 @@
 import React from "react";
 import { SOURCE_LABELS } from "../../shared/types";
+import { STATUS_LABEL } from "../ui/status-kind";
 import { displayKind } from "../../shared/turn-end";
 import type {
   Workspace,
@@ -30,15 +31,6 @@ const BADGE: Record<StatusKind, string | null> = {
   idle: "bg-ink-dim",
   crashed: "bg-alarm",
   none: null, // no session — nothing to say
-};
-
-const LABEL: Record<StatusKind, string> = {
-  working: "working",
-  asking: "asking you",
-  blocked: "needs approval",
-  idle: "idle",
-  crashed: "crashed",
-  none: "no session",
 };
 
 /**
@@ -126,7 +118,7 @@ export default function WorkspaceRail({
               const st = byId.get(ws.id);
               const kind = st ? displayKind(st) : "none";
               const badge = BADGE[kind];
-              const state = st ? LABEL[kind] : "no session";
+              const state = st ? STATUS_LABEL[kind] : "no session";
               const label = SOURCE_LABELS[ws.sourceId] ?? ws.sourceId;
               const title =
                 `${ws.name} (${ws.kind} · ${label}) — ${state}` +

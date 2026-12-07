@@ -2,6 +2,7 @@ import React from "react";
 import type { PipelineStep } from "../../shared/types";
 import { LBL, LBL_DIM } from "../ui/hud";
 import { isGate } from "./progress-rows";
+import NowLine from "./NowLine";
 import type { ProgressRow, StepState } from "./progress-rows";
 import { outlineClass } from "./progress-style";
 
@@ -120,6 +121,7 @@ export default function ProgressFlow({ rows }: { rows: ProgressRow[] }) {
           ) : (
             <span className={LBL_DIM}>no pipeline</span>
           )}
+          <NowLine kind={row.kind} call={row.call} />
         </div>
       ))}
     </div>

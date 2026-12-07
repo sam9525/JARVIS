@@ -18,20 +18,12 @@ import { LIST_STEP_MS } from "../ui/boot-stage";
 import { AGENT_LABELS } from "../../shared/agent-labels";
 import { relativeTime } from "./relative-time";
 import { displayKind, endLabel } from "../../shared/turn-end";
+import { STATUS_LABEL, STATUS_TEXT } from "../ui/status-kind";
 
 const CARD_W = 220;
 const CARD_H = 150;
 const MAX_STRIP_ROWS = 3;
 const AGENT_IDS: AgentId[] = ["claude", "codex", "antigravity"];
-
-const LABEL: Record<StatusKind, string> = {
-  working: "working",
-  asking: "asking you",
-  blocked: "needs approval",
-  idle: "idle",
-  crashed: "crashed",
-  none: "no session",
-};
 
 export const DOT: Record<StatusKind, string> = {
   working: "bg-accent",
@@ -44,15 +36,6 @@ export const DOT: Record<StatusKind, string> = {
 
 // the pipeline stage only means something while a session is mid-task
 const STAGE_KINDS: StatusKind[] = ["working", "asking", "blocked"];
-
-const TEXT: Record<StatusKind, string> = {
-  working: "text-accent",
-  asking: "text-warm",
-  blocked: "text-warm",
-  idle: "text-ink-dim",
-  crashed: "text-alarm",
-  none: "text-ink-dim",
-};
 
 const BORDER: Record<StatusKind, string> = {
   working: "border-accent",
@@ -182,10 +165,10 @@ export default function MissionControl({
 
               <div
                 data-testid={`status-${ws.id}`}
-                className={`flex items-center gap-2 font-mono text-[11px] uppercase tracking-wide ${TEXT[kind]}`}
+                className={`flex items-center gap-2 font-mono text-[11px] uppercase tracking-wide ${STATUS_TEXT[kind]}`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${DOT[kind]}`} />
-                {LABEL[kind]}
+                {STATUS_LABEL[kind]}
                 {st?.delegatedBy && (
                   <span className="truncate normal-case text-ink-dim">
                     ↳ delegated by {st.delegatedBy}

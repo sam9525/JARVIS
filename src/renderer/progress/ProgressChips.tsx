@@ -1,6 +1,7 @@
 import React from "react";
 import type { PipelineStep } from "../../shared/types";
 import { LBL_DIM } from "../ui/hud";
+import NowLine from "./NowLine";
 import type { ProgressRow } from "./progress-rows";
 import { stateClass } from "./progress-style";
 
@@ -44,6 +45,7 @@ export default function ProgressChips({ rows }: { rows: ProgressRow[] }) {
           ) : (
             <span className={LBL_DIM}>no pipeline</span>
           )}
+          <NowLine kind={row.kind} call={row.call} />
         </div>
       ))}
     </div>
