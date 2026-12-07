@@ -19,6 +19,7 @@ const SKIP_USER_PREFIXES = [
   "<local-command-",
   "<command-name>",
   "<command-message>",
+  "[Request interrupted",
 ];
 
 const isRecord = (v) =>

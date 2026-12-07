@@ -108,9 +108,9 @@ describe("sessionTail", () => {
     const out = await sessionTail(home, ID_A);
     expect(out).toContain("Manual checks: pending");
     expect(out).toContain(" \u2026 ");
-    expect(out.startsWith(`assistant: ${body.slice(0, HEAD_CHARS)} \u2026 `)).toBe(
-      true,
-    );
+    expect(
+      out.startsWith(`assistant: ${body.slice(0, HEAD_CHARS)} \u2026 `),
+    ).toBe(true);
     expect(out.endsWith(body.slice(-TAIL_CHARS))).toBe(true);
   });
 
@@ -154,15 +154,20 @@ describe("sessionTail", () => {
       { ...userText("meta noise"), isMeta: true },
       { ...userText("sidechain user noise"), isSidechain: true },
       {
-        ...assistantBlocks([{ type: "text", text: "sidechain assistant noise" }]),
+        ...assistantBlocks([
+          { type: "text", text: "sidechain assistant noise" },
+        ]),
         isSidechain: true,
       },
       { ...userText("compacted summary noise"), isCompactSummary: true },
-      userText("<task-notification><summary>bg done</summary></task-notification>"),
+      userText(
+        "<task-notification><summary>bg done</summary></task-notification>",
+      ),
       userText("<local-command-caveat>Caveat: local</local-command-caveat>"),
       userText("<local-command-stdout>stdout noise</local-command-stdout>"),
       userText("<command-name>/clear</command-name>"),
       userText("<command-message>compact</command-message>"),
+      userText("[Request interrupted by user]"),
       assistantBlocks([{ type: "text", text: "   \n\t  " }]),
       userText("Real user prompt"),
       assistantBlocks([{ type: "text", text: "Real assistant reply" }]),
@@ -174,7 +179,9 @@ describe("sessionTail", () => {
 
   it("stays bounded with a huge tool result", async () => {
     const home = await makeHome();
-    const huge = "x".repeat(Math.max(3 * 1024 * 1024, TAIL_BYTES + 1024 * 1024));
+    const huge = "x".repeat(
+      Math.max(3 * 1024 * 1024, TAIL_BYTES + 1024 * 1024),
+    );
     await writeTranscript(home, ID_A, [
       userText("Run dump"),
       userText([
@@ -247,7 +254,9 @@ describe("sessionTail", () => {
       assistantBlocks([
         { type: "tool_use", id: "toolu_1", name: "Read", input: {} },
       ]),
-      userText([{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }]),
+      userText([
+        { type: "tool_result", tool_use_id: "toolu_1", content: "ok" },
+      ]),
       { ...userText("meta only"), isMeta: true },
     ]);
     expect(await sessionTail(home, ID_B)).toBe("empty");
