@@ -2269,7 +2269,7 @@ describe("/todo/propose route", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       ok: false,
-      error: "Error: disk full",
+      error: "disk full",
     });
     s.close();
   });

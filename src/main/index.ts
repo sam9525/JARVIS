@@ -652,16 +652,19 @@ app.whenReady().then(async () => {
       if (typeof id !== "string" || typeof accept !== "boolean")
         return { ok: false, error: "malformed answer" };
       const result = accept
-        ? await proposalStore.accept(id, (p) =>
-            todoStore.apply({
+        ? await proposalStore.accept(id, async (p) => {
+            const added = await todoStore.apply({
               kind: "add",
               text: p.text,
               project:
                 workspaces.find((w) => w.id === p.workspaceId)?.name ??
                 p.workspace,
               unique: true,
-            }),
-          )
+            });
+            return !added.ok && added.error === "duplicate"
+              ? { ok: false, error: "already on the to-do list" }
+              : added;
+          })
         : proposalStore.reject(id);
       if (accept && result.ok) publishTodos();
       send("todo-proposals", proposalStore.list(), []);
@@ -1294,7 +1297,10 @@ app.whenReady().then(async () => {
         send("todo-proposals", proposalStore.list(), [result.proposal.id]);
         return { ok: true, id: result.proposal.id };
       } catch (err) {
-        return { ok: false, error: String(err) };
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
       }
     },
     (t) => ptyManager.keyOfToken(t),

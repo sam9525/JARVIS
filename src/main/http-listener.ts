@@ -731,7 +731,10 @@ export function startListener(
             onTodoPropose(key, (parsed as Record<string, unknown>).text),
           )
           .then(reply, (err: unknown) =>
-            reply({ ok: false, error: String(err) }),
+            reply({
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            }),
           );
       });
       return;
