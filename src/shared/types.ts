@@ -307,6 +307,15 @@ export type TodoOp =
 
 export type TodoOpResult = { ok: true } | { ok: false; error: string };
 
+export interface TodoProposal {
+  id: string;
+  workspaceId: string;
+  workspace: string; // name at proposal time
+  tab: string;
+  text: string; // cleaned, not normalised
+  proposedAt: number;
+}
+
 /** A `@project` token cannot hold a space, and workspace names can. */
 export const projectKey = (name: string): string =>
   name.trim().replace(/\s+/g, "-");
