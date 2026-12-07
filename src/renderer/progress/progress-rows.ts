@@ -1,5 +1,6 @@
 import { PIPELINE_STEPS } from "../../shared/types";
 import type {
+  BuildTask,
   Pipeline,
   PipelineStep,
   SessionStatus,
@@ -21,6 +22,7 @@ export interface ProgressRow {
   call?: string;
   steps: { step: PipelineStep; state: StepState }[] | null;
   build?: { done: number; total: number };
+  task?: BuildTask;
 }
 
 const GATES: readonly PipelineStep[] = [
@@ -76,7 +78,10 @@ export function progressRows(
       ...base,
       steps,
       ...(pipeline.build && current >= buildAt
-        ? { build: pipeline.build }
+        ? { build: { done: pipeline.build.done, total: pipeline.build.total } }
+        : {}),
+      ...(pipeline.build?.task && pipeline.step === "build"
+        ? { task: pipeline.build.task }
         : {}),
     };
   });

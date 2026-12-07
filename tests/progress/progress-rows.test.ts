@@ -99,6 +99,42 @@ describe("progressRows", () => {
     expect(row.build).toBeUndefined();
   });
 
+  it("puts the task on a build row", () => {
+    const task = { text: "Task 2: B", guess: false };
+    const [row] = progressRows(
+      [tab("a", "main")],
+      [
+        pipeline({
+          sessionKey: "a",
+          step: "build",
+          build: { done: 1, total: 3, task },
+        }),
+      ],
+    );
+    expect(row.task).toEqual(task);
+    expect(row.build).toEqual({ done: 1, total: 3 });
+    expect("task" in (row.build as object)).toBe(false);
+  });
+
+  it("drops the task past build", () => {
+    const [row] = progressRows(
+      [tab("a", "main")],
+      [
+        pipeline({
+          sessionKey: "a",
+          step: "manual-check",
+          build: {
+            done: 1,
+            total: 3,
+            task: { text: "Task 2: B", guess: false },
+          },
+        }),
+      ],
+    );
+    expect(row.build).toEqual({ done: 1, total: 3 });
+    expect("task" in row).toBe(false);
+  });
+
   it("copies the tab's kind and call onto the row", () => {
     const t = {
       ...tab("a", "main"),

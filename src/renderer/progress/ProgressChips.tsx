@@ -45,7 +45,7 @@ export default function ProgressChips({ rows }: { rows: ProgressRow[] }) {
           ) : (
             <span className={LBL_DIM}>no pipeline</span>
           )}
-          <NowLine kind={row.kind} call={row.call} />
+          <NowLine kind={row.kind} call={row.call} task={row.task} />
         </div>
       ))}
     </div>

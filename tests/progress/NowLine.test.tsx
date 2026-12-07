@@ -76,7 +76,52 @@ describe("NowLine", () => {
     const el = line("working", "Edit(a.ts)");
     expect(el.tagName).toBe("DIV");
     expect(el.className).toContain("min-w-0");
-    expect(el.className).toContain("truncate");
+    expect(el.className).toContain("flex");
+  });
+
+  it("shows the task after the call", () => {
+    mount(
+      <NowLine
+        kind="working"
+        call="Edit(a.ts)"
+        task={{ text: "Task 4: Parse part ids", guess: false }}
+      />,
+    );
+    const el = container.firstElementChild as HTMLElement;
+    expect(el.textContent).toBe(
+      "working · Edit(a.ts) · Task 4: Parse part ids",
+    );
+    expect(el.getAttribute("title")).toBe(el.textContent);
+  });
+
+  it("marks a guessed task as next", () => {
+    mount(<NowLine kind="idle" task={{ text: "Task 5: Wire", guess: true }} />);
+    const el = container.firstElementChild as HTMLElement;
+    expect(el.textContent).toBe("idle · next: Task 5: Wire");
+    expect(el.getAttribute("title")).toBe(el.textContent);
+  });
+
+  it("draws nothing for none even with a task", () => {
+    mount(<NowLine kind="none" task={{ text: "Task 1: A", guess: false }} />);
+    expect(container.firstElementChild).toBeNull();
+  });
+
+  it("cuts the call before the task", () => {
+    mount(
+      <NowLine
+        kind="working"
+        call="Edit(a.ts)"
+        task={{ text: "Task 4: P", guess: false }}
+      />,
+    );
+    const el = container.firstElementChild as HTMLElement;
+    const [, callEl, taskEl] = [...el.children] as HTMLElement[];
+    for (const c of ["min-w-0", "truncate", "shrink-[100]"]) {
+      expect(callEl.className).toContain(c);
+    }
+    expect(taskEl.className).toContain("min-w-0");
+    expect(taskEl.className).toContain("truncate");
+    expect(taskEl.className).not.toContain("shrink-[100]");
   });
 });
 
@@ -146,5 +191,21 @@ describe.each([
     expect(text("repo#1")).toContain("working · Edit(a.ts)");
     expect(text("repo#2")).toContain("working · apply_patch(…)");
     expect(text("repo#2")).toContain("no pipeline");
+  });
+
+  it("shows the build task in its own row's line", () => {
+    const withTask: Pipeline[] = [
+      {
+        ...pipelines[0],
+        build: { done: 1, total: 3, task: { text: "Task 2: B", guess: false } },
+      },
+    ];
+    const rows = progressRows(progressTabs(WS, [status]), withTask);
+    mount(<View rows={rows} />);
+    const els = [...container.querySelectorAll('[data-testid="progress-row"]')];
+    const text = (key: string) =>
+      els[rows.findIndex((r) => r.key === key)].textContent ?? "";
+    expect(text("repo#1")).toContain("working · Edit(a.ts) · Task 2: B");
+    expect(text("repo#2")).not.toContain("Task 2: B");
   });
 });
