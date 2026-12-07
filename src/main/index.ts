@@ -39,7 +39,7 @@ import {
   readSnapshots,
   saveSnapshot,
 } from "./card-snapshots";
-import { ensureHooks } from "./hook-install";
+import { ensureHooks, sessionTailPath } from "./hook-install";
 import { ensureMcp } from "./mcp-install";
 import {
   PEER_CONFIG_NAME,
@@ -1823,6 +1823,7 @@ app.whenReady().then(async () => {
       const nudge = dailyBriefNudge(
         notes,
         briefTo.name,
+        sessionTailPath(hookDir),
         briefing.distillDir
           ? {
               distillDir: briefing.distillDir,

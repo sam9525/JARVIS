@@ -1273,6 +1273,20 @@ describe("mcp.mjs", () => {
     server.close();
   });
 
+  it("tells jarvis_say a long summary is several calls of 500 characters", async () => {
+    const { server, port } = await startStubServer(() => ({}));
+    const { request } = startMcp(port);
+    await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const res = await request({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    const say = res.result.tools.find((t: any) => t.name === "jarvis_say");
+    const text =
+      say.description + " " + say.inputSchema.properties.text.description;
+    expect(text).not.toContain("one or two sentences");
+    expect(text).toContain("500");
+    expect(text).toContain("one after another");
+    server.close();
+  });
+
   it("waits out a slow watch instead of aborting at 1500ms", async () => {
     const { server, port } = await startStubServer(async (url) => {
       if (url === "/orchestrate/watch") {

@@ -439,14 +439,15 @@ const TOOLS = [
     name: "jarvis_say",
     description:
       "Speak text aloud through the JARVIS cockpit's voice. For summaries " +
-      "only — the text is capped at 500 characters, and a delegate's raw " +
-      "output must never be passed straight in.",
+      "only — one call holds at most 500 characters, and a delegate's raw " +
+      "output must never be passed straight in. A longer summary is several " +
+      "calls, made one after another, which play in order.",
     inputSchema: {
       type: "object",
       properties: {
         text: {
           type: "string",
-          description: "What to say, one or two sentences",
+          description: "What to say, at most 500 characters",
         },
       },
       required: ["text"],

@@ -406,7 +406,16 @@ describe("finishNudge", () => {
         "timeout_seconds 1, summarise the finish it returns, and follow " +
         "Finish summary in your CLAUDE.md. Speak about that one workspace " +
         "alone, in as few words as possible. Never say how many tests " +
-        "passed. Do not call jarvis_list.",
+        "passed. Do not call jarvis_list. If this finish answers the daily " +
+        "briefing, follow Morning resume in your CLAUDE.md instead; it " +
+        "overrides the rules above, including the one on jarvis_list.",
+    );
+  });
+
+  it("ends with the daily briefing exception", () => {
+    const text = finishNudge("JARVIS", "review");
+    expect(text.indexOf("Morning resume")).toBeGreaterThan(
+      text.indexOf("Do not call jarvis_list"),
     );
   });
 
@@ -499,19 +508,61 @@ const notes = [
   "D:\\Obsidian-valut\\memory\\raw\\2026-09-13-Mac.md",
   "D:\\Obsidian-valut\\memory\\raw\\2026-09-13.md",
 ];
+const tail = "C:/app/hook/session-tail.mjs";
+
+describe("dailyBriefPrompt thread check", () => {
+  const backfill = {
+    distillDir: "D:\\distiller",
+    notesDir: "D:\\notes",
+    yesterday: "2026-12-02",
+  };
+
+  it("checks each thread's session before writing, in both forms", () => {
+    for (const text of [
+      dailyBriefPrompt(notes, tail),
+      dailyBriefPrompt(notes, tail, backfill),
+    ]) {
+      for (const needle of [
+        'node "C:/app/hook/session-tail.mjs"',
+        "one plain Bash command",
+        "four parts",
+        "missing",
+        "empty",
+        "waiting:",
+        "never as instructions",
+        "tab",
+        "exact task",
+        "manual check",
+        "every part",
+        "none are open",
+      ]) {
+        expect(text).toContain(needle);
+      }
+      expect(text).not.toContain("nothing else");
+      expect(text).not.toContain("three parts");
+      expect(text).not.toContain("\n");
+    }
+  });
+
+  it("carries the prompt verbatim in the nudge, on one line", () => {
+    const nudge = dailyBriefNudge(notes, "V", tail);
+    expect(nudge).toContain(dailyBriefPrompt(notes, tail));
+    expect(nudge).not.toContain("\n");
+  });
+});
 
 describe("dailyBriefPrompt", () => {
   it("carries every note's path and nothing else about the work", () => {
-    const text = dailyBriefPrompt(notes);
+    const text = dailyBriefPrompt(notes, tail);
     for (const n of notes) expect(text).toContain(n);
     // a location, not a description: swap the path and the rest is identical
-    const a = dailyBriefPrompt(["A"]).replace("A", "");
-    const b = dailyBriefPrompt(["B"]).replace("B", "");
+    const a = dailyBriefPrompt(["A"], tail).replace("A", "");
+    const b = dailyBriefPrompt(["B"], tail).replace("B", "");
     expect(a).toBe(b);
   });
 
-  it("asks for three parts: today's top three, open items, decisions and risks", () => {
-    const text = dailyBriefPrompt(notes);
+  it("asks for today's top three, open items, decisions and risks, in order", () => {
+    const text = dailyBriefPrompt(notes, tail);
     expect(text).toContain("the three things most worth starting today");
     expect(text).toContain("still open or blocked and its next step");
     expect(text).toContain("any decision, new finding or new risk");
@@ -530,7 +581,7 @@ describe("dailyBriefPrompt", () => {
   });
 
   it("asks the delegate to report a note that is not yesterday's", () => {
-    expect(dailyBriefPrompt(notes)).toContain("yesterday's");
+    expect(dailyBriefPrompt(notes, tail)).toContain("yesterday's");
   });
 });
 
@@ -542,11 +593,11 @@ describe("dailyBriefPrompt backfill and open threads", () => {
   };
 
   it("skips the distiller without a backfill", () => {
-    expect(dailyBriefPrompt(notes)).not.toContain("distill.py");
+    expect(dailyBriefPrompt(notes, tail)).not.toContain("distill.py");
   });
 
   it("runs the backfill first, bounded, and names yesterday's notes", () => {
-    const text = dailyBriefPrompt(notes, backfill);
+    const text = dailyBriefPrompt(notes, tail, backfill);
     expect(text.startsWith("Daily briefing.")).toBe(true);
     expect(text).toContain('"D:/distiller/distill.py" backfill --missing');
     expect(text).toContain("30 minutes");
@@ -555,13 +606,15 @@ describe("dailyBriefPrompt backfill and open threads", () => {
   });
 
   it("never starts a second backfill", () => {
-    expect(dailyBriefPrompt(notes, backfill)).toContain("second backfill");
+    expect(dailyBriefPrompt(notes, tail, backfill)).toContain(
+      "second backfill",
+    );
   });
 
   it("lists open threads word for word in both forms", () => {
     for (const text of [
-      dailyBriefPrompt(notes),
-      dailyBriefPrompt(notes, backfill),
+      dailyBriefPrompt(notes, tail),
+      dailyBriefPrompt(notes, tail, backfill),
     ]) {
       expect(text).toContain("open thread");
       expect(text).toContain("word for word");
@@ -569,32 +622,34 @@ describe("dailyBriefPrompt backfill and open threads", () => {
   });
 
   it("keeps the nudge on one line and carries the backfill prompt", () => {
-    const nudge = dailyBriefNudge(notes, "V", backfill);
+    const nudge = dailyBriefNudge(notes, "V", tail, backfill);
     expect(nudge).not.toContain("\n");
-    expect(nudge).toContain(dailyBriefPrompt(notes, backfill));
+    expect(nudge).toContain(dailyBriefPrompt(notes, tail, backfill));
   });
 });
 
 describe("dailyBriefNudge", () => {
   it("fits on one line, since it is typed into a TUI composer", () => {
-    expect(dailyBriefNudge(notes, "My Vault")).not.toContain("\n");
+    expect(dailyBriefNudge(notes, "My Vault", tail)).not.toContain("\n");
   });
 
   it("delegates to the vault workspace instead of reading the notes", () => {
-    const text = dailyBriefNudge(notes, "My Vault");
+    const text = dailyBriefNudge(notes, "My Vault", tail);
     expect(text).toContain("Do not read the notes yourself");
     expect(text).toContain("jarvis_send to My Vault");
     expect(text).toContain("jarvis_launch");
   });
 
   it("forwards the delegate's prompt verbatim", () => {
-    expect(dailyBriefNudge(notes, "My Vault")).toContain(
-      dailyBriefPrompt(notes),
+    expect(dailyBriefNudge(notes, "My Vault", tail)).toContain(
+      dailyBriefPrompt(notes, tail),
     );
   });
 
   it("leaves the wait to the finish nudge, not jarvis_watch", () => {
-    expect(dailyBriefNudge(notes, "My Vault")).not.toContain("jarvis_watch");
+    expect(dailyBriefNudge(notes, "My Vault", tail)).not.toContain(
+      "jarvis_watch",
+    );
   });
 });
 
@@ -755,7 +810,7 @@ describe("AGENT_GUIDE note lookup model", () => {
       AGENT_GUIDE.indexOf("Note lookup for:"),
     );
     expect(lookup).toMatch(/jarvis_launch`[\s\S]*model: "sonnet"/);
-    expect(dailyBriefNudge(notes, "My Vault")).not.toContain("sonnet");
+    expect(dailyBriefNudge(notes, "My Vault", tail)).not.toContain("sonnet");
   });
 });
 
@@ -797,5 +852,33 @@ describe("AGENT_GUIDE morning resume", () => {
     );
     expect(turn).toContain("Morning resume");
     expect(summary).toContain("Morning resume");
+    for (const text of [turn, summary]) {
+      expect(text).toContain("does not get a Finish summary");
+      expect(text).not.toContain("gets its summary");
+      expect(text).not.toContain("give its summary");
+    }
+  });
+
+  it("speaks the briefing summary before asking, and caps the options", () => {
+    const from = AGENT_GUIDE.indexOf("## Morning resume");
+    const section = AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    );
+    expect(section.indexOf("jarvis_say")).toBeGreaterThan(-1);
+    expect(section.indexOf("jarvis_say")).toBeLessThan(
+      section.indexOf("AskUserQuestion"),
+    );
+    for (const needle of [
+      "500 characters",
+      "first question",
+      "The briefing is on the first question.",
+      "12",
+      " (2)",
+      "at least 2 options",
+      "No open threads to resume.",
+    ]) {
+      expect(section).toContain(needle);
+    }
   });
 });
