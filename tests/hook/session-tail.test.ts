@@ -148,6 +148,29 @@ describe("sessionTail", () => {
     expect(answered).not.toContain("waiting:");
   });
 
+  it("keeps the waiting line when an AskUserQuestion shares a message with another tool", async () => {
+    const home = await makeHome();
+    await writeTranscript(home, ID_A, [
+      userText("Plan it."),
+      assistantBlocks([
+        { type: "text", text: "Checking." },
+        {
+          type: "tool_use",
+          id: "toolu_q",
+          name: "AskUserQuestion",
+          input: { questions: [{ question: "Which branch?" }] },
+        },
+        { type: "tool_use", id: "toolu_r", name: "Read", input: {} },
+      ]),
+      userText([
+        { type: "tool_result", tool_use_id: "toolu_r", content: "file" },
+      ]),
+    ]);
+
+    const out = await sessionTail(home, ID_A);
+    expect(out.split("\n").at(-1)).toBe("waiting: Which branch?");
+  });
+
   it("skips meta, sidechain, compact-summary and command lines", async () => {
     const home = await makeHome();
     await writeTranscript(home, ID_A, [
@@ -168,6 +191,9 @@ describe("sessionTail", () => {
       userText("<command-name>/clear</command-name>"),
       userText("<command-message>compact</command-message>"),
       userText("[Request interrupted by user]"),
+      userText("<bash-input>ls</bash-input>"),
+      userText("<bash-stdout>file.txt</bash-stdout>"),
+      userText("<bash-stderr>warn</bash-stderr>"),
       assistantBlocks([{ type: "text", text: "   \n\t  " }]),
       userText("Real user prompt"),
       assistantBlocks([{ type: "text", text: "Real assistant reply" }]),

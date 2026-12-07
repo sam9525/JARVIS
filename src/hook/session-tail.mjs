@@ -1,6 +1,7 @@
 // Reads the capped tail of a Claude Code session transcript (.jsonl) for
 // briefing summaries. Keeps the last KEEP user/assistant text messages plus
 // any unanswered trailing AskUserQuestion prompt.
+import { realpathSync } from "node:fs";
 import { open, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +21,9 @@ const SKIP_USER_PREFIXES = [
   "<command-name>",
   "<command-message>",
   "[Request interrupted",
+  "<bash-input>",
+  "<bash-stdout>",
+  "<bash-stderr>",
 ];
 
 const isRecord = (v) =>
@@ -102,6 +106,9 @@ export async function sessionTail(home, id) {
 
   const kept = [];
   let lastTool = null;
+  // An AskUserQuestion can share a message with other tools, so it is tracked
+  // apart from lastTool and cleared only by its own tool_result.
+  let pendingQuestion = null;
 
   for (const rawLine of raw.split(/\r?\n/)) {
     if (rawLine.trim() === "") continue;
@@ -147,6 +154,14 @@ export async function sessionTail(home, id) {
             ) {
               lastTool.answered = true;
             }
+            if (
+              isRecord(block) &&
+              block.type === "tool_result" &&
+              pendingQuestion !== null &&
+              block.tool_use_id === pendingQuestion.id
+            ) {
+              pendingQuestion = null;
+            }
           }
         } else {
           const joined = content
@@ -189,12 +204,10 @@ export async function sessionTail(home, id) {
             typeof questions[0].question === "string"
               ? collapse(questions[0].question)
               : "";
-          lastTool = {
-            id: toolId,
-            name,
-            question: firstQuestion,
-            answered: false,
-          };
+          lastTool = { id: toolId, answered: false };
+          if (name === "AskUserQuestion" && firstQuestion !== "") {
+            pendingQuestion = { id: toolId, question: firstQuestion };
+          }
         }
       }
       if (texts.length > 0) {
@@ -204,19 +217,27 @@ export async function sessionTail(home, id) {
   }
 
   const out = kept.slice(-KEEP);
-  if (
-    lastTool !== null &&
-    lastTool.name === "AskUserQuestion" &&
-    !lastTool.answered &&
-    lastTool.question !== ""
-  ) {
-    out.push(`waiting: ${cut(lastTool.question)}`);
+  if (pendingQuestion !== null) {
+    out.push(`waiting: ${cut(pendingQuestion.question)}`);
   }
 
   return out.length === 0 ? "empty" : out.join("\n");
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+// realpath on both sides, so a junction, a symlink or a drive-letter case
+// difference does not make the entry check fail silently.
+function isEntryScript() {
+  try {
+    return (
+      realpathSync(process.argv[1] ?? "") ===
+      realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryScript()) {
   for (const id of process.argv.slice(2)) {
     console.log(`== ${id}`);
     console.log(await sessionTail(os.homedir(), id));

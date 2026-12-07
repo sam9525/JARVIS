@@ -279,11 +279,15 @@ Order the threads: Claude threads with a session id, then Claude threads
 without one, then Codex and Antigravity threads, each group in the briefing's
 order. Codex and Antigravity threads are marked "start fresh". Offer the first
 12 in that order, and name the rest in your turn-end message. Each question is
-one page and holds at most 3 threads, except the last, which holds the rest
-plus "None", so every page has at least 2 options. "None" goes only in the
+one page, and each question holds at most 3 threads. The last question also
+holds "None", so every page has at least 2 options. "None" goes only in the
 last question, and one call holds at most 4 questions. The label is the owner
 prefix. When two offered threads share one, add " (2)", " (3)" and so on to
 the later ones, so every label is distinct.
+
+After the answer, end the turn with one sentence naming what you launched, any
+thread you skipped, and any thread not offered.
+Do not repeat the briefing summary.
 
 With no open threads, ask no question. End the turn with exactly this line:
 No open threads to resume.
@@ -543,7 +547,7 @@ export const dailyBriefPrompt = (
   "the notes, in four parts. First, the three things most worth starting " +
   "today, each with one reason. Second, for each project they mention, what " +
   "is still open or blocked and its next step. Third, any decision, new " +
-  "finding or new risk. Mention finished work only when it changes the plan. " +
+  "finding or new risk. Mention other finished work only when it changes the plan. " +
   "No counts, no commit IDs, no file names. Say nothing about a project they " +
   "do not mention. Fourth, list every open thread that is still open, each " +
   "copied with its bold owner prefix word for word, or say that none are open.";

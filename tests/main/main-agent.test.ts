@@ -574,7 +574,7 @@ describe("dailyBriefPrompt", () => {
     );
     expect(text.indexOf("still open")).toBeLessThan(text.indexOf("new risk"));
     expect(text).toContain(
-      "Mention finished work only when it changes the plan",
+      "Mention other finished work only when it changes the plan",
     );
     expect(text).toContain("No counts, no commit IDs, no file names");
     expect(text).toContain("Say nothing about a project they do not mention");
@@ -835,6 +835,8 @@ describe("AGENT_GUIDE morning resume", () => {
       "None",
       "Never close a session to make room.",
       "at most 3",
+      "Do not repeat the briefing summary",
+      "each question holds at most 3 threads",
     ]) {
       expect(section).toContain(needle);
     }
