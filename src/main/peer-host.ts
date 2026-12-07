@@ -86,6 +86,8 @@ interface PeerMeta {
   // the opener's folder, kept so a close after the opener left still judges
   // the peer's work against the opener's HEAD
   openerCwd: string;
+  // the commit the build branch started at: a Stop still on it has committed nothing
+  startPoint: string;
 }
 
 /** The app side of peers: who may open them, how their tabs are launched,
@@ -140,7 +142,12 @@ export function createPeerHost(deps: PeerHostDeps) {
           startPoint,
         });
         if (opened.ok)
-          metas.set(opened.key, { role, branch, openerCwd: parent.cwd });
+          metas.set(opened.key, {
+            role,
+            branch,
+            openerCwd: parent.cwd,
+            startPoint,
+          });
         // the tab, if any, was closed against the start point, so the branch
         // holds nothing of its own
         else await deps.deleteBranch(parent.cwd, branch, startPoint);
@@ -174,6 +181,9 @@ export function createPeerHost(deps: PeerHostDeps) {
     if (meta?.role === "build") {
       const cwd = deps.sessionOf(key)?.cwd;
       const head = cwd ? await deps.headOf(cwd) : null;
+      // an agent can end its turn while its checks still run and commit on a
+      // later turn; the wait stays open until a commit or its own timeout
+      if (finish.ended === "finished" && head === meta.startPoint) return;
       out = { ...finish, branch: meta.branch, ...(head ? { head } : {}) };
     }
     if (!peers.finished(key, out)) deps.publish(key, out);

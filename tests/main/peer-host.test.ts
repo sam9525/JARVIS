@@ -346,6 +346,36 @@ describe("build peers", () => {
     });
   });
 
+  it("a build Stop with no commit past the start point keeps the wait open", async () => {
+    let peerHead = OPENER_HEAD;
+    const { host, published } = setup({
+      headOf: async (cwd) => (cwd === PARENT_CWD ? OPENER_HEAD : peerHead),
+    });
+    const out = await host.open(PARENT, "antigravity", "", "Build.", "build");
+    if (!out.ok) throw new Error("open failed");
+    const waiting = host.wait(PARENT, out.peer, 30);
+    await host.finish(out.peer, {
+      message: "Waiting for the test suite to finish.",
+      ended: "finished",
+    });
+    peerHead = PEER_HEAD;
+    await host.finish(out.peer, { message: "committed", ended: "finished" });
+    expect(await waiting).toMatchObject({
+      message: "committed",
+      head: PEER_HEAD,
+    });
+    expect(published).toEqual([]);
+  });
+
+  it("a failed build with no commit still reaches the wait", async () => {
+    const { host } = setup({ headOf: async () => OPENER_HEAD });
+    const out = await host.open(PARENT, "antigravity", "", "Build.", "build");
+    if (!out.ok) throw new Error("open failed");
+    const waiting = host.wait(PARENT, out.peer, 30);
+    await host.finish(out.peer, { message: "", ended: "failed" });
+    expect(await waiting).toMatchObject({ ended: "failed", head: OPENER_HEAD });
+  });
+
   it("a review finish carries no branch", async () => {
     const { host } = setup();
     const out = await host.open(PARENT, "codex", "", "Review.");
