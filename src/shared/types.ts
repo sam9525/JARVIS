@@ -213,6 +213,9 @@ export const PIPELINE_STEPS: readonly PipelineStep[] = [
   "merge",
 ];
 
+export type BuildTask = { text: string; guess: boolean };
+export type BuildProgress = { done: number; total: number; task?: BuildTask };
+
 export interface Pipeline {
   sessionKey: string;
   workspaceId: string;
@@ -222,7 +225,7 @@ export interface Pipeline {
   buildStartedAt?: number; // epoch ms, set on entry into build only
   plan?: string; // planKey of the bound plan
   planLocked?: boolean; // true once step is build: later Reads do not rebind
-  build?: { done: number; total: number };
+  build?: BuildProgress;
   ts: number;
 }
 

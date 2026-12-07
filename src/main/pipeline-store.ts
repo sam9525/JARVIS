@@ -7,7 +7,11 @@ import {
   type PipelineSignal,
 } from "./pipeline-mapper";
 import { countBuild, ledgerPlan } from "./sdd-ledger";
-import { PIPELINE_STEPS, type Pipeline } from "../shared/types";
+import {
+  PIPELINE_STEPS,
+  type BuildProgress,
+  type Pipeline,
+} from "../shared/types";
 
 export interface PipelineStore {
   /** true when the snapshot changed */
@@ -34,13 +38,11 @@ export interface BuildCountOptions {
   onChange(): void;
 }
 
-type BuildCount = { done: number; total: number };
-
 interface CachedLog {
   logMtime: number;
   planPath: string;
   planMtime: number;
-  count: BuildCount | undefined;
+  count: BuildProgress | undefined;
 }
 
 interface RefreshState {
@@ -82,11 +84,11 @@ async function readBuildCount(
   folders: string[],
   row: Pipeline,
   cache: Map<string, CachedLog>,
-): Promise<BuildCount | undefined> {
+): Promise<BuildProgress | undefined> {
   const roots = (
     await Promise.all(folders.map((f) => attempt(fsx.realpath(f))))
   ).filter((r): r is string => r !== undefined);
-  let best: { mtime: number; count: BuildCount | undefined } | undefined;
+  let best: { mtime: number; count: BuildProgress | undefined } | undefined;
   for (const folder of folders) {
     const names =
       (await attempt(fsx.readdir(path.join(folder, LOG_DIR)))) ?? [];
@@ -137,8 +139,11 @@ const sameBuild = (a: Pipeline | undefined, b: Pipeline) =>
   a.buildStartedAt === b.buildStartedAt &&
   a.plan === b.plan;
 
-const sameCount = (a?: BuildCount, b?: BuildCount) =>
-  a?.done === b?.done && a?.total === b?.total;
+const sameCount = (a?: BuildProgress, b?: BuildProgress) =>
+  a?.done === b?.done &&
+  a?.total === b?.total &&
+  a?.task?.text === b?.task?.text &&
+  a?.task?.guess === b?.task?.guess;
 
 /** One pipeline row per tab, fed by hook signals. A signal counts only when
  * its session tag matches its key and `owns` accepts that key. With `build`

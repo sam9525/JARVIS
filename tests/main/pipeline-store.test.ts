@@ -220,7 +220,11 @@ describe("createPipelineStore build count", () => {
     const { store, onChange } = makeStore();
     toBuild(store, "w1#1", "a.md", T0);
     await store.idle();
-    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
+    expect(rowOf(store, "w1#1")?.build).toEqual({
+      done: 1,
+      total: 2,
+      task: { text: "Task 2: Two", guess: true },
+    });
     expect(onChange).toHaveBeenCalled();
   });
 
@@ -277,7 +281,11 @@ describe("createPipelineStore build count", () => {
     const { store } = makeStore();
     toBuild(store, "w1#1", "a.md", T0);
     await store.idle();
-    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
+    expect(rowOf(store, "w1#1")?.build).toEqual({
+      done: 1,
+      total: 2,
+      task: { text: "Task 2: Two", guess: true },
+    });
   });
 
   it("shows no count while a sibling tab past build shares the plan", async () => {
@@ -316,7 +324,11 @@ describe("createPipelineStore build count", () => {
     store.apply(stop("w1#1"), T0 + 500);
     await store.idle();
     expect(calls.length).toBe(once);
-    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
+    expect(rowOf(store, "w1#1")?.build).toEqual({
+      done: 1,
+      total: 2,
+      task: { text: "Task 2: Two", guess: true },
+    });
   });
 
   it("reads once more when build gives way to the manual check", async () => {
@@ -329,7 +341,11 @@ describe("createPipelineStore build count", () => {
     const { store } = makeStore();
     toBuild(store, "w1#1", "a.md", T0);
     await store.idle();
-    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
+    expect(rowOf(store, "w1#1")?.build).toEqual({
+      done: 1,
+      total: 2,
+      task: { text: "Task 2: Two", guess: true },
+    });
     await fs.appendFile(log, "Task 2: complete\n");
     const later = Date.now() / 1000 + 5;
     await fs.utimes(log, later, later);
@@ -405,6 +421,84 @@ describe("createPipelineStore build count", () => {
     expect(rowOf(store, "w1#1")?.build).toBeUndefined();
     store.apply(stop("w1#1"), T0 + 3000);
     await store.idle();
-    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 1, total: 2 });
+    expect(rowOf(store, "w1#1")?.build).toEqual({
+      done: 1,
+      total: 2,
+      task: { text: "Task 2: Two", guess: true },
+    });
+  });
+
+  it("pushes a task change when the count stays", async () => {
+    const plan3 = "### Task 1: One\n\n### Task 2: Two\n\n### Task 3: Three\n";
+    await writePlan(main, "a.md", plan3);
+    await writePlan(worktree, "a.md", plan3);
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\nTask 2: implementer DONE\n",
+    );
+    const { store, onChange } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual({
+      done: 1,
+      total: 3,
+      task: { text: "Task 2: Two", guess: false },
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\nTask 2: blocked\nTask 3: implementer DONE\n",
+      Date.now() + 5000,
+    );
+    store.apply(stop("w1#1"), T0 + 3000);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual({
+      done: 1,
+      total: 3,
+      task: { text: "Task 3: Three", guess: false },
+    });
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("pushes a guess flag change when the count stays", async () => {
+    const plan3 = "### Task 1: One\n\n### Task 2: Two\n\n### Task 3: Three\n";
+    await writePlan(main, "a.md", plan3);
+    await writePlan(worktree, "a.md", plan3);
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store, onChange } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual({
+      done: 1,
+      total: 3,
+      task: { text: "Task 2: Two", guess: true },
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\nTask 2: implementer DONE\n",
+      Date.now() + 5000,
+    );
+    store.apply(stop("w1#1"), T0 + 3000);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual({
+      done: 1,
+      total: 3,
+      task: { text: "Task 2: Two", guess: false },
+    });
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });
