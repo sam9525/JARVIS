@@ -4,9 +4,11 @@ import path from "node:path";
 import { promises as fs } from "node:fs";
 import {
   applyOp,
+  cleanText,
   createTodoStore,
   fileTodoIO,
   formatLine,
+  normalizeTaskText,
   parseLine,
   parseTodos,
 } from "../../src/main/todos";
@@ -570,5 +572,151 @@ describe("applyOp checks", () => {
       "  - [ ] one",
       "  - [x] two",
     ]);
+  });
+});
+
+describe("unique add", () => {
+  const file =
+    "- [ ] Fix  the Drag @JARVIS 2026-12-01\n- [x] Old thing @JARVIS 2026-11-01\n";
+
+  it("exports cleanText and normalizeTaskText", () => {
+    expect(cleanText("  Fix \n the\tDrag  ")).toBe("Fix the Drag");
+    expect(normalizeTaskText("  Fix \n the\tDrag  ")).toBe("fix the drag");
+  });
+
+  it("refuses a same-project open duplicate", () => {
+    const r = applyOp(
+      file,
+      { kind: "add", text: "fix the drag", project: "jarvis", unique: true },
+      "2026-12-07",
+    );
+    expect(r).toEqual({ ok: false, error: "duplicate" });
+  });
+
+  it("refuses a same-project working duplicate", () => {
+    const r = applyOp(
+      "- [/] Fix the drag @JARVIS 2026-12-01\n",
+      { kind: "add", text: "Fix the drag", project: "JARVIS", unique: true },
+      "2026-12-07",
+    );
+    expect(r).toEqual({ ok: false, error: "duplicate" });
+  });
+
+  it("matches null project only against null project and normalizes spaced projects", () => {
+    const personal =
+      "- [ ] Buy milk 2026-12-01\n- [ ] Ship @my-app 2026-12-01\n";
+    expect(
+      applyOp(
+        personal,
+        { kind: "add", text: "buy milk", project: null, unique: true },
+        "2026-12-07",
+      ),
+    ).toEqual({ ok: false, error: "duplicate" });
+    expect(
+      applyOp(
+        personal,
+        { kind: "add", text: "buy milk", project: "JARVIS", unique: true },
+        "2026-12-07",
+      ).ok,
+    ).toBe(true);
+    expect(
+      applyOp(
+        personal,
+        { kind: "add", text: "ship", project: "My App", unique: true },
+        "2026-12-07",
+      ),
+    ).toEqual({ ok: false, error: "duplicate" });
+  });
+
+  it("allows a done duplicate and another project's", () => {
+    expect(
+      applyOp(
+        file,
+        { kind: "add", text: "Old thing", project: "JARVIS", unique: true },
+        "2026-12-07",
+      ).ok,
+    ).toBe(true);
+    expect(
+      applyOp(
+        file,
+        { kind: "add", text: "Fix the drag", project: "Other", unique: true },
+        "2026-12-07",
+      ).ok,
+    ).toBe(true);
+  });
+
+  it("without unique a duplicate is still added", () => {
+    expect(
+      applyOp(
+        file,
+        { kind: "add", text: "Fix the drag", project: "JARVIS" },
+        "2026-12-07",
+      ).ok,
+    ).toBe(true);
+  });
+
+  it("the added line parses back as one task", () => {
+    const r = applyOp(
+      file,
+      { kind: "add", text: "New task", project: "JARVIS", unique: true },
+      "2026-12-07",
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(parseTodos(r.file).todos.at(-1)).toMatchObject({
+      text: "New task",
+      project: "JARVIS",
+      created: "2026-12-07",
+    });
+  });
+});
+
+describe("store.read", () => {
+  it("runs after a queued apply and sees its write", async () => {
+    let file = "";
+    const store = createTodoStore(
+      {
+        read: async () => file,
+        write: async (next: string) => {
+          await new Promise((r) => setTimeout(r, 10));
+          file = next;
+        },
+      },
+      () => TODAY,
+    );
+    const applied = store.apply({
+      kind: "add",
+      text: "First task",
+      project: "JARVIS",
+    });
+    const count = await store.read((list) => list.todos.length);
+    expect(count).toBe(1);
+    expect(await applied).toEqual({ ok: true });
+  });
+
+  it("a read error rejects without breaking the queue", async () => {
+    let file = "";
+    let fail = true;
+    const store = createTodoStore(
+      {
+        read: async () => {
+          if (fail) {
+            fail = false;
+            throw new Error("disk busy");
+          }
+          return file;
+        },
+        write: async (next: string) => {
+          file = next;
+        },
+      },
+      () => TODAY,
+    );
+    await expect(store.read((list) => list.todos.length)).rejects.toThrow(
+      "disk busy",
+    );
+    expect(
+      await store.apply({ kind: "add", text: "After error", project: null }),
+    ).toEqual({ ok: true });
+    expect(await store.read((list) => list.todos.length)).toBe(1);
   });
 });

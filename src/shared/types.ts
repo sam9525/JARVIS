@@ -302,7 +302,7 @@ export type TodoOp =
   | { kind: "work"; line: number; raw: string }
   | { kind: "delete"; line: number; raw: string }
   | { kind: "check"; line: number; raw: string }
-  | { kind: "add"; text: string; project: string | null }
+  | { kind: "add"; text: string; project: string | null; unique?: boolean }
   | { kind: "move"; line: number; raw: string; toLine: number; toRaw: string };
 
 export type TodoOpResult = { ok: true } | { ok: false; error: string };

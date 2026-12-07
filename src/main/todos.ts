@@ -123,7 +123,17 @@ export function formatLine(t: {
 }
 
 // a pasted newline would split one task into two lines
-const cleanText = (text: string): string => text.replace(/\s+/g, " ").trim();
+export const cleanText = (text: string): string =>
+  text.replace(/\s+/g, " ").trim();
+
+export function normalizeTaskText(text: string): string {
+  return cleanText(text).toLowerCase();
+}
+
+const sameProject = (a: string | null, b: string | null): boolean =>
+  a === null || b === null
+    ? a === b
+    : projectKey(a).toLowerCase() === projectKey(b).toLowerCase();
 
 const UNREADABLE = "text cannot end in @word or a date";
 
@@ -176,6 +186,19 @@ export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
       created: today,
     });
     if (!readsBack(row, text)) return { ok: false, error: UNREADABLE };
+    if (op.unique) {
+      const want = normalizeTaskText(text);
+      const duplicate = lines.some((raw, i) => {
+        const task = parseLine(raw, i);
+        return (
+          task !== null &&
+          !task.done &&
+          normalizeTaskText(task.text) === want &&
+          sameProject(task.project, op.project)
+        );
+      });
+      if (duplicate) return { ok: false, error: "duplicate" };
+    }
     if (lines.length === 0) lines.push(row, "");
     else if (lines[lines.length - 1] === "")
       lines.splice(lines.length - 1, 0, row);
@@ -227,6 +250,13 @@ export function createTodoStore(io: TodoIO, today: () => string) {
   return {
     async list(): Promise<TodoList> {
       return parseTodos(await io.read());
+    },
+    read<T>(fn: (list: TodoList) => T): Promise<T> {
+      const run = queue
+        .then(() => io.read())
+        .then((file) => fn(parseTodos(file)));
+      queue = run.catch(() => undefined);
+      return run;
     },
     apply(op: TodoOp): Promise<TodoOpResult> {
       const run = queue.then(async (): Promise<TodoOpResult> => {
