@@ -13,7 +13,6 @@ import {
   trustAntigravityRoot,
   type TrustWrite,
 } from "./antigravity-trust-root";
-import { isCodexTrusted } from "./codex-trust";
 import { trustCodexRoot } from "./codex-trust-root";
 
 export interface AgentFeatures {
@@ -74,7 +73,6 @@ export interface AgentAdapter {
 export const AGENTS: readonly AgentAdapter[] = [
   claudeAdapter,
   createCodexAdapter(locateCodex, {
-    trusted: (cwd) => isCodexTrusted(os.homedir(), cwd),
     trustRoot: (root) => trustCodexRoot(os.homedir(), root),
   }),
   createAntigravityAdapter({

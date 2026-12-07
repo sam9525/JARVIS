@@ -2,7 +2,10 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isCodexTrusted } from "../../../src/main/agents/codex-trust";
+import {
+  codexConfigPath,
+  readCodexProjects,
+} from "../../../src/main/agents/codex-trust";
 
 let home: string;
 beforeEach(async () => {
@@ -13,46 +16,33 @@ afterEach(() => fs.rm(home, { recursive: true, force: true }));
 const write = (text: string) =>
   fs.writeFile(path.join(home, ".codex", "config.toml"), text);
 
-describe("isCodexTrusted", () => {
-  it("matches a trusted table whatever the case and slash", async () => {
-    await write(
-      "[projects.'d:\\data\\program\\jarvis']\ntrust_level = \"trusted\"\n",
-    );
-    expect(await isCodexTrusted(home, "D:\\Data\\Program\\JARVIS")).toBe(true);
-    await write(
-      '[projects."d:\\\\data\\\\program\\\\jarvis"]\ntrust_level = "trusted"\n',
-    );
-    expect(await isCodexTrusted(home, "D:\\Data\\Program\\JARVIS")).toBe(true);
+describe("readCodexProjects", () => {
+  const read = () => readCodexProjects(codexConfigPath(home));
+
+  it("reads single-quoted and double-quoted table keys as the path", async () => {
+    await write("[projects.'d:\\data\\jarvis']\ntrust_level = \"trusted\"\n");
+    expect(await read()).toEqual([
+      { key: "d:\\data\\jarvis", level: "trusted" },
+    ]);
+    await write('[projects."d:\\\\data\\\\jarvis"]\ntrust_level = "trusted"\n');
+    expect(await read()).toEqual([
+      { key: "d:\\data\\jarvis", level: "trusted" },
+    ]);
   });
 
-  it("a worktree counts as its repo root", async () => {
-    await write(
-      "[projects.'d:\\data\\program\\jarvis']\ntrust_level = \"trusted\"\n",
-    );
-    expect(
-      await isCodexTrusted(
-        home,
-        "D:\\Data\\Program\\JARVIS\\.worktrees\\first",
-      ),
-    ).toBe(true);
-  });
-
-  it("ignores a commented table", async () => {
+  it("ignores a commented header", async () => {
     await write("# [projects.'d:\\x']\ntrust_level = \"trusted\"\n");
-    expect(await isCodexTrusted(home, "d:\\x")).toBe(false);
+    expect(await read()).toEqual([]);
   });
 
-  it("an untrusted table is an answer, so Codex will not ask", async () => {
-    await write("[projects.'d:\\x']\ntrust_level = \"untrusted\"\n");
-    expect(await isCodexTrusted(home, "d:\\x")).toBe(true);
-  });
-
-  it("a table without a trust_level is no answer", async () => {
-    await write("[projects.'d:\\x']\nmodel = \"gpt-5\"\n");
-    expect(await isCodexTrusted(home, "d:\\x")).toBe(false);
-  });
-
-  it("a missing file is untrusted", async () => {
-    expect(await isCodexTrusted(home, "d:\\x")).toBe(false);
+  it("reads trust_level as written, or null when missing", async () => {
+    await write(
+      "[projects.'d:\\a']\ntrust_level = \"trusted\"\n[projects.'d:\\b']\ntrust_level = \"untrusted\"\n[projects.'d:\\c']\nmodel = \"gpt-5\"\n",
+    );
+    expect(await read()).toEqual([
+      { key: "d:\\a", level: "trusted" },
+      { key: "d:\\b", level: "untrusted" },
+      { key: "d:\\c", level: null },
+    ]);
   });
 });

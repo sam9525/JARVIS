@@ -41,18 +41,3 @@ export async function readCodexProjects(file: string): Promise<CodexProject[]> {
   }
   return projects;
 }
-
-/** True when Codex will not ask its trust question: the folder, or the repo
- * root a worktree sits under, already has a trust_level, trusted or not. */
-export async function isCodexTrusted(
-  home: string,
-  folder: string,
-): Promise<boolean> {
-  const wanted = [comparable(folder)];
-  const worktree = /^(.*?)[\\/]\.worktrees[\\/][^\\/]+/i.exec(folder);
-  if (worktree) wanted.push(comparable(worktree[1]));
-  const projects = await readCodexProjects(codexConfigPath(home));
-  return projects.some(
-    (p) => p.level !== null && wanted.includes(comparable(p.key)),
-  );
-}

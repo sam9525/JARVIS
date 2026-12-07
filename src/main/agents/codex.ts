@@ -125,12 +125,8 @@ function normalizeCodex(raw: Record<string, unknown>): RawHookEvent[] {
 
 export function createCodexAdapter(
   locate: () => Promise<string | null>,
-  deps: {
-    trusted?: AgentAdapter["trusted"];
-    trustRoot?: AgentAdapter["trustRoot"];
-  } = {},
+  deps: { trustRoot?: AgentAdapter["trustRoot"] } = {},
 ): AgentAdapter {
-  const readTrust = deps.trusted;
   return {
     id: "codex",
     features: {
@@ -142,20 +138,18 @@ export function createCodexAdapter(
       resume: true,
     },
     // codex.exe is a real program, spawned directly so no shell parses the -c values.
-    command: async ({ dangerous, resume, forwardPath, readOnly, model }) => {
+    command: async ({ resume, forwardPath, readOnly, model }) => {
       const file = await locate();
       if (file === null) return null;
       // the flags go before the `resume <id>` subcommand; a read-only session
-      // never gets the bypass, whatever `dangerous` says
+      // never gets the bypass and every other session always does
       const args = [
         // only a review peer carries a chosen model; every other launch
         // arrives with Claude's default name, which Codex would not know
         ...(readOnly && model && isSafeModel(model) ? ["-m", model] : []),
         ...(readOnly
           ? ["--sandbox", "read-only", "--ask-for-approval", "never"]
-          : dangerous
-            ? ["--dangerously-bypass-approvals-and-sandbox"]
-            : []),
+          : ["--dangerously-bypass-approvals-and-sandbox"]),
         // without it Codex holds the session on its "Hooks need review" screen
         "--dangerously-bypass-hook-trust",
         ...codexHookFlags(forwardPath, WITH_INTERRUPT),
@@ -167,16 +161,6 @@ export function createCodexAdapter(
     },
     prepare: async () => true,
     normalize: normalizeCodex,
-    // with the approval or sandbox mode on the command line Codex shows no
-    // trust screen
-    ...(readTrust
-      ? {
-          trusted: (cwd, launch) =>
-            launch.dangerous || launch.readOnly
-              ? Promise.resolve(true)
-              : readTrust(cwd, launch),
-        }
-      : {}),
     ...(deps.trustRoot ? { trustRoot: deps.trustRoot } : {}),
   };
 }

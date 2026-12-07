@@ -743,7 +743,8 @@ app.whenReady().then(async () => {
     hasPendingInput: (key) => pendingInput.has(key),
     hasDraft: (key) => drafted.has(key),
     write: (key, data) => ptyManager.write(key, data),
-    // the terminal's own defaults — Opus, permissions on — at placeholder
+    // the terminal's own defaults — Opus, Claude with permissions on; Codex and
+    // Antigravity with their bypass unless read-only — at placeholder
     // geometry the panel resizes when it attaches, as with the main agent.
     // The orchestrator waits for the new TUI to go quiet itself. A peer's
     // tab brings its own branch, model and permission mode.
@@ -1993,7 +1994,8 @@ app.whenReady().then(async () => {
     writeSavedSessions(userData, live, Date.now());
   };
   const heartbeat = setInterval(saveSessions, HEARTBEAT_MS);
-  // the terminal's defaults (Opus, permissions on), as jarvis_launch uses.
+  // the terminal's defaults (Opus, Claude with permissions on; Codex and
+  // Antigravity with their bypass unless read-only), as jarvis_launch uses.
   // A session with no id, or whose transcript is gone, is left for a manual
   // launch rather than started fresh. Scratch comes back by the same rule: only
   // when it was live at the last close.

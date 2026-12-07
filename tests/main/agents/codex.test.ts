@@ -236,12 +236,12 @@ describe("codex command", () => {
     hooksRoot: "",
   };
 
-  it("spawns the located program with hook flags only", async () => {
+  it("a plain launch gets the bypass, then the hook trust flag", async () => {
     const cmd = await adapter.command({ ...opts, model: "opus" });
     expect(cmd?.file).toBe("C:/x/codex.exe");
     expect(cmd?.args).not.toContain("--model");
-    expect(cmd?.args).not.toContain(SANDBOX_FLAG);
     expect(cmd?.args).toEqual([
+      SANDBOX_FLAG,
       HOOK_TRUST_FLAG,
       ...codexHookFlags(opts.forwardPath, true),
     ]);
@@ -254,18 +254,19 @@ describe("codex command", () => {
           (await adapter.command({ ...opts, dangerous, resume }))?.args ?? [];
         expect(args.filter((a) => a === HOOK_TRUST_FLAG)).toHaveLength(1);
         expect(args.indexOf(HOOK_TRUST_FLAG)).toBeLessThan(args.indexOf("-c"));
-        if (dangerous)
-          expect(args.indexOf(SANDBOX_FLAG)).toBeLessThan(
-            args.indexOf(HOOK_TRUST_FLAG),
-          );
+        expect(args.indexOf(SANDBOX_FLAG)).toBeLessThan(
+          args.indexOf(HOOK_TRUST_FLAG),
+        );
         if (resume) expect(args.slice(-2)).toEqual(["resume", UUID]);
       }
     }
   });
 
-  it("adds the sandbox flag when dangerous", async () => {
-    const cmd = await adapter.command({ ...opts, dangerous: true });
-    expect(cmd?.args[0]).toBe(SANDBOX_FLAG);
+  it("adds the bypass whatever dangerous says", async () => {
+    for (const dangerous of [false, true]) {
+      const cmd = await adapter.command({ ...opts, dangerous });
+      expect(cmd?.args[0]).toBe(SANDBOX_FLAG);
+    }
   });
 
   it("runs read-only with no approvals and never the bypass when readOnly", async () => {
@@ -279,6 +280,7 @@ describe("codex command", () => {
         "never",
       ]);
       expect(args).not.toContain(SANDBOX_FLAG);
+      expect(args.filter((a) => a === HOOK_TRUST_FLAG)).toHaveLength(1);
     }
   });
 
@@ -313,6 +315,7 @@ describe("codex command", () => {
   it("resumes a session id and ignores anything else", async () => {
     const byId = await adapter.command({ ...opts, resume: UUID });
     const args = byId?.args ?? [];
+    expect(args[0]).toBe(SANDBOX_FLAG);
     expect(args.slice(-2)).toEqual(["resume", UUID]);
     expect(args.lastIndexOf("-c")).toBeLessThan(args.indexOf("resume"));
     const dangerous = await adapter.command({
@@ -335,18 +338,15 @@ describe("codex command", () => {
 });
 
 describe("codex trust", () => {
-  it("codex adapter exposes trusted and trustRoot when given", async () => {
+  it("codex adapter exposes trustRoot when given and never trusted", async () => {
     const roots: string[] = [];
     const withTrust = createCodexAdapter(async () => null, {
-      trusted: async (cwd) => cwd === "D:\\fin",
       trustRoot: async (root) => {
         roots.push(root);
         return { ok: true, already: false };
       },
     });
-    const plain = { dangerous: false, readOnly: false };
-    expect(await withTrust.trusted?.("D:\\fin", plain)).toBe(true);
-    expect(await withTrust.trusted?.("D:\\aero", plain)).toBe(false);
+    expect(withTrust.trusted).toBeUndefined();
     expect(await withTrust.trustRoot?.("D:\\aero")).toEqual({
       ok: true,
       already: false,
@@ -354,29 +354,6 @@ describe("codex trust", () => {
     expect(roots).toEqual(["D:\\aero"]);
     expect(adapter.trusted).toBeUndefined();
     expect(adapter.trustRoot).toBeUndefined();
-  });
-
-  it("a launch with approval or sandbox flags shows no trust question", async () => {
-    const read: string[] = [];
-    const withTrust = createCodexAdapter(async () => null, {
-      trusted: async (cwd) => {
-        read.push(cwd);
-        return false;
-      },
-    });
-    expect(
-      await withTrust.trusted?.("D:\\aero", {
-        dangerous: true,
-        readOnly: false,
-      }),
-    ).toBe(true);
-    expect(
-      await withTrust.trusted?.("D:\\aero", {
-        dangerous: false,
-        readOnly: true,
-      }),
-    ).toBe(true);
-    expect(read).toEqual([]);
   });
 });
 
