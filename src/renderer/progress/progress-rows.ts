@@ -2,6 +2,8 @@ import { PIPELINE_STEPS } from "../../shared/types";
 import type {
   Pipeline,
   PipelineStep,
+  SessionStatus,
+  StatusKind,
   Workspace,
   WorkspaceStatus,
 } from "../../shared/types";
@@ -10,9 +12,13 @@ import type { SessionTab } from "../terminal/session-tabs";
 
 export type StepState = "done" | "current" | "unknown" | "later";
 
+export type ProgressTab = SessionTab & { call?: string };
+
 export interface ProgressRow {
   key: string;
   label: string;
+  kind: StatusKind;
+  call?: string;
   steps: { step: PipelineStep; state: StepState }[] | null;
   build?: { done: number; total: number };
 }
@@ -23,18 +29,37 @@ const GATES: readonly PipelineStep[] = [
   "manual-check",
 ];
 
+const ACTIVE_CALL_KINDS: ReadonlySet<StatusKind> = new Set([
+  "working",
+  "asking",
+  "blocked",
+]);
+
+function liveCall(session: SessionStatus | undefined): string | undefined {
+  if (!session || !session.call || !ACTIVE_CALL_KINDS.has(session.kind)) {
+    return undefined;
+  }
+  return session.call;
+}
+
 export const isGate = (step: PipelineStep): boolean => GATES.includes(step);
 
 /** One row per tab, in tab order; a tab with no pipeline has `steps: null`. */
 export function progressRows(
-  tabs: SessionTab[],
+  tabs: ProgressTab[],
   pipelines: Pipeline[],
 ): ProgressRow[] {
   const byKey = new Map(pipelines.map((p) => [p.sessionKey, p]));
   const buildAt = PIPELINE_STEPS.indexOf("build");
   return tabs.map((tab) => {
+    const base = {
+      key: tab.key,
+      label: tab.label,
+      kind: tab.kind,
+      ...(tab.call ? { call: tab.call } : {}),
+    };
     const pipeline = byKey.get(tab.key);
-    if (!pipeline) return { key: tab.key, label: tab.label, steps: null };
+    if (!pipeline) return { ...base, steps: null };
     const current = PIPELINE_STEPS.indexOf(pipeline.step);
     const from = PIPELINE_STEPS.indexOf(pipeline.from);
     const steps = PIPELINE_STEPS.map((step, i) => ({
@@ -48,8 +73,7 @@ export function progressRows(
             : "unknown") as StepState,
     }));
     return {
-      key: tab.key,
-      label: tab.label,
+      ...base,
       steps,
       ...(pipeline.build && current >= buildAt
         ? { build: pipeline.build }
@@ -65,14 +89,23 @@ export function progressRows(
 export function progressTabs(
   ws: Workspace,
   statuses: WorkspaceStatus[],
-): SessionTab[] {
+): ProgressTab[] {
   const peerKeys = new Set(
     statuses
       .flatMap((s) => s.sessions)
       .filter((s) => s.peerOf)
       .map((s) => s.key),
   );
-  return projectTabs(ws, statuses).filter(
-    (t) => !t.parent && !peerKeys.has(t.key),
+  const sessions = new Map(
+    (statuses.find((s) => s.workspaceId === ws.id)?.sessions ?? []).map((s) => [
+      s.key,
+      s,
+    ]),
   );
+  return projectTabs(ws, statuses)
+    .filter((t) => !t.parent && !peerKeys.has(t.key))
+    .map((t) => {
+      const call = liveCall(sessions.get(t.key));
+      return call ? { ...t, call } : t;
+    });
 }

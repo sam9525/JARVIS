@@ -98,6 +98,42 @@ describe("progressRows", () => {
     );
     expect(row.build).toBeUndefined();
   });
+
+  it("copies the tab's kind and call onto the row", () => {
+    const t = {
+      ...tab("a", "main"),
+      kind: "working" as const,
+      call: "Grep(foo)",
+    };
+    const [noPipe] = progressRows([t], []);
+    expect(noPipe).toMatchObject({
+      steps: null,
+      kind: "working",
+      call: "Grep(foo)",
+    });
+
+    const [withPipe] = progressRows(
+      [t],
+      [pipeline({ sessionKey: "a", step: "build" })],
+    );
+    expect(withPipe).toMatchObject({
+      kind: "working",
+      call: "Grep(foo)",
+    });
+    expect(withPipe.steps).not.toBeNull();
+  });
+
+  it("adds no call for an empty one", () => {
+    const t = { ...tab("a", "main"), call: "" };
+    const [noPipe] = progressRows([t], []);
+    expect("call" in noPipe).toBe(false);
+
+    const [withPipe] = progressRows(
+      [t],
+      [pipeline({ sessionKey: "a", step: "build" })],
+    );
+    expect("call" in withPipe).toBe(false);
+  });
 });
 
 describe("isGate", () => {
@@ -179,5 +215,68 @@ describe("progressTabs", () => {
       ]),
     ]);
     expect(tabs.map((t) => t.key)).toEqual(["repo", "repo#2"]);
+  });
+
+  it("carries the call of a working session", () => {
+    const tabs = progressTabs(REPO, [
+      statusOf([
+        session("repo#1", "1", { kind: "working", call: "Edit(a.ts)" }),
+      ]),
+    ]);
+    expect(tabs.find((t) => t.key === "repo#1")?.call).toBe("Edit(a.ts)");
+  });
+
+  it("carries the call of an asking or blocked session", () => {
+    const tabs = progressTabs(REPO, [
+      statusOf([
+        session("repo#1", "1", { kind: "asking", call: "Spec" }),
+        session("repo#2", "2", { kind: "blocked", call: "Bash(npm test)" }),
+      ]),
+    ]);
+    expect(tabs.find((t) => t.key === "repo#1")?.call).toBe("Spec");
+    expect(tabs.find((t) => t.key === "repo#2")?.call).toBe("Bash(npm test)");
+  });
+
+  it("keeps each session's own call", () => {
+    const tabs = progressTabs(REPO, [
+      {
+        ...statusOf([
+          session("repo#1", "1", { kind: "working", call: "Read(a.ts)" }),
+          session("repo#2", "2", { kind: "working", call: "Read(b.ts)" }),
+        ]),
+        call: "Grep(x)",
+      },
+    ]);
+    expect(tabs.find((t) => t.key === "repo#1")?.call).toBe("Read(a.ts)");
+    expect(tabs.find((t) => t.key === "repo#2")?.call).toBe("Read(b.ts)");
+  });
+
+  it("drops the stale call of an idle session", () => {
+    const tabs = progressTabs(REPO, [
+      statusOf([session("repo#1", "1", { kind: "idle", call: "Read(x.ts)" })]),
+    ]);
+    expect(tabs.find((t) => t.key === "repo#1")?.call).toBeUndefined();
+  });
+
+  it("drops the call of a plain-text question", () => {
+    const tabs = progressTabs(REPO, [
+      statusOf([
+        session("repo#1", "1", {
+          kind: "idle",
+          ended: "question",
+          call: "Read(x.ts)",
+        }),
+      ]),
+    ]);
+    const tab = tabs.find((t) => t.key === "repo#1");
+    expect(tab?.kind).toBe("asking");
+    expect(tab?.call).toBeUndefined();
+  });
+
+  it("gives no call for an empty call", () => {
+    const tabs = progressTabs(REPO, [
+      statusOf([session("repo#1", "1", { kind: "working", call: "" })]),
+    ]);
+    expect(tabs.find((t) => t.key === "repo#1")?.call).toBeUndefined();
   });
 });
