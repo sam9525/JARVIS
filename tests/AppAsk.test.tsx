@@ -52,6 +52,14 @@ vi.mock("../src/renderer/hands/hand-tracker", () => ({
 vi.mock("../src/renderer/voice/voice-tracker", () => ({
   startVoiceTracker: () => Promise.resolve(() => undefined),
 }));
+const speakSpy = vi.hoisted(() => vi.fn());
+const stopSpeakingSpy = vi.hoisted(() => vi.fn());
+vi.mock("../src/renderer/voice/speak", async () => {
+  const actual = await vi.importActual<
+    typeof import("../src/renderer/voice/speak")
+  >("../src/renderer/voice/speak");
+  return { ...actual, speak: speakSpy, stopSpeaking: stopSpeakingSpy };
+});
 
 import App from "../src/renderer/App";
 import { TITLE_BAR_H } from "../src/renderer/ui/panel-layout";
@@ -501,5 +509,59 @@ describe("App: the ask panel fits its content", () => {
     await send(ask("Long?"));
     expect(heightOf()).toBeLessThan(window.innerHeight);
     expect(heightOf()).toBeGreaterThan(0);
+  });
+});
+
+describe("App: the question readout speaks only the last paragraph", () => {
+  beforeEach(async () => {
+    speakSpy.mockClear();
+    stopSpeakingSpy.mockClear();
+    act(() => root.unmount());
+    (window as any).jarvis.getSettings = () =>
+      Promise.resolve({ ...defaultSettings(), voiceControl: true });
+    act(() => {
+      root = createRoot(container);
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await act(async () => {
+      resolveWorkspaces!([ORCHESTRATOR]);
+    });
+  });
+
+  const askWithOptions = (question: string, labels: string[]) => ({
+    ...ask(question),
+    questions: [
+      {
+        question,
+        header: "",
+        multiSelect: false,
+        options: labels.map((label) => ({ label, description: "" })),
+      },
+    ],
+  });
+
+  it("reads only the last paragraph of a long question", async () => {
+    await send(
+      askWithOptions(
+        "Summary one.\n\nSummary two.\n\nWhich sessions should I resume?",
+        ["A", "B"],
+      ),
+    );
+    expect(speakSpy).toHaveBeenCalledTimes(1);
+    const spoken = speakSpy.mock.calls[0][0] as string;
+    expect(spoken).toBe(
+      "Self asks: Which sessions should I resume?. Options: A, B.",
+    );
+    expect(spoken).not.toContain("Summary");
+  });
+
+  it("reads a one-paragraph question as before", async () => {
+    await send(askWithOptions("Which sessions should I resume?", ["A", "B"]));
+    expect(speakSpy).toHaveBeenCalledTimes(1);
+    expect(speakSpy).toHaveBeenCalledWith(
+      "Self asks: Which sessions should I resume?. Options: A, B.",
+    );
   });
 });

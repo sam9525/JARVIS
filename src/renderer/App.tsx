@@ -1430,7 +1430,13 @@ export default function App() {
     const prompt = ws ? asks.get(ws.id) : undefined;
     if (!ws || !prompt) return;
     const q = prompt.questions[0];
-    const line = `${ws.name} asks: ${q.question}. Options: ${q.options
+    const lastParagraph =
+      q.question
+        .split(/\n\s*\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .pop() ?? q.question;
+    const line = `${ws.name} asks: ${lastParagraph}. Options: ${q.options
       .map((o) => o.label)
       .join(", ")}.`.slice(0, 500);
     // identity, not wording: the same question re-asked is a new panel
