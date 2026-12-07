@@ -10,6 +10,7 @@ import type {
   TodoList,
   TodoOp,
   TodoOpResult,
+  TodoProposal,
   ToolEvent,
   VaultGraph,
   Workspace,
@@ -73,6 +74,13 @@ const api = {
     ipcRenderer.invoke("todo-op", op),
   onTodos: (cb: (l: TodoList) => void) => subscribe<[TodoList]>("todos", cb),
   onShowTodos: (cb: () => void) => subscribe<[]>("show-todos", cb),
+  // tasks a session proposed through jarvis_todo_add, waiting on the user
+  getTodoProposals: (): Promise<TodoProposal[]> =>
+    ipcRenderer.invoke("get-todo-proposals"),
+  answerTodoProposal: (id: string, accept: boolean): Promise<TodoOpResult> =>
+    ipcRenderer.invoke("todo-proposal-answer", id, accept),
+  onTodoProposals: (cb: (list: TodoProposal[], added: string[]) => void) =>
+    subscribe<[TodoProposal[], string[]]>("todo-proposals", cb),
   readNote: (workspaceId: string, nodeId: string): Promise<string | null> =>
     ipcRenderer.invoke("read-note", workspaceId, nodeId),
   readFile: (path: string): Promise<string | null> =>

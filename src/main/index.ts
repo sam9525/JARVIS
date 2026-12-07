@@ -42,6 +42,7 @@ import {
 import { ensureHooks, sessionTailPath } from "./hook-install";
 import { ensureMcp } from "./mcp-install";
 import {
+  canProposeTodo,
   PEER_CONFIG_NAME,
   usesPeerServer,
   writePeerConfig,
@@ -107,7 +108,12 @@ import {
 } from "./worktrees";
 import { sweepWorktrees } from "./worktree-sweep";
 import { claimSession } from "./claim-session";
-import { MAIN_LABEL, parseSessionKey, sessionKey } from "../shared/session-key";
+import {
+  MAIN_LABEL,
+  parseSessionKey,
+  sessionKey,
+  shownName,
+} from "../shared/session-key";
 import { readAiTitle, topicWord } from "./transcript-title";
 import { readsTopic } from "./topic-read";
 import { followsSubagents } from "./subagent-follow";
@@ -155,6 +161,7 @@ import { appendAutoApprovals } from "./auto-approvals";
 import { createHookReply } from "./hook-reply";
 import { staleWorking } from "./stale-tasks";
 import { createTodoStore, fileTodoIO, parseTodos } from "./todos";
+import { createProposalStore, proposalsPath } from "./todo-proposals";
 import { lineChanges } from "./git-diff";
 import { readTextFile } from "./read-file";
 import { haikuRunner, summarizeQuestion } from "./question-summary";
@@ -177,6 +184,7 @@ import type {
   StatusEvent,
   StatusLineView,
   TodoOp,
+  TodoOpResult,
   VaultGraph,
   Workspace,
 } from "../shared/types";
@@ -263,6 +271,10 @@ app.whenReady().then(async () => {
   const todosPath = path.join(mainAgent.rootPath, "TODO.md");
   const todoIO = fileTodoIO(todosPath);
   const todoStore = createTodoStore(todoIO, () => todayLocal());
+  const proposalStore = createProposalStore(
+    proposalsPath(app.getPath("userData")),
+    Date.now,
+  );
 
   // graphs load lazily per workspace and stay cached until rescan
   const graphs = new Map<string, Promise<VaultGraph>>();
@@ -618,19 +630,44 @@ app.whenReady().then(async () => {
   };
 
   ipcMain.handle("get-todos", () => todoStore.list());
+  // push now rather than wait for the watcher, so the panel never shows the
+  // old row for a frame after its own click
+  // not awaited: the write already happened, so a failed re-read must not
+  // report the op as unsaved
+  const publishTodos = () =>
+    todoStore
+      .list()
+      .then((list) => send("todos", list))
+      .catch(console.error);
   ipcMain.handle("todo-op", async (_e, op: TodoOp) => {
     const result = await todoStore.apply(op);
-    // push now rather than wait for the watcher, so the panel never shows the
-    // old row for a frame after its own click
-    // not awaited: the write already happened, so a failed re-read must not
-    // report the op as unsaved
-    if (result.ok)
-      todoStore
-        .list()
-        .then((list) => send("todos", list))
-        .catch(console.error);
+    if (result.ok) publishTodos();
     return result;
   });
+
+  ipcMain.handle("get-todo-proposals", () => proposalStore.list());
+  ipcMain.handle(
+    "todo-proposal-answer",
+    async (_e, id: unknown, accept: unknown): Promise<TodoOpResult> => {
+      if (typeof id !== "string" || typeof accept !== "boolean")
+        return { ok: false, error: "malformed answer" };
+      const result = accept
+        ? await proposalStore.accept(id, (p) =>
+            todoStore.apply({
+              kind: "add",
+              text: p.text,
+              project:
+                workspaces.find((w) => w.id === p.workspaceId)?.name ??
+                p.workspace,
+              unique: true,
+            }),
+          )
+        : proposalStore.reject(id);
+      if (accept && result.ok) publishTodos();
+      send("todo-proposals", proposalStore.list(), []);
+      return result;
+    },
+  );
 
   const inboxPath = path.join(app.getPath("userData"), "jarvis-inbox.json");
   const status = createStatusStore(() => workspaces.map((w) => w.id));
@@ -1229,6 +1266,38 @@ app.whenReady().then(async () => {
     },
     listenerSinks.onTextQuestion,
     listenerSinks.onPipeline,
+    async (key, text) => {
+      const info = sessions.get(key);
+      if (key === mainAgent.id || !ptyManager.has(key) || !info)
+        return { ok: false, error: "not a live JARVIS session" };
+      const ws = workspaces.find((w) => w.id === info.workspaceId);
+      if (!ws || !canProposeTodo(ws, info))
+        return {
+          ok: false,
+          error: "only a Claude project session can propose a to-do",
+        };
+      // the live non-main tabs, the same set orchestrate.ts and the tab strip
+      // judge a tab name against
+      const siblings = (
+        status.snapshot().find((r) => r.workspaceId === ws.id)?.sessions ?? []
+      ).filter((s) => s.live && s.label !== MAIN_LABEL);
+      const own = siblings.find((s) => s.key === key);
+      const tab = own ? shownName(own, siblings) : info.label;
+      try {
+        const result = await todoStore.read((list) =>
+          proposalStore.propose(
+            { workspaceId: ws.id, workspace: ws.name, tab, text },
+            list.todos,
+          ),
+        );
+        if (!result.ok) return result;
+        send("todo-proposals", proposalStore.list(), [result.proposal.id]);
+        return { ok: true, id: result.proposal.id };
+      } catch (err) {
+        return { ok: false, error: String(err) };
+      }
+    },
+    (t) => ptyManager.keyOfToken(t),
   );
 
   // Claude Code spawns both of these as its own child processes, so they must
