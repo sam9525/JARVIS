@@ -152,6 +152,7 @@ import {
   hasSessionTranscript,
   isFailedResume,
   readSavedSessions,
+  savedSessionOf,
   sessionsToResume,
   writeSavedSessions,
   type SavedSession,
@@ -1986,14 +1987,8 @@ app.whenReady().then(async () => {
       if (key === mainAgent.id) continue;
       const info = sessions.get(key);
       const sid = status.sessionId(key) || resumedWith.get(key);
-      if (info && sid)
-        live[key] = {
-          sessionId: sid,
-          label: info.label,
-          cwd: info.cwd,
-          ...(info.agent ? { agent: info.agent } : {}),
-          ...(info.model ? { model: info.model } : {}),
-        };
+      const entry = savedSessionOf(info, sid);
+      if (entry) live[key] = entry;
     }
     writeSavedSessions(userData, live, Date.now());
   };

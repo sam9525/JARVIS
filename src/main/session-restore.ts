@@ -5,6 +5,7 @@ import { MAIN_LABEL } from "../shared/session-key";
 import type { AgentId } from "../shared/types";
 import { agentById } from "./agents";
 import { isClaudeModel } from "./agents/claude";
+import type { SessionInfo } from "./sessions";
 import type { ReadyState } from "./agents/ready-gate";
 import { LAUNCH_SETTLE_DEADLINE_MS } from "./main-agent";
 
@@ -32,6 +33,28 @@ export interface SavedSession {
   agent?: AgentId;
   model?: string;
 }
+
+/** The entry `info` saves under, or null when it is not restorable. A
+ * read-only review peer is never restored, because a relaunch would lose its
+ * read-only mode. */
+export function savedSessionOf(
+  info: SessionInfo | undefined,
+  sessionId: string | undefined,
+): SavedSession | null {
+  if (!info || !sessionId || info.readOnly) return null;
+  return {
+    sessionId,
+    label: info.label,
+    cwd: info.cwd,
+    ...(info.agent ? { agent: info.agent } : {}),
+    ...(info.model ? { model: info.model } : {}),
+  };
+}
+
+/** The file format written now. A file without it cannot tell a review peer
+ * from a tab, so its Codex and Antigravity rows are dropped (a Claude row
+ * relaunches without bypass). */
+export const SESSIONS_VERSION = 2;
 
 /** A saved entry in either shape. A bare string is the older one-session
  * format, keyed by workspace id, so it reads as that workspace's main
@@ -63,6 +86,7 @@ export function sessionsToResume(
   rootOf: (workspaceId: string) => string | undefined,
 ): Record<string, SavedSession> {
   const p = (typeof saved === "object" && saved !== null ? saved : {}) as {
+    version?: unknown;
     closedAt?: unknown;
     sessions?: unknown;
   };
@@ -77,6 +101,11 @@ export function sessionsToResume(
     // the id becomes a path segment and a command-line argument
     if (!sessionId || !isSessionId(sessionId)) continue;
     if (!label || !cwd || !existsSync(cwd)) continue;
+    if (
+      p.version !== SESSIONS_VERSION &&
+      (agent === "codex" || agent === "antigravity")
+    )
+      continue;
     out[key] = {
       sessionId,
       label,
@@ -106,7 +135,11 @@ export function writeSavedSessions(
   try {
     writeFileSync(
       sessionsPath(userData),
-      JSON.stringify({ closedAt: now, sessions }, null, 2) + "\n",
+      JSON.stringify(
+        { version: SESSIONS_VERSION, closedAt: now, sessions },
+        null,
+        2,
+      ) + "\n",
       "utf8",
     );
   } catch (err) {
