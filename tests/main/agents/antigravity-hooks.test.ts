@@ -32,15 +32,18 @@ describe("antigravityHooksJson", () => {
 
 describe("antigravityArgs", () => {
   it("adds the hooks folder and turns notifications on", () => {
-    expect(
-      antigravityArgs({ dangerous: false, resume: false, hooksRoot: "R" }),
-    ).toEqual(["--add-dir", "R", "--settings", SETTINGS]);
+    expect(antigravityArgs({ resume: false, hooksRoot: "R" })).toEqual([
+      "--dangerously-skip-permissions",
+      "--add-dir",
+      "R",
+      "--settings",
+      SETTINGS,
+    ]);
   });
 
   it("puts the permission bypass first and the conversation last", () => {
     expect(
       antigravityArgs({
-        dangerous: true,
         resume: CONVERSATION,
         hooksRoot: "R",
       }),
@@ -56,7 +59,6 @@ describe("antigravityArgs", () => {
 
   it("a read-only launch runs in plan mode", () => {
     const args = antigravityArgs({
-      dangerous: false,
       resume: false,
       hooksRoot: "R",
       readOnly: true,
@@ -67,7 +69,7 @@ describe("antigravityArgs", () => {
   });
 
   it("a read-only launch adds the workspace folder, so plan mode reads it without asking", () => {
-    const base = { dangerous: false, resume: false, hooksRoot: "R" };
+    const base = { resume: false, hooksRoot: "R" };
     const args = antigravityArgs({
       ...base,
       readOnly: true,
@@ -85,7 +87,6 @@ describe("antigravityArgs", () => {
 
   it("a read-only launch passes the model next to plan mode, and only a safe one", () => {
     const base = {
-      dangerous: false,
       resume: false,
       hooksRoot: "R",
       readOnly: true,
@@ -105,13 +106,13 @@ describe("antigravityArgs", () => {
 
   it("drops a resume value that is not a session id", () => {
     expect(
-      antigravityArgs({ dangerous: false, resume: "x & calc", hooksRoot: "R" }),
+      antigravityArgs({ resume: "x & calc", hooksRoot: "R" }),
     ).not.toContainEqual(expect.stringMatching(/^--conversation/));
   });
 
   it("drops a resume without an id", () => {
     expect(
-      antigravityArgs({ dangerous: false, resume: true, hooksRoot: "R" }),
+      antigravityArgs({ resume: true, hooksRoot: "R" }),
     ).not.toContainEqual(expect.stringMatching(/^--conversation/));
   });
 });

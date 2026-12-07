@@ -4,7 +4,6 @@ import path from "node:path";
 import type { Workspace } from "../../../src/shared/types";
 import { describe, expect, it } from "vitest";
 import { createAntigravityAdapter } from "../../../src/main/agents/antigravity";
-import { antigravityArgs } from "../../../src/main/agents/antigravity-hooks";
 import type { RawHookEvent } from "../../../src/main/event-mapper";
 
 const UUID = "ceda3445-c9db-4ba8-9f3f-4971079c008c";
@@ -344,20 +343,37 @@ describe("antigravity adapter", () => {
   });
 
   it("spawns the located program with the agy arguments", async () => {
-    const cmd = await adapter.command({
-      ...opts,
-      dangerous: true,
-      resume: UUID,
-    });
-    expect(cmd).toEqual({
-      file: "C:/x/agy.exe",
-      args: antigravityArgs({
-        dangerous: true,
+    for (const dangerous of [false, true]) {
+      const cmd = await adapter.command({
+        ...opts,
+        dangerous,
         resume: UUID,
-        hooksRoot: opts.hooksRoot,
-      }),
-    });
-    expect(cmd?.args).not.toContain("--model");
+      });
+      expect(cmd).toEqual({
+        file: "C:/x/agy.exe",
+        args: [
+          "--dangerously-skip-permissions",
+          "--add-dir",
+          opts.hooksRoot,
+          "--settings",
+          JSON.stringify({ notifications: true }),
+          `--conversation=${UUID}`,
+        ],
+      });
+      expect(cmd?.args).not.toContain("--model");
+    }
+  });
+
+  it("a read-only launch gets no skip flag even when dangerous", async () => {
+    for (const dangerous of [false, true]) {
+      const cmd = await adapter.command({
+        ...opts,
+        dangerous,
+        readOnly: true,
+      });
+      expect(cmd?.args).not.toContain("--dangerously-skip-permissions");
+      expect(cmd?.args.slice(0, 2)).toEqual(["--mode", "plan"]);
+    }
   });
 
   it("gives null when agy is not found", async () => {

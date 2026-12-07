@@ -44,21 +44,19 @@ export async function ensureAntigravityHooks(
   return true;
 }
 
-/** The `agy` arguments: `--add-dir` loads the hooks folder, the
- * notifications setting makes `agy` send its OSC 9 texts, and `readOnly`
- * starts it in its plan mode. */
+/** The `agy` arguments: a read-only launch runs in plan mode and every other
+ * launch skips permissions, `--add-dir` loads the hooks folder, and the
+ * notifications setting makes `agy` send its OSC 9 texts. */
 export function antigravityArgs(opts: {
-  dangerous: boolean;
   resume: boolean | string;
   hooksRoot: string;
   readOnly?: boolean;
   model?: string;
   workspaceRoot?: string;
 }): string[] {
-  const { dangerous, resume, hooksRoot, readOnly, model, workspaceRoot } = opts;
+  const { resume, hooksRoot, readOnly, model, workspaceRoot } = opts;
   return [
-    ...(dangerous ? ["--dangerously-skip-permissions"] : []),
-    ...(readOnly ? ["--mode", "plan"] : []),
+    ...(readOnly ? ["--mode", "plan"] : ["--dangerously-skip-permissions"]),
     // only a review peer carries a chosen model; every other launch arrives
     // with Claude's default name, which agy would not know
     ...(readOnly && model && isSafeModel(model) ? ["--model", model] : []),
