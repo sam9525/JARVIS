@@ -1,4 +1,4 @@
-export const MAX_HOLD_MS = 120_000;
+export const MAX_HOLD_MS = 300_000;
 
 // The cap keeps a voice that never reports "done" from holding `run` forever.
 export function whenQuiet(

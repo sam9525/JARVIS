@@ -36,6 +36,7 @@ describe("whenQuiet", () => {
   it("cancel stops it", () => {
     const run = vi.fn();
     const cancel = whenQuiet(() => true, run);
+    vi.advanceTimersByTime(500);
     cancel();
     vi.advanceTimersByTime(MAX_HOLD_MS);
     expect(run).not.toHaveBeenCalled();

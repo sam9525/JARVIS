@@ -1358,6 +1358,40 @@ describe("mcp.mjs", () => {
     server.close();
   });
 
+  it("says the voice is off when the app reports muted", async () => {
+    const { server, port } = await startStubServer(() => ({
+      ok: true,
+      muted: true,
+    }));
+    const { request } = startMcp(port);
+    await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_say", arguments: { text: "hi" } },
+    });
+    expect(res.result.content[0].text).toBe("voice is off; nothing was spoken");
+    server.close();
+  });
+
+  it("says a line is queued when the voice is on", async () => {
+    const { server, port } = await startStubServer(() => ({
+      ok: true,
+      muted: false,
+    }));
+    const { request } = startMcp(port);
+    await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_say", arguments: { text: "hi" } },
+    });
+    expect(res.result.content[0].text).toBe("queued; lines play in order");
+    server.close();
+  });
+
   it("lists jarvis_preview with a required path", async () => {
     const { server, port } = await startStubServer(() => ({}));
     const { request } = startMcp(port);

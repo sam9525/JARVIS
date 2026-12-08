@@ -1218,10 +1218,17 @@ export default function App() {
   ): Promise<boolean | ReplyResult> => {
     // the answer makes whatever the main agent is still saying out of date
     const askedBy = asks.get(key)?.workspaceId;
-    if (workspaces.find((w) => w.id === askedBy)?.isSelf) stopSpeaking();
-    if (asks.get(key)?.source !== "text") return answerAsk(key, writes);
+    const stopMainVoice = (): void => {
+      if (workspaces.find((w) => w.id === askedBy)?.isSelf) stopSpeaking();
+    };
+    if (asks.get(key)?.source !== "text") {
+      stopMainVoice();
+      return answerAsk(key, writes);
+    }
+    // a refused reply is no answer, so the voice keeps playing until one is written
     if (await window.jarvis.hasUnsentInput(key)) return "draft";
     if (!(await answerAsk(key, writes))) return "no-terminal";
+    stopMainVoice();
     setAsks((prev) => {
       const next = new Map(prev);
       next.delete(key);

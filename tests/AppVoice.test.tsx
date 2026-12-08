@@ -840,6 +840,34 @@ describe("App: the main agent's question waits for the voice", () => {
     expect(stopSpeakingSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("a draft in the main agent's composer blocks a text reply and leaves the voice playing", async () => {
+    const hasUnsentInput = vi.fn((_key: string) => Promise.resolve(true));
+    (window as any).jarvis.hasUnsentInput = hasUnsentInput;
+    await boot(true);
+    await act(async () =>
+      askListener!({
+        ...selfAsk(1),
+        source: "text",
+        questions: [
+          {
+            question: "Approve?",
+            header: "",
+            multiSelect: false,
+            options: [
+              { label: "Approve", description: "", reply: "1. Approve" },
+              { label: "Review", description: "", reply: "2. Review" },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(shownQuestion()).toBe("Approve?");
+    stopSpeakingSpy.mockClear();
+    await clickFirstOption();
+    expect(hasUnsentInput).toHaveBeenCalled();
+    expect(stopSpeakingSpy).not.toHaveBeenCalled();
+  });
+
   it("answering a project session's question leaves the voice alone", async () => {
     await boot(true);
     await act(async () =>
