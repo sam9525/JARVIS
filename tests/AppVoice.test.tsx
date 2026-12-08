@@ -123,6 +123,7 @@ import { setViewMode } from "../src/renderer/session-screen/view-mode";
 let settingsOnDisk: Settings;
 const setSettings = vi.fn(() => Promise.resolve());
 let statusListener: ((s: WorkspaceStatus[]) => void) | null = null;
+const setVoiceOn = vi.fn();
 let sayListener: ((text: string) => void) | null = null;
 let askListener: ((prompt: any) => void) | null = null;
 let toolListener: ((e: any) => void) | null = null;
@@ -154,6 +155,7 @@ beforeEach(() => {
   isSpeakingSpy.mockReset();
   isSpeakingSpy.mockReturnValue(false);
   setSettings.mockClear();
+  setVoiceOn.mockClear();
   statusListener = null;
   sayListener = null;
   askListener = null;
@@ -177,6 +179,7 @@ beforeEach(() => {
       }),
     getSettings: () => Promise.resolve(settingsOnDisk),
     setSettings,
+    setVoiceOn,
     addProject: () => Promise.resolve([]),
     getGraph: () => Promise.resolve({ nodes: [], edges: [] }),
     getSymbolGraph: () => Promise.resolve({ nodes: [], edges: [] }),
@@ -1622,5 +1625,24 @@ describe("App: a proposed to-do is spoken", () => {
     );
     await flush();
     expect(spokenProposals()).toEqual([]);
+  });
+
+  it("sends the mic state each time it changes", async () => {
+    await boot(false);
+    const toggle = () =>
+      act(() =>
+        (
+          document.querySelector('[data-testid="voice-toggle"]') as HTMLElement
+        ).click(),
+      );
+    toggle();
+    await flush();
+    toggle();
+    await flush();
+    expect(setVoiceOn.mock.calls.map((c) => c[0])).toEqual([
+      false,
+      true,
+      false,
+    ]);
   });
 });

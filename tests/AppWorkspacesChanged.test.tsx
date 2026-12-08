@@ -93,6 +93,7 @@ beforeEach(() => {
     onToolEvent: () => () => undefined,
     onStatus: () => () => undefined,
     onSay: () => () => undefined,
+    setVoiceOn: () => undefined,
     ttsVoices: () => Promise.resolve([]),
     ttsModels: () => Promise.resolve([]),
     listHeadModels: () => Promise.resolve([]),

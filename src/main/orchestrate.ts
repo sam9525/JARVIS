@@ -98,6 +98,8 @@ export interface OrchestrateDeps {
   nameSession: (key: string, word: string) => void;
   // false = no renderer listening; say() reports that rather than going silent
   say: (text: string) => boolean;
+  // whether the renderer's voice is on; the renderer only speaks while it is
+  voiceOn: () => boolean;
   // false = no renderer listening; preview() reports that rather than going silent
   previewPath: (path: string) => boolean;
   // types the nudge naming the workspace and tab into the main agent's own
@@ -151,6 +153,7 @@ export interface FleetEntry {
   closedAt?: string;
 }
 
+export type SayResult = { ok: true; muted: boolean } | Failure;
 export type SendResult =
   { ok: true; note?: string } | { ok: false; error: string };
 type Failure = { ok: false; error: string };
@@ -1536,7 +1539,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       if (next) deps.nudgeMain(next.workspace, next.topic ?? next.session);
     },
 
-    say(text: string): SendResult {
+    say(text: string): SayResult {
       const t = String(text ?? "").trim();
       if (!t) return { ok: false, error: "empty text" };
       if (t.length > MAX_SAY)
@@ -1546,7 +1549,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         };
       if (!deps.say(t))
         return { ok: false, error: "no JARVIS window is listening" };
-      return { ok: true };
+      return { ok: true, muted: !deps.voiceOn() };
     },
 
     async preview(path: string): Promise<SendResult> {

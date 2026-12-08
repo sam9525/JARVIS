@@ -1539,6 +1539,10 @@ export default function App() {
   useEffect(() => {
     if (!micOn) stopSpeaking();
   }, [micOn]);
+  // main answers jarvis_say with "voice is off" instead of "queued"
+  useEffect(() => {
+    window.jarvis.setVoiceOn(micOn);
+  }, [micOn]);
   // micOnRef, not a dep: onSay's listener is registered once ([] below) and
   // must still read the current mic state on every call, not the state at
   // subscription time.

@@ -147,6 +147,9 @@ const api = {
   // keyboard (voice) can report a send into a dead session
   ptyInput: (key: string, data: string): Promise<boolean> =>
     ipcRenderer.invoke("pty-input", key, data),
+  setVoiceOn: (on: boolean): void => {
+    ipcRenderer.send("voice-on", on);
+  },
   draftState: (key: string, has: boolean): void => {
     ipcRenderer.send("draft-state", key, has);
   },

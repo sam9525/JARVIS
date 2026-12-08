@@ -109,6 +109,7 @@ beforeEach(async () => {
     },
     onStatus: () => () => undefined,
     onSay: () => () => undefined,
+    setVoiceOn: () => undefined,
     onAsk: (cb: (prompt: any) => void) => {
       askListener = cb;
       return () => {

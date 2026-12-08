@@ -441,7 +441,8 @@ const TOOLS = [
       "Speak text aloud through the JARVIS cockpit's voice. For summaries " +
       "only — one call holds at most 500 characters, and a delegate's raw " +
       "output must never be passed straight in. A longer summary is several " +
-      "calls, made one after another, which play in order.",
+      "calls, made one after another, which play in order. It returns before " +
+      "the audio plays.",
     inputSchema: {
       type: "object",
       properties: {
@@ -689,7 +690,11 @@ async function callTool(name, args) {
     if (name === "jarvis_say") {
       const out = await post("/orchestrate/say", { text: args?.text });
       return out?.ok
-        ? textResult("spoken")
+        ? textResult(
+            out.muted
+              ? "voice is off; nothing was spoken"
+              : "queued; lines play in order",
+          )
         : textResult(out?.error ?? "say failed", true);
     }
     if (name === "jarvis_preview") {

@@ -691,6 +691,7 @@ app.whenReady().then(async () => {
   const pendingInput = createPendingInput();
   // sessions whose session screen input holds text; only the renderer sees it
   const drafted = new Set<string>();
+  let voiceOn = false;
   const statusKindOf = (key: string) =>
     status
       .snapshot()
@@ -806,6 +807,7 @@ app.whenReady().then(async () => {
       win.webContents.send("tts-say", text);
       return true;
     },
+    voiceOn: () => voiceOn,
     // false when the window is gone; preview() reports that to the agent
     previewPath: (path) => {
       if (win.isDestroyed() || win.webContents.isDestroyed()) return false;
@@ -1777,6 +1779,9 @@ app.whenReady().then(async () => {
       orchestrator.resumeMenuKeyed(id, data);
     }
     return written;
+  });
+  ipcMain.on("voice-on", (_e, on: boolean) => {
+    voiceOn = on === true;
   });
   ipcMain.on("draft-state", (_e, key: string, has: boolean) => {
     if (has) drafted.add(String(key));

@@ -10,6 +10,7 @@ import type {
   DeliveredResult,
   LaunchResult,
   SendOptions,
+  SayResult,
   SendResult,
 } from "./orchestrate";
 import type {
@@ -153,7 +154,7 @@ export interface OrchestratorLike {
     opts?: SendOptions,
   ): Promise<DeliveredResult>;
   watch(timeoutSeconds?: number, signal?: AbortSignal): Promise<unknown>;
-  say(text: string): SendResult;
+  say(text: string): SayResult;
   preview(path: string): Promise<SendResult>;
   launch(
     target: string,
@@ -655,7 +656,7 @@ export function startListener(
             .catch(fail);
           return;
         }
-        let out: SendResult;
+        let out: SayResult;
         try {
           out = orchestrator.say(String(parse().text ?? ""));
         } catch (err) {

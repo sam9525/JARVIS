@@ -44,7 +44,7 @@ function stubOrchestrator() {
     },
     say(text: string) {
       this.says.push(text);
-      return { ok: true as const };
+      return { ok: true as const, muted: true };
     },
     previews: [] as string[],
     preview(path: string) {
@@ -531,7 +531,7 @@ describe("orchestrate routes", () => {
         },
         send: () => Promise.resolve({ ok: true as const }),
         watch: () => Promise.resolve(null),
-        say: () => ({ ok: true as const }),
+        say: () => ({ ok: true as const, muted: false }),
         preview: () => Promise.resolve({ ok: true as const }),
         todos: () => Promise.resolve(null),
         launch: () => Promise.resolve({ ok: true as const, session: "1" }),
@@ -647,7 +647,7 @@ describe("orchestrate routes added in v0.4.1", () => {
       /* no-op */
     });
     const res = await call(s.port, "/orchestrate/say", { text: "all green" });
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toEqual({ ok: true, muted: true });
     expect(s.orch.says).toEqual(["all green"]);
     s.close();
   });

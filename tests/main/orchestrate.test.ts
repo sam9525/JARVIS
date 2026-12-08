@@ -144,6 +144,7 @@ function setup(
     dead?: string[]; // registered keys whose PTY has exited
     writeFails?: boolean; // PTY died between the probe and the write
     sayFails?: boolean; // no renderer window listening
+    voiceOff?: boolean; // the renderer's mic is off
     previewFails?: boolean; // no renderer window listening
     launchFails?: boolean; // spawn threw — no claude on PATH
     launchError?: string; // the failed launch's error; "spawn ENOENT" if unset
@@ -247,6 +248,7 @@ function setup(
       said.push(text);
       return true;
     },
+    voiceOn: () => !over.voiceOff,
     previewPath: (path: string) => {
       if (over.previewFails) return false;
       previewed.push(path);
@@ -1684,7 +1686,13 @@ describe("orchestrate.watch", () => {
 describe("orchestrate.say", () => {
   it("speaks the text", () => {
     const { orch, said } = setup();
-    expect(orch.say("build is green")).toEqual({ ok: true });
+    expect(orch.say("build is green")).toEqual({ ok: true, muted: false });
+    expect(said).toEqual(["build is green"]);
+  });
+
+  it("reports muted when voice is off, still handing the text to the window", () => {
+    const { orch, said } = setup({ voiceOff: true });
+    expect(orch.say("build is green")).toEqual({ ok: true, muted: true });
     expect(said).toEqual(["build is green"]);
   });
 
