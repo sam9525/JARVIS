@@ -171,6 +171,7 @@ import {
   type Spoken,
 } from "./voice/speak";
 import VoiceToggle from "./voice/VoiceToggle";
+import { whenQuiet } from "./voice/when-quiet";
 import type { Graph3DHandle } from "./graph/Graph3D";
 import type { GraphHandle } from "./graph/Graph";
 
@@ -1215,6 +1216,9 @@ export default function App() {
     key: string,
     writes: string[],
   ): Promise<boolean | ReplyResult> => {
+    // the answer makes whatever the main agent is still saying out of date
+    const askedBy = asks.get(key)?.workspaceId;
+    if (workspaces.find((w) => w.id === askedBy)?.isSelf) stopSpeaking();
     if (asks.get(key)?.source !== "text") return answerAsk(key, writes);
     if (await window.jarvis.hasUnsentInput(key)) return "draft";
     if (!(await answerAsk(key, writes))) return "no-terminal";
@@ -1404,6 +1408,21 @@ export default function App() {
   // — spokenRef is a ref because speaking must not itself cause a render.
   const spokenRef = useRef<Spoken>({ text: "", at: null });
   const spokenAskRef = useRef("");
+  // the main agent's question is shown once its hold ends; every other
+  // session's question shows at once
+  const [releasedAskId, setReleasedAskId] = useState("");
+  const shownAsks = useMemo(() => {
+    const self = workspaces.find((w) => w.isSelf);
+    const held = self && asks.get(self.id);
+    if (!micOn || !held || `${held.sessionId}:${held.ts}` === releasedAskId)
+      return asks;
+    const next = new Map(asks);
+    next.delete(self.id);
+    return next;
+  }, [asks, workspaces, micOn, releasedAskId]);
+  // the release reads dictation at that moment, not when the hold began
+  const capturingRef = useRef(voice.capturing);
+  capturingRef.current = voice.capturing;
   // A restored session (jarvis-inbox.json carries a last message) or a
   // manual mic-on mid-session both find a message already sitting in
   // `statuses` — without this, the false→true edge reads it aloud as if it
@@ -1452,11 +1471,19 @@ export default function App() {
   // A fixed template over the question's own words — not a summary, and not
   // composed text: every word that carries meaning came out of the payload.
   // Only the current question, and only for the session we listen to.
+  // Held until the voice is quiet, so the user hears the whole summary before
+  // the question can be answered. Released when the hold ends, spoken or not.
   useEffect(() => {
-    if (!micOn) return;
     const ws = workspaces.find((w) => w.isSelf) ?? workspaces[0];
     const prompt = ws ? asks.get(ws.id) : undefined;
     if (!ws || !prompt) return;
+    // identity, not wording: the same question re-asked is a new panel
+    const askId = `${prompt.sessionId}:${prompt.ts}`;
+    if (!micOn) {
+      setReleasedAskId(askId);
+      return;
+    }
+    if (spokenAskRef.current === askId) return;
     const q = prompt.questions[0];
     const lastParagraph =
       q.question
@@ -1467,12 +1494,12 @@ export default function App() {
     const line = `${ws.name} asks: ${lastParagraph}. Options: ${q.options
       .map((o) => o.label)
       .join(", ")}.`.slice(0, 500);
-    // identity, not wording: the same question re-asked is a new panel
-    const askId = `${prompt.sessionId}:${prompt.ts}`;
-    if (spokenAskRef.current === askId) return;
-    spokenAskRef.current = askId;
-    spokenRef.current = { ...spokenRef.current, text: line };
-    void speak(line);
+    // marked only on release: a re-run that cancels the hold must start a new one
+    return whenQuiet(isSpeaking, () => {
+      spokenAskRef.current = askId;
+      setReleasedAskId(askId);
+      if (!capturingRef.current) void speak(line);
+    });
   }, [asks, micOn, workspaces]);
   // A proposal is announced, never shown: the panel stays as the user left it.
   // Held while dictating or while the mouth is busy, so it cuts into neither.
@@ -2227,7 +2254,7 @@ export default function App() {
               inbox={showHome ? { workspaces, statuses } : undefined}
               inboxOnly={inboxOnly}
               visible={stage >= 3}
-              ask={asks.get(tab.key)}
+              ask={shownAsks.get(tab.key)}
               agent={tab.agent}
               sessionStatus={statuses
                 .flatMap((s) => s.sessions)
@@ -2437,7 +2464,7 @@ export default function App() {
             ? terminalTab.key
             : undefined;
         const askable = new Map(
-          [...asks].filter(([key]) => !isOtherAgentSession(key)),
+          [...shownAsks].filter(([key]) => !isOtherAgentSession(key)),
         );
         const prompt = pickAsk(askable, ownKey ?? undefined, screenKey);
         const ws =

@@ -100,11 +100,17 @@ vi.mock("../src/renderer/voice/voice-tracker", () => ({
 // and stopSpeaking are spied so the test can assert what almost got said
 const speakSpy = vi.hoisted(() => vi.fn());
 const stopSpeakingSpy = vi.hoisted(() => vi.fn());
+const isSpeakingSpy = vi.hoisted(() => vi.fn(() => false));
 vi.mock("../src/renderer/voice/speak", async () => {
   const actual = await vi.importActual<
     typeof import("../src/renderer/voice/speak")
   >("../src/renderer/voice/speak");
-  return { ...actual, speak: speakSpy, stopSpeaking: stopSpeakingSpy };
+  return {
+    ...actual,
+    speak: speakSpy,
+    stopSpeaking: stopSpeakingSpy,
+    isSpeaking: isSpeakingSpy,
+  };
 });
 
 import App from "../src/renderer/App";
@@ -145,6 +151,8 @@ let container: HTMLDivElement;
 beforeEach(() => {
   speakSpy.mockClear();
   stopSpeakingSpy.mockClear();
+  isSpeakingSpy.mockReset();
+  isSpeakingSpy.mockReturnValue(false);
   setSettings.mockClear();
   statusListener = null;
   sayListener = null;
@@ -704,6 +712,157 @@ describe("App: questions are kept per session", () => {
     expect(speakSpy).toHaveBeenCalledWith(
       "Self asks: Approve?. Options: Approve.",
     );
+  });
+});
+
+describe("App: the main agent's question waits for the voice", () => {
+  const selfAsk = (ts: number, question = "Approve?") => ({
+    workspaceId: ORCHESTRATOR.id,
+    sessionKey: ORCHESTRATOR.id,
+    sessionId: "s1",
+    ts,
+    questions: [
+      {
+        question,
+        header: "Spec",
+        multiSelect: false,
+        options: [
+          { label: "Approve", description: "" },
+          { label: "Review in browser", description: "" },
+        ],
+      },
+    ],
+  });
+  const line = "Self asks: Approve?. Options: Approve, Review in browser.";
+  const shownQuestion = () =>
+    container.querySelector('[data-testid="ask-question"]')?.textContent ??
+    null;
+  const askLines = () =>
+    speakSpy.mock.calls.filter(([text]) => String(text).includes("asks:"));
+  const boot = async (voiceOn: boolean) => {
+    settingsOnDisk = { ...defaultSettings(), voiceControl: voiceOn };
+    await mount();
+    await act(async () => resolveWorkspaces!([ORCHESTRATOR, REPO]));
+    await flush();
+    await act(async () =>
+      statusListener!([
+        {
+          workspaceId: ORCHESTRATOR.id,
+          kind: "idle",
+          call: "",
+          message: "",
+          since: Date.now(),
+          reads: 0,
+          edits: 0,
+          sessions: [],
+        },
+        repoRow,
+      ]),
+    ); // spend the restore swallow
+    await foldTerminal();
+  };
+  const advance = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+  const clickFirstOption = async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-option-0"]') as HTMLElement
+      ).click();
+    });
+    await advance(200);
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("holds the main agent's question while the voice speaks", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1)));
+    await advance(1000);
+    expect(shownQuestion()).toBeNull();
+    expect(askLines()).toEqual([]);
+    isSpeakingSpy.mockReturnValue(false);
+    await advance(250);
+    expect(shownQuestion()).toBe("Approve?");
+    expect(askLines()).toEqual([[line]]);
+  });
+
+  it("shows at once with voice off", async () => {
+    await boot(false);
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1)));
+    expect(shownQuestion()).toBe("Approve?");
+    expect(askLines()).toEqual([]);
+  });
+
+  it("a newer question replaces a held one", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1, "Old?")));
+    await advance(250);
+    await act(async () => askListener!(selfAsk(2)));
+    await advance(250);
+    expect(shownQuestion()).toBeNull();
+    isSpeakingSpy.mockReturnValue(false);
+    await advance(250);
+    expect(shownQuestion()).toBe("Approve?");
+    expect(askLines()).toEqual([[line]]);
+  });
+
+  it("an ask cleared while held shows and says nothing", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1)));
+    await act(async () => askListener!({ ...selfAsk(1), questions: [] }));
+    isSpeakingSpy.mockReturnValue(false);
+    await advance(500);
+    expect(shownQuestion()).toBeNull();
+    expect(askLines()).toEqual([]);
+  });
+
+  it("answering the main agent's question stops the voice", async () => {
+    await boot(true);
+    await act(async () => askListener!(selfAsk(1)));
+    expect(shownQuestion()).toBe("Approve?");
+    stopSpeakingSpy.mockClear();
+    await clickFirstOption();
+    expect(stopSpeakingSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("answering a project session's question leaves the voice alone", async () => {
+    await boot(true);
+    await act(async () =>
+      askListener!({
+        ...selfAsk(1),
+        workspaceId: REPO.id,
+        sessionKey: "d:/r#1",
+        sessionId: "s-r1",
+      }),
+    );
+    expect(shownQuestion()).toBe("Approve?");
+    stopSpeakingSpy.mockClear();
+    await clickFirstOption();
+    expect(stopSpeakingSpy).not.toHaveBeenCalled();
+  });
+
+  it("releases with dictation open but says nothing", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1)));
+    isSpeakingSpy.mockReturnValue(false);
+    act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+    await advance(250);
+    expect(shownQuestion()).toBe("Approve?");
+    expect(askLines()).toEqual([]);
   });
 });
 
