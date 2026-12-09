@@ -71,6 +71,8 @@ export interface StatusStore {
   /** A key the user sent to a session. No hook reports a permission answer
    * until the next tool, so the keys that end a prompt end its status here. */
   promptKeyed(key: string, data: string, now: number): boolean;
+  /** The user dismissed a plain-text question: its ending reads finished. */
+  skipQuestion(key: string): boolean;
   markDelegated(key: string, by: string, now: number): boolean;
   /** `startedAt` is a resumed conversation's own start; absent means now. */
   ptyLaunched(key: string, now: number, startedAt?: number): boolean;
@@ -290,6 +292,13 @@ export function createStatusStore(
       if (ev.phase === "post" && (ev.tool === "Edit" || ev.tool === "Write"))
         for (const id of ev.nodeIds) e.edits.add(id);
       return changed || e.reads.size + e.edits.size !== before;
+    },
+
+    skipQuestion(key) {
+      const e = entries.get(key);
+      if (!e || e.ended !== "question") return false;
+      e.ended = "finished";
+      return true;
     },
 
     promptKeyed(key, data, now) {

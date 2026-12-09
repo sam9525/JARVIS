@@ -153,6 +153,9 @@ const api = {
   draftState: (key: string, has: boolean): void => {
     ipcRenderer.send("draft-state", key, has);
   },
+  askSkip: (key: string): void => {
+    ipcRenderer.send("ask-skip", key);
+  },
   hasUnsentInput: (key: string): Promise<boolean> =>
     ipcRenderer.invoke("has-unsent-input", key),
   ptyResize: (key: string, cols: number, rows: number): void => {

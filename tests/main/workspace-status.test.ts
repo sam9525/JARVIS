@@ -946,6 +946,38 @@ describe("ended", () => {
     expect(row?.sessions.find((x) => x.key === "w1#1")?.ended).toBe("question");
   });
 
+  describe("skipQuestion", () => {
+    const asked = () => {
+      const s = createStatusStore();
+      s.applyStatus(
+        ev({ sessionKey: "w1#1", kind: "idle", ended: "question", ts: 2000 }),
+      );
+      return s;
+    };
+
+    it("turns a question ending into finished, once", () => {
+      const s = asked();
+      expect(s.skipQuestion("w1#1")).toBe(true);
+      const row = s.snapshot()[0];
+      expect(row?.ended).toBe("finished");
+      expect(row?.sessions.find((x) => x.key === "w1#1")?.ended).toBe(
+        "finished",
+      );
+      expect(s.skipQuestion("w1#1")).toBe(false);
+    });
+
+    it("refuses a finished or unended session and an unknown key", () => {
+      const s = createStatusStore();
+      s.applyStatus(
+        ev({ sessionKey: "w1#1", kind: "idle", ended: "finished", ts: 1000 }),
+      );
+      s.applyStatus(ev({ sessionKey: "w1#2", kind: "working", ts: 1000 }));
+      expect(s.skipQuestion("w1#1")).toBe(false);
+      expect(s.skipQuestion("w1#2")).toBe(false);
+      expect(s.skipQuestion("nope")).toBe(false);
+    });
+  });
+
   it("a failed ending is outranked by a working session", () => {
     const s = createStatusStore();
     s.applyStatus(ev({ kind: "working", ts: 1000 }));

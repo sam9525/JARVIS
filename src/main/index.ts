@@ -1176,29 +1176,31 @@ app.whenReady().then(async () => {
     },
     // the panel shows the parsed question at once; a Haiku rewrite, when it
     // comes back, replaces its wording and labels and keeps each reply
-    onTextQuestion: (p, reply) =>
+    onTextQuestion: (p, reply) => {
+      const asked = p.questions[0];
       void summarizeQuestion(
         reply,
-        p.questions[0].options.map((o) => o.label),
+        { question: asked.question, options: asked.options },
         haikuRunner(path.join(userData, "question-summary")),
-      ).then(
-        (s) =>
-          s &&
-          send("ask", {
-            ...p,
-            refined: true,
-            questions: [
-              {
-                ...p.questions[0],
-                question: s.question,
-                options: p.questions[0].options.map((o, i) => ({
-                  ...o,
-                  label: s.labels[i] ?? o.label,
-                })),
-              },
-            ],
+      ).then(({ result, raw }) => {
+        void appendCapped(
+          path.join(userData, "question-summary.log"),
+          JSON.stringify({
+            sessionKey: p.sessionKey,
+            parsed: asked.question,
+            raw,
           }),
-      ),
+        );
+        if (!result) return;
+        send("ask", {
+          ...p,
+          refined: true,
+          questions: [
+            { ...asked, question: result.question, options: result.options },
+          ],
+        });
+      });
+    },
     // a /resume or /clear switches files before the session's next hook
     onSessionStart: (s) => {
       hooksHeardFrom.add(s.sessionKey);
@@ -1795,6 +1797,9 @@ app.whenReady().then(async () => {
   ipcMain.on("draft-state", (_e, key: string, has: boolean) => {
     if (has) drafted.add(String(key));
     else drafted.delete(String(key));
+  });
+  ipcMain.on("ask-skip", (_e, key: unknown) => {
+    if (typeof key === "string") pushStatus(status.skipQuestion(key));
   });
   ipcMain.handle(
     "has-unsent-input",
