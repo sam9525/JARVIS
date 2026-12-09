@@ -69,8 +69,11 @@ const reviewStep = (doc) =>
   `   AskUserQuestion, header "Review findings", multiSelect, one option per\n` +
   `   finding plus "Fix none (Recommended)"; revise the ${doc} only for the\n` +
   `   findings I choose. If a peer is refused (missing CLI), say so in one\n` +
-  `   line, and still wait for, close and use the peers that did open; skip\n` +
-  `   the review and go on to the gate only if no peer opened.\n   `;
+  `   line. If a peer is refused for trust, ask me its Trust question right\n` +
+  `   away, before any peer_wait (once for all such peers); on "Trust" call\n` +
+  `   peer_trust and open it again, on "Don't trust" go on without it. Wait\n` +
+  `   for, close and use the peers that did open; skip the review and go on\n` +
+  `   to the gate only if no peer opened.\n   `;
 
 // Plan tasks marked for Antigravity go to a build peer instead of a Claude implementer.
 const PEER_PLAN_MARK =
@@ -92,8 +95,9 @@ const PEER_BUILD_STEP =
   "   and peer_close it, then open a new build peer (it then starts from your\n" +
   "   HEAD, which includes that work). peer_close the peer once it is merged.\n" +
   "   If peer_open is refused (missing CLI), say so in one line and give the\n" +
-  "   task to a Claude implementer instead. Unmarked tasks go to Claude\n" +
-  "   implementers as usual.\n";
+  "   task to a Claude implementer instead. If it is refused for trust, follow\n" +
+  "   its refusal, and give the task to a Claude implementer only on \"Don't\n" +
+  '   trust". Unmarked tasks go to Claude implementers as usual.\n';
 
 const TOOLS = [
   {

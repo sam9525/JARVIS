@@ -455,23 +455,29 @@ describe("mcp.mjs", () => {
     expect(description.split("peer_open")).toHaveLength(9);
     expect(description.split('header "Review findings"')).toHaveLength(5);
     expect(description.split('"Fix none (Recommended)"')).toHaveLength(5);
-    expect(description.split("peer_wait")).toHaveLength(7);
+    expect(description.split("peer_wait")).toHaveLength(11);
     expect(description.split("peer_close")).toHaveLength(15);
     expect(flat.split("three review peers")).toHaveLength(5);
     expect(flat).not.toContain("two review peers");
     expect(flat.split("codex, antigravity, then claude")).toHaveLength(5);
     expect(flat.split('no "Open both" question is needed')).toHaveLength(5);
     expect(flat.split("Call every peer_wait in the same turn")).toHaveLength(5);
-    // a refused peer is reported in one line; the ones that opened are still
-    // waited for, closed and used, and the review is skipped only when none did
+    // a peer refused for a missing CLI is reported in one line; the ones that
+    // opened are waited for, closed and used, and the review is skipped only
+    // when none did
     expect(
-      flat.split("say so in one line, and still wait for, close and"),
+      flat.split("say so in one line. If a peer is refused for trust"),
     ).toHaveLength(5);
     expect(
       flat.split(
         "skip the review and go on to the gate only if no peer opened",
       ),
     ).toHaveLength(5);
+    // a peer refused for trust is asked about, not skipped
+    expect(
+      flat.split("refused for trust, ask me its Trust question"),
+    ).toHaveLength(5);
+    expect(flat.split("If it is refused for trust")).toHaveLength(3);
     expect(description.split("timeout_seconds 600")).toHaveLength(5);
     expect(description.split("wait once more,")).toHaveLength(5);
     const gates = [
