@@ -15,6 +15,8 @@ type AskPanelProps = {
   /** separate PTY writes, in order: a chunk arriving whole reads as a paste,
    *  so the keystrokes, any typed text and each Enter must not be merged */
   onAnswer: (writes: string[]) => void | Promise<boolean | ReplyResult>;
+  /** ends the question without answering it; shown only for an aside */
+  onSkip?: () => void;
   /** opens a file node in the preview; never answers the question */
   onOpenDoc?: (id: string, kind: DocKind) => void;
   /** the height the content takes at its natural size, for a panel that fits it */
@@ -107,6 +109,7 @@ export default function AskPanel({
   prompt,
   workspaceName,
   onAnswer,
+  onSkip,
   onOpenDoc,
   onContentHeight,
 }: AskPanelProps) {
@@ -294,6 +297,19 @@ export default function AskPanel({
             className="cursor-pointer rounded border border-accent px-2.5 py-0.5 text-[11.5px] text-accent disabled:cursor-default disabled:opacity-40"
           >
             Send
+          </button>
+        </div>
+      )}
+      {textMode && q.aside && onSkip && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            data-testid="ask-skip"
+            disabled={inert}
+            onClick={onSkip}
+            className="cursor-pointer rounded border border-accent px-2.5 py-0.5 text-[11.5px] text-accent disabled:cursor-default disabled:opacity-40"
+          >
+            Skip
           </button>
         </div>
       )}

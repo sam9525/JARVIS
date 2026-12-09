@@ -501,3 +501,38 @@ describe("AskPanel answering a plain-text question", () => {
     expect(pickAsk(texts, undefined)?.sessionKey).toBe("b");
   });
 });
+
+describe("AskPanel Skip", () => {
+  const textPrompt = (aside?: true): AskPrompt => {
+    const p = prompt({ aside });
+    p.source = "text";
+    return p;
+  };
+  const skipNode = (p: AskPrompt, onAnswer: any, onSkip: any) => {
+    const tree = (
+      <AskPanel
+        prompt={p}
+        workspaceName="jarvis"
+        onAnswer={onAnswer}
+        onSkip={onSkip}
+      />
+    ) as any;
+    return walk(tree.type(tree.props)).find(
+      (n: any) => n?.props?.["data-testid"] === "ask-skip",
+    );
+  };
+
+  it("an aside text question shows Skip, which skips without answering", () => {
+    const onAnswer = vi.fn();
+    const onSkip = vi.fn();
+    const node = skipNode(textPrompt(true), onAnswer, onSkip);
+    expect(node).toBeDefined();
+    node.props.onClick();
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("a text question that is not an aside has no Skip", () => {
+    expect(skipNode(textPrompt(), vi.fn(), vi.fn())).toBeUndefined();
+  });
+});

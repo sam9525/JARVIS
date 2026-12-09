@@ -11,6 +11,7 @@ import Graph3D from "./graph/Graph3D";
 import GraphSlot from "./graph/GraphSlot";
 import Preview from "./preview/Preview";
 import GraphSettingsPanel from "./ui/GraphSettingsPanel";
+import { clearAsk } from "./ui/clear-ask";
 import AskPanel, { pickAsk, type ReplyResult } from "./ui/AskPanel";
 import type { AskPrompt } from "../main/ask-mapper";
 import {
@@ -1240,6 +1241,13 @@ export default function App() {
     return "sent";
   };
 
+  // Skip ends the question for good: the app drops its copy and main ends the
+  // session's "question" status. Closing the panel does neither.
+  const skipAsk = (p: AskPrompt) => {
+    setAsks((prev) => clearAsk(prev, p.sessionKey, p.ts));
+    window.jarvis.askSkip(p.sessionKey);
+  };
+
   // the header sits over Cards, Ring and Fleet, so it counts what they render:
   // the main agent's row has no card, no tile and no pip to point at
   const fleetStatuses = useMemo(
@@ -2287,6 +2295,10 @@ export default function App() {
                 .find((x) => x.key === tab.key)}
               files={terminalFiles}
               onAskAnswer={(writes) => answerPrompt(tab.key, writes)}
+              onAskSkip={() => {
+                const open = asks.get(tab.key);
+                if (open) skipAsk(open);
+              }}
               onOpenDoc={(id, kind) => openDoc(ws.id, id, kind)}
               onOpenGit={(target) => openGit(tab.key, ws.name, tab.key, target)}
             />
@@ -2533,11 +2545,7 @@ export default function App() {
             // closes the app's copy only — Claude Code is still waiting, and
             // the terminal still shows the picker
             onClose={() =>
-              setAsks((prev) => {
-                const next = new Map(prev);
-                next.delete(prompt.sessionKey);
-                return next;
-              })
+              setAsks((prev) => clearAsk(prev, prompt.sessionKey, prompt.ts))
             }
           >
             <AskPanel
@@ -2546,6 +2554,7 @@ export default function App() {
               prompt={prompt}
               workspaceName={ws.name}
               onAnswer={(writes) => answerPrompt(prompt.sessionKey, writes)}
+              onSkip={() => skipAsk(prompt)}
               onOpenDoc={(id, kind) => openDoc(prompt.workspaceId, id, kind)}
               onContentHeight={(px) => fitAskRef.current(px)}
             />

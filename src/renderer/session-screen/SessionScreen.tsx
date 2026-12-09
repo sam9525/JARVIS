@@ -165,6 +165,7 @@ type SessionScreenProps = {
   // false for an agent whose permission prompt has no card; it is answered in the terminal
   permissionCard?: boolean;
   onAskAnswer: (writes: string[]) => void | Promise<boolean | ReplyResult>;
+  onAskSkip?: () => void;
   onOpenDoc?: (id: string, kind: DocKind) => void;
   onOpenGit?: (target: GitTarget) => void;
   onWrite: (data: string) => void;
@@ -179,6 +180,7 @@ export default function SessionScreen({
   ask,
   permissionCard = true,
   onAskAnswer,
+  onAskSkip,
   onOpenDoc,
   onOpenGit,
   onWrite,
@@ -271,6 +273,7 @@ export default function SessionScreen({
                 prompt={ask}
                 workspaceName="Question"
                 onAnswer={onAskAnswer}
+                onSkip={onAskSkip}
                 onOpenDoc={onOpenDoc}
               />
             </div>

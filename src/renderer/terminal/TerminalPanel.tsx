@@ -131,6 +131,7 @@ export default function TerminalPanel({
   sessionStatus = NO_STATUS,
   files = [],
   onAskAnswer,
+  onAskSkip,
   onOpenDoc,
   onOpenGit,
   header,
@@ -172,6 +173,8 @@ export default function TerminalPanel({
   files?: string[];
   // resolves false when the session has no terminal to write to
   onAskAnswer?: (writes: string[]) => Promise<boolean | ReplyResult>;
+  // ends a closing "Separately" question without answering it
+  onAskSkip?: () => void;
   // opens a spec or plan the question refers to in the preview panel
   onOpenDoc?: (id: string, kind: DocKind) => void;
   // opens the Git panel on a commit or the working changes of this session
@@ -548,6 +551,7 @@ export default function TerminalPanel({
                   if (ask?.source !== "text") reportWrite(written);
                   return written;
                 }}
+                onAskSkip={onAskSkip}
                 onOpenDoc={onOpenDoc}
                 onOpenGit={onOpenGit}
                 onWrite={(data) =>
