@@ -12,6 +12,7 @@ import {
   type PeerRole,
 } from "./peers";
 import { confirmSubmit } from "./submit-confirm";
+import { trustQuestion } from "../shared/trust-header";
 
 /** Appended by the app to every review prompt, whatever the caller wrote. */
 export const READ_ONLY_RULE =
@@ -78,6 +79,16 @@ export interface PeerHostDeps {
   close(key: string): Promise<{ kept?: string }>;
   /** Hands a non-peer finish to the main agent. */
   publish(key: string, finish: PeerFinish): void;
+  /** The user's recorded Trust answers; `take` spends one. */
+  trustAnswer: {
+    peek(key: string, root: string): boolean;
+    take(key: string, root: string): boolean;
+  };
+  /** Writes the workspace's root to Antigravity's trusted list (or refuses). */
+  trustRoot(
+    ws: Workspace,
+    accept: boolean,
+  ): Promise<{ ok: true; note?: string } | { ok: false; error: string }>;
 }
 
 interface PeerMeta {
@@ -199,6 +210,24 @@ export function createPeerHost(deps: PeerHostDeps) {
     },
     open: peers.open,
     wait: peers.wait,
+    /** Trusts the caller's repo for Antigravity, only after the app saw the
+     * caller's session answer the Trust question for that root. */
+    async trust(caller: string, _agent: "antigravity", accept: boolean) {
+      const info = deps.sessionOf(caller);
+      const ws = info && deps.workspaceOf(info.workspaceId);
+      if (!ws) return { ok: false as const, error: "parent closed" };
+      if (accept && !deps.trustAnswer.peek(caller, ws.rootPath))
+        return {
+          ok: false as const,
+          error:
+            "the user's Trust answer was not seen — ask with AskUserQuestion " +
+            `(header "Trust", question "${trustQuestion(ws.rootPath)}"), then call peer_trust`,
+        };
+      const out = await deps.trustRoot(ws, accept);
+      // the answer is spent only once the write held, so a failed write can retry
+      if (accept && out.ok) deps.trustAnswer.take(caller, ws.rootPath);
+      return out;
+    },
     close: peers.close,
 
     /** A peer's finish goes to its parent's wait, a build's with its branch

@@ -40,7 +40,7 @@ const ORCHESTRATE = [
   "/orchestrate/todos",
 ];
 
-const PEER = ["/peer/open", "/peer/wait", "/peer/close"];
+const PEER = ["/peer/open", "/peer/wait", "/peer/close", "/peer/trust"];
 const PEER_AGENTS: readonly PeerAgent[] = ["claude", "codex", "antigravity"];
 const PEER_ROLES: readonly PeerRole[] = ["review", "build"];
 
@@ -195,6 +195,13 @@ export interface PeerRoutes {
     signal: AbortSignal,
   ): Promise<unknown>;
   close(parentKey: string, peer: string): Promise<unknown>;
+  /** writes the caller's repo to the agent's trusted list, after the user's
+   * Trust answer was seen for that caller */
+  trust(
+    caller: string,
+    agent: "antigravity",
+    accept: boolean,
+  ): Promise<unknown>;
 }
 
 // one reply for every route: a request that resolves after its client hung up
@@ -275,6 +282,18 @@ function handlePeer(
       if (!res.writableEnded) ctl.abort();
     });
     answer(res, peers.wait(caller, peer, secs, ctl.signal));
+    return;
+  }
+  if (route === "/peer/trust") {
+    if (p.agent !== "antigravity" || typeof p.accept !== "boolean") {
+      const out = {
+        ok: false,
+        error: "agent must be antigravity and accept must be true or false",
+      };
+      res.writeHead(200).end(JSON.stringify(out));
+      return;
+    }
+    answer(res, peers.trust(caller, p.agent, p.accept));
     return;
   }
   answer(res, peers.close(caller, peer));
@@ -679,6 +698,16 @@ export function startListener(
         return;
       }
       const route = req.url ?? "";
+      // trusting writes outside the app, so the caller's own token must back
+      // the session header, which any local process could set
+      const token = req.headers["x-jarvis-token"];
+      if (
+        route === "/peer/trust" &&
+        !(typeof token === "string" && keyOfToken?.(token) === caller)
+      ) {
+        res.writeHead(403).end();
+        return;
+      }
       readBody(req, (body) => {
         // a throw inside an http handler is uncaught and kills Electron main
         try {

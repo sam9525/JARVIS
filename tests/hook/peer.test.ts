@@ -5,6 +5,11 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
+import {
+  TRUST_HEADER,
+  TRUST_NO,
+  TRUST_YES,
+} from "../../src/shared/trust-header";
 
 const PEER = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -95,7 +100,7 @@ const call = (name: string, args: unknown) => ({
 });
 
 describe("peer.mjs", () => {
-  it("lists peer_open, peer_wait, peer_close and jarvis_todo_add with schemas", async () => {
+  it("lists peer_open, peer_wait, peer_close, peer_trust and jarvis_todo_add with schemas", async () => {
     const request = startPeer(1, "s1");
     const res = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     const tools = res.result.tools;
@@ -103,6 +108,7 @@ describe("peer.mjs", () => {
       "peer_open",
       "peer_wait",
       "peer_close",
+      "peer_trust",
       "jarvis_todo_add",
     ]);
     expect(tools[0].inputSchema.required).toEqual(["agent", "label", "prompt"]);
@@ -123,12 +129,12 @@ describe("peer.mjs", () => {
     );
     expect(tools[1].inputSchema.required).toEqual(["peer"]);
     expect(tools[2].inputSchema.required).toEqual(["peer"]);
-    expect(tools[3].inputSchema.required).toEqual(["text"]);
-    expect(tools[3].inputSchema.properties.text.type).toBe("string");
+    expect(tools[4].inputSchema.required).toEqual(["text"]);
+    expect(tools[4].inputSchema.properties.text.type).toBe("string");
     expect(tools[0].description).toMatch(/read-only/);
     expect(tools[1].description).toMatch(/timeout/);
     expect(tools[2].description).toMatch(/peer_close/);
-    expect(tools[3].description).toMatch(/follow-up/);
+    expect(tools[4].description).toMatch(/follow-up/);
   });
 
   it("posts each tool to its route with the session headers", async () => {
@@ -202,6 +208,29 @@ describe("peer.mjs", () => {
     const res = await request(call("peer_close", { peer: "zz" }));
     expect(res.result.isError).toBe(true);
     expect(res.result.content[0].text).toBe("no such peer");
+  });
+
+  it("describes peer_trust with the question the session must ask", async () => {
+    const request = startPeer(1, "s1");
+    const res = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tool = res.result.tools.find((t: any) => t.name === "peer_trust");
+    expect(tool.inputSchema.required).toEqual(["agent", "accept"]);
+    expect(tool.inputSchema.properties.agent.enum).toEqual(["antigravity"]);
+    expect(tool.inputSchema.properties.accept.type).toBe("boolean");
+    expect(tool.description).toContain("AskUserQuestion");
+    expect(tool.description).toContain(`header "${TRUST_HEADER}"`);
+    expect(tool.description).toContain(`"${TRUST_YES}"`);
+    expect(tool.description).toContain(`"${TRUST_NO}"`);
+  });
+
+  it("peer_trust posts agent and accept to /peer/trust with x-jarvis-token", async () => {
+    const { seen, port } = await startStub({ ok: true });
+    const request = startPeer(port, "sess-7", "tok-secret");
+    await request(call("peer_trust", { agent: "antigravity", accept: true }));
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe("/peer/trust");
+    expect(seen[0].headers["x-jarvis-token"]).toBe("tok-secret");
+    expect(seen[0].body).toEqual({ agent: "antigravity", accept: true });
   });
 
   it("jarvis_todo_add posts to /todo/propose with x-jarvis-token and formats success", async () => {

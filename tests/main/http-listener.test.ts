@@ -1863,8 +1863,13 @@ describe("/peer routes", () => {
       opens: [] as Array<[string, string, string, string, string]>,
       waits: [] as Array<[string, string, number | undefined]>,
       closes: [] as Array<[string, string]>,
+      trusts: [] as Array<[string, string, boolean]>,
       signal: undefined as AbortSignal | undefined,
       canOpenPeers: (key: string) => key === PARENT,
+      trust(caller: string, agent: "antigravity", accept: boolean) {
+        this.trusts.push([caller, agent, accept]);
+        return Promise.resolve({ ok: true });
+      },
       open(
         parent: string,
         agent: string,
@@ -1894,6 +1899,10 @@ describe("/peer routes", () => {
 
   async function startPeers() {
     const peers = peerStub();
+    const tokenKeys: Record<string, string> = {
+      "tok-parent": PARENT,
+      "tok-other": "d:/aero#other",
+    };
     const server = startListener(
       0,
       () => undefined,
@@ -1906,6 +1915,10 @@ describe("/peer routes", () => {
       undefined,
       undefined,
       peers,
+      undefined,
+      undefined,
+      undefined,
+      (token) => tokenKeys[token],
     );
     await new Promise((r) => server.once("listening", r));
     const { port } = server.address() as AddressInfo;
@@ -1949,6 +1962,83 @@ describe("/peer routes", () => {
     ]);
     expect(s.peers.opens).toEqual([]);
     s.close();
+  });
+
+  describe("/peer/trust", () => {
+    const withToken = (token?: string) => ({
+      "x-jarvis": "1",
+      "x-jarvis-session": PARENT,
+      ...(token ? { "x-jarvis-token": token } : {}),
+    });
+
+    it("hands the caller's key to peers.trust and not to close", async () => {
+      const s = await startPeers();
+      const res = await call(
+        s.port,
+        "/peer/trust",
+        { agent: "antigravity", accept: true },
+        withToken("tok-parent"),
+      );
+      expect(await res.json()).toEqual({ ok: true });
+      expect(s.peers.trusts).toEqual([[PARENT, "antigravity", true]]);
+      expect(s.peers.closes).toEqual([]);
+      s.close();
+    });
+
+    it("refuses a missing token or one of another session with 403", async () => {
+      const s = await startPeers();
+      const body = { agent: "antigravity", accept: true };
+      const missing = await call(s.port, "/peer/trust", body, withToken());
+      const other = await call(
+        s.port,
+        "/peer/trust",
+        body,
+        withToken("tok-other"),
+      );
+      const unknown = await call(
+        s.port,
+        "/peer/trust",
+        body,
+        withToken("tok-nope"),
+      );
+      expect([missing, other, unknown].map((r) => r.status)).toEqual([
+        403, 403, 403,
+      ]);
+      expect(s.peers.trusts).toEqual([]);
+      s.close();
+    });
+
+    it("refuses an agent other than antigravity and a non-boolean accept", async () => {
+      const s = await startPeers();
+      const agent = await call(
+        s.port,
+        "/peer/trust",
+        { agent: "codex", accept: true },
+        withToken("tok-parent"),
+      );
+      const accept = await call(
+        s.port,
+        "/peer/trust",
+        { agent: "antigravity", accept: "true" },
+        withToken("tok-parent"),
+      );
+      expect(await agent.json()).toMatchObject({ ok: false });
+      expect(await accept.json()).toMatchObject({ ok: false });
+      expect(s.peers.trusts).toEqual([]);
+      s.close();
+    });
+
+    it("refuses a session that cannot open peers with 403", async () => {
+      const s = await startPeers();
+      const res = await call(
+        s.port,
+        "/peer/trust",
+        { agent: "antigravity", accept: true },
+        { ...withToken("tok-parent"), "x-jarvis-session": "d:/aero#nope" },
+      );
+      expect(res.status).toBe(403);
+      s.close();
+    });
   });
 
   it("open hands the caller's key to peers.open", async () => {

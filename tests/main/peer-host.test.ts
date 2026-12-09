@@ -6,7 +6,9 @@ import {
   READ_ONLY_RULE,
   type PeerHostDeps,
 } from "../../src/main/peer-host";
+import { mapAskEvent } from "../../src/main/ask-mapper";
 import type { PeerFinish } from "../../src/main/peers";
+import { createTrustAnswers } from "../../src/main/trust-answers";
 import {
   SUBMIT_CONFIRM_MS,
   SUBMIT_RETRIES,
@@ -95,6 +97,8 @@ function setup(
       return branchKept ? { kept: branchKept } : {};
     },
     publish: (key, finish) => published.push([key, finish]),
+    trustAnswer: { peek: () => false, take: () => false },
+    trustRoot: async () => ({ ok: true }),
     ...over,
   };
   const host = createPeerHost(deps);
@@ -634,5 +638,112 @@ describe("fix round 1", () => {
     expect(await host.wait(PARENT, out.peer, 1)).toEqual({
       error: "No such peer.",
     });
+  });
+});
+
+describe("trust", () => {
+  const trustSetup = (trustOk = true) => {
+    const recorded = new Set<string>();
+    const writes: Array<[string, boolean]> = [];
+    const trustAnswer = {
+      peek: (key: string, root: string) => recorded.has(`${key}|${root}`),
+      take: (key: string, root: string) => recorded.delete(`${key}|${root}`),
+    };
+    const trustRoot = async (ws: Workspace, accept: boolean) => {
+      writes.push([ws.id, accept]);
+      return trustOk
+        ? ({ ok: true } as const)
+        : ({ ok: false, error: "no write" } as const);
+    };
+    return {
+      ...setup({ trustAnswer, trustRoot }),
+      recorded,
+      writes,
+    };
+  };
+
+  it("refuses when no Trust answer was seen and writes nothing", async () => {
+    const { host, writes } = trustSetup();
+    const out = await host.trust(PARENT, "antigravity", true);
+    expect(out).toMatchObject({ ok: false });
+    const error = (out as { error: string }).error;
+    expect(error).toContain("AskUserQuestion");
+    expect(error).toContain("Trust");
+    expect(writes).toEqual([]);
+  });
+
+  it("writes once for a recorded answer and spends the record", async () => {
+    const { host, writes, recorded } = trustSetup();
+    recorded.add(`${PARENT}|${aero.rootPath}`);
+    expect(await host.trust(PARENT, "antigravity", true)).toEqual({ ok: true });
+    expect(writes).toEqual([[aero.id, true]]);
+    expect(recorded.size).toBe(0);
+  });
+
+  it("keeps the record when the write fails", async () => {
+    const { host, recorded } = trustSetup(false);
+    recorded.add(`${PARENT}|${aero.rootPath}`);
+    expect(await host.trust(PARENT, "antigravity", true)).toMatchObject({
+      ok: false,
+    });
+    expect(recorded.size).toBe(1);
+  });
+
+  it("declining writes a refusal and touches no record", async () => {
+    const { host, writes, recorded } = trustSetup();
+    recorded.add(`${PARENT}|${aero.rootPath}`);
+    await host.trust(PARENT, "antigravity", false);
+    expect(writes).toEqual([[aero.id, false]]);
+    expect(recorded.size).toBe(1);
+  });
+
+  it("answers an unknown caller with parent closed", async () => {
+    const { host } = trustSetup();
+    expect(await host.trust("d:/aero#nope", "antigravity", true)).toEqual({
+      ok: false,
+      error: "parent closed",
+    });
+  });
+
+  it("a Trust answer mapped from a hook event is spent by the same session's key", async () => {
+    const answers = createTrustAnswers();
+    const writes: Array<[string, boolean]> = [];
+    const { host } = setup({
+      trustAnswer: answers,
+      trustRoot: async (ws, accept) => {
+        writes.push([ws.id, accept]);
+        return { ok: true };
+      },
+    });
+    const question = `Trust ${aero.rootPath} for Antigravity?`;
+    const prompt = mapAskEvent(
+      {
+        session_id: "s1",
+        cwd: PARENT_CWD,
+        jarvis_session: PARENT,
+        hook_event_name: "PostToolUse",
+        tool_name: "AskUserQuestion",
+        tool_response: {
+          questions: [
+            {
+              question,
+              header: "Trust",
+              multiSelect: false,
+              options: [
+                { label: "Trust", description: "" },
+                { label: "Don't trust", description: "" },
+              ],
+            },
+          ],
+          answers: { [question]: "Trust" },
+        },
+      },
+      [aero],
+    );
+    if (!prompt?.trustRoot) throw new Error("no trust root mapped");
+    expect(prompt.sessionKey).toBe(PARENT);
+    answers.note(prompt.sessionKey, prompt.trustRoot);
+    expect(await host.trust(PARENT, "antigravity", true)).toEqual({ ok: true });
+    expect(writes).toEqual([[aero.id, true]]);
   });
 });

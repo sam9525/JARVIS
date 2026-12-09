@@ -50,6 +50,7 @@ import {
 import { loginShellPath, windowsPath } from "./shell-path";
 import { createOrchestrator, submitPrompt } from "./orchestrate";
 import { createPeerHost } from "./peer-host";
+import { createTrustAnswers } from "./trust-answers";
 import { readFinishes, writeFinishes } from "./finish-store";
 import { createCommandWait } from "./command-wait";
 import { createSubmitWait } from "./submit-wait";
@@ -821,7 +822,12 @@ app.whenReady().then(async () => {
 
   // peers: tabs a project session opens over /peer/*, whose finishes go back
   // to that session and never to the main agent
+  // the user's Trust answers, noted from the hook and spent by peer_trust
+  const trustAnswers = createTrustAnswers();
   const peerHost = createPeerHost({
+    trustAnswer: trustAnswers,
+    trustRoot: (ws, accept) =>
+      orchestrator.trust(ws.id, accept, undefined, "antigravity"),
     mainKey: mainAgent.id,
     sessionOf: (key) => sessions.get(key),
     workspaceOf: (id) => workspaces.find((w) => w.id === id),
@@ -1164,7 +1170,10 @@ app.whenReady().then(async () => {
       if (s.sessionKey === mainAgent.id && s.message !== undefined)
         orchestrator.mainTurnEnded();
     },
-    onAsk: (p) => send("ask", p),
+    onAsk: (p) => {
+      if (p.trustRoot) trustAnswers.note(p.sessionKey, p.trustRoot);
+      send("ask", p);
+    },
     // the panel shows the parsed question at once; a Haiku rewrite, when it
     // comes back, replaces its wording and labels and keeps each reply
     onTextQuestion: (p, reply) =>

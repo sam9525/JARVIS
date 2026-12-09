@@ -101,6 +101,30 @@ const TOOLS = [
     },
   },
   {
+    name: "peer_trust",
+    description:
+      "Trust this repo for Antigravity after a peer_open was refused for " +
+      "trust. Call it only after asking the user with AskUserQuestion " +
+      '(header "Trust", the question the refusal gives, options "Trust" and ' +
+      '"Don\'t trust", neither marked recommended), with accept true only on ' +
+      '"Trust". JARVIS writes only when it saw that answer.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        agent: {
+          type: "string",
+          enum: ["antigravity"],
+          description: "The agent whose trust list gets this repo.",
+        },
+        accept: {
+          type: "boolean",
+          description: 'true only when the user answered "Trust".',
+        },
+      },
+      required: ["agent", "accept"],
+    },
+  },
+  {
     name: "jarvis_todo_add",
     description:
       "Propose a follow-up task you found that is outside your current job, " +
@@ -183,6 +207,14 @@ async function callTool(name, args) {
         { peer: args?.peer },
         30000,
         "peer_close failed",
+      );
+    if (name === "peer_trust")
+      return await call(
+        "/peer/trust",
+        { agent: args?.agent, accept: args?.accept },
+        15000,
+        "peer_trust failed",
+        { headers: { "x-jarvis-token": process.env.JARVIS_TOKEN } },
       );
     if (name === "jarvis_todo_add")
       return await call(
