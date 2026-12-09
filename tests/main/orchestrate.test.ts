@@ -163,6 +163,7 @@ function setup(
     resumeMenu?: boolean; // resumeMenuLikely's answer
     readyStates?: Record<string, ReadyState>; // Codex sessions' gate states
     agentTrusted?: boolean | null; // an agent's own trust list; null = it has none
+    agentTrustedFor?: (cwd: string) => boolean | null; // per-folder answer, wins over agentTrusted
     trustWrite?: TrustWrite | null; // trustRoot's answer; null = the agent keeps no list
     closeFails?: boolean; // close answers ok: false and leaves the session live
     initialQueue?: Finish[]; // finishes saved by the last run
@@ -322,7 +323,7 @@ function setup(
     agentTrusted: async (agent, cwd, launch) => {
       agentTrustChecked.push([agent, cwd]);
       agentTrustLaunches.push(launch);
-      return over.agentTrusted ?? null;
+      return over.agentTrustedFor?.(cwd) ?? over.agentTrusted ?? null;
     },
     trustRoot: async (agent, root) => {
       trustRoots.push([agent, root]);
@@ -3288,15 +3289,38 @@ describe("openPeer", () => {
     expect(closedAgainst).toEqual([tab.startPoint]);
   });
 
-  it("reads the agent's trust for the peer's worktree and closes a tab left on it", async () => {
+  it("refuses an untrusted Antigravity repo before launching", async () => {
     const {
       orch,
+      launchedAgents,
       closed,
-      closedAgainst,
       agentTrustChecked,
       agentTrustLaunches,
-    } = setup({
-      agentTrusted: false,
+    } = setup({ agentTrusted: false });
+    const out = await orch.openPeer(aero, "first-review-agy", "antigravity", {
+      readOnly: true,
+      dangerous: false,
+      peerOf: "first",
+      branch: "peer/first-review-agy",
+      startPoint: "a".repeat(40),
+    });
+    expect(out.ok).toBe(false);
+    expect(launchedAgents).toEqual([]);
+    expect(closed).toEqual([]);
+    expect(agentTrustChecked).toEqual([["antigravity", aero.rootPath]]);
+    expect(agentTrustLaunches).toEqual([{ dangerous: false, readOnly: true }]);
+    const error = (out as { error: string }).error;
+    expect(error).toContain("peer_trust");
+    expect(error).toContain('header "Trust"');
+    expect(error).toContain(`Trust ${aero.rootPath} for Antigravity?`);
+    expect(error).toContain(`"Don't trust"`);
+    expect(error).toContain("call peer_open again");
+    expect(error).not.toContain("jarvis_trust");
+  });
+
+  it("reads the agent's trust for the peer's worktree and closes a tab left on it", async () => {
+    const { orch, closed, closedAgainst, agentTrustChecked } = setup({
+      agentTrustedFor: (cwd) => cwd === aero.rootPath,
     });
     const out = await orch.openPeer(aero, "first-review-agy", "antigravity", {
       readOnly: true,
@@ -3307,14 +3331,13 @@ describe("openPeer", () => {
     });
     const folder = "D:\\aero\\.worktrees\\first-review-agy";
     expect(out.ok).toBe(false);
-    expect(agentTrustChecked).toEqual([["antigravity", folder]]);
-    expect(agentTrustLaunches).toEqual([{ dangerous: false, readOnly: true }]);
-    // the worktree is removed, so the advice names the repo
-    expect(out).toEqual({
-      ok: false,
-      error:
-        'AeroGraph\'s Antigravity peer "first-review-agy" stopped on its trust question — D:\\aero is not trusted for Antigravity; the user can trust it from the main agent (jarvis_trust); its worktrees are then trusted with it',
-    });
+    expect(agentTrustChecked).toEqual([
+      ["antigravity", aero.rootPath],
+      ["antigravity", folder],
+    ]);
+    const error = (out as { error: string }).error;
+    expect(error).toContain("peer_trust");
+    expect(error).not.toContain("jarvis_trust");
     expect(closed).toEqual(["d:/aero#first-review-agy"]);
     expect(closedAgainst).toEqual(["a".repeat(40)]);
   });

@@ -15,6 +15,12 @@ import type {
 } from "../shared/types";
 import type { ApprovedGate } from "./auto-approvals";
 import { AGENT_LABELS } from "../shared/agent-labels";
+import {
+  TRUST_HEADER,
+  TRUST_NO,
+  TRUST_YES,
+  trustQuestion,
+} from "../shared/trust-header";
 import { agentById, type TrustLaunch } from "./agents";
 import type { TrustWrite } from "./agents/antigravity-trust-root";
 import { CLAUDE_MODELS } from "./agents/claude";
@@ -557,6 +563,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     agentById(agent).features.trustCheck
       ? Promise.resolve(null)
       : deps.agentTrusted(agent, cwd, launch);
+  const peerTrustAsk = (name: string, root: string, agentName: string) =>
+    `${name} was not opened — ${root} is not trusted for ${agentName}. Ask the user with AskUserQuestion (header "${TRUST_HEADER}", question "${trustQuestion(root)}", options "${TRUST_YES}" and "${TRUST_NO}", neither marked recommended), then call peer_trust with agent "antigravity" and accept true only on "${TRUST_YES}", then call peer_open again. If several peers were refused, ask once.`;
   const launchOf = (s: SessionInfo): TrustLaunch => ({
     dangerous: s.dangerous === true,
     readOnly: s.readOnly === true,
@@ -1281,28 +1289,34 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       agent: AgentId,
       tab: TabOptions,
     ): Promise<{ ok: true; key: string } | Failure> {
-      const opened = await open(ws, label, "", undefined, agent, tab);
       const agentName = AGENT_LABELS[agentById(agent).id];
       const name = `${ws.name}'s ${agentName} peer "${label}"`;
+      if (
+        agent === "antigravity" &&
+        (await agentTrust(agent, ws.rootPath, {
+          dangerous: tab.dangerous ?? false,
+          readOnly: tab.readOnly ?? false,
+        })) === false
+      ) {
+        return {
+          ok: false,
+          error: peerTrustAsk(name, ws.rootPath, agentName),
+        };
+      }
+      const opened = await open(ws, label, "", undefined, agent, tab);
       if (!opened.ok) {
         // only a trust refusal leaves the tab open
         const left = "session" in opened ? opened.session : undefined;
         if (typeof left !== "string") return opened;
         // a new worktree holds nothing beyond its start point
         await deps.close(sessionKey(ws.id, left), tab.startPoint);
-        // the worktree is gone now; trusting the repo lets JARVIS trust the
-        // next one
-        const after =
-          "worktree" in opened && opened.worktree
-            ? "; its worktrees are then trusted with it"
-            : "";
         return {
           ok: false,
-          error: `${name} stopped on its trust question — ${ws.rootPath} is not trusted for ${agentName}; the user can trust it from the main agent (jarvis_trust)${after}`,
+          error: peerTrustAsk(name, ws.rootPath, agentName),
         };
       }
       const refusal = opened.trustPrompt
-        ? `${name} stopped on its trust question — ${opened.trustPrompt} is not trusted for ${agentName}; the user can trust it from the main agent (jarvis_trust)`
+        ? `${name} stopped on its trust question — ${opened.trustPrompt} is not trusted for ${agentName}. Tell the user; the main agent can trust it with jarvis_trust. Then call peer_open again.`
         : !opened.settled
           ? `${name} did not settle`
           : null;
