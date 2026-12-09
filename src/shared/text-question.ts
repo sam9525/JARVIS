@@ -7,6 +7,7 @@ export interface TextOption {
 export interface TextQuestion {
   question: string;
   options: TextOption[];
+  aside?: boolean;
 }
 
 const MAX_OPTIONS = 8;
@@ -127,14 +128,33 @@ function endsOnQuestion(text: string): boolean {
   );
 }
 
+const BOLD_LABEL = /^\*\*[^*]+\*\*\s*[-–—:]\s*|^\*\*[^*]+:\*\*\s+/;
+const QUOTED_CHOICE =
+  /\breply\b[^.?!\n]*?("[^"\n]+"(?:\s*,\s*"[^"\n]+")*\s+or\s+"[^"\n]+")/i;
+const REPLY_QUOTED = /\breply\b[^.?!\n]*"[^"\n]+"/i;
+
 // ponytail: a statement naming "A or B" reads as a question; tighten to a request verb if that shows up live.
 function isChoiceRequest(line: string): boolean {
-  const request = line
-    .replace(/^\*\*[^*]+\*\*\s*[-–—:]\s*|^\*\*[^*]+:\*\*\s+/, "")
-    .replace(/^Or\s+/, "");
+  const request = line.replace(BOLD_LABEL, "").replace(/^Or\s+/, "");
   return (
     /^(reply with|tell me|let me know which|pick|choose)\b/i.test(request) ||
+    REPLY_QUOTED.test(request) ||
     /\b[A-Z] or [A-Z]\b/.test(request)
+  );
+}
+
+// Quoted words offered as a choice after the last "reply" in the line.
+function quotedOptions(line: string): TextOption[] {
+  const lastReply = [...line.matchAll(/\breply\b/gi)].pop();
+  if (!lastReply) return [];
+  const group = QUOTED_CHOICE.exec(line.slice(lastReply.index))?.[1];
+  if (!group) return [];
+  return capOptions(
+    [...group.matchAll(/"([^"\n]+)"/g)].map((m) => ({
+      label: m[1],
+      description: "",
+      reply: m[1],
+    })),
   );
 }
 
@@ -214,7 +234,9 @@ function askingText(asking: string): string {
       return asks.join(" ");
     })
     .filter((line) => line !== "");
-  return kept.length > 0 ? kept.join("\n") : (lines.at(-1) ?? []).join(" ");
+  return kept.length > 0
+    ? kept.join("\n")
+    : (lines.at(-1) ?? []).join(" ").replace(BOLD_LABEL, "");
 }
 
 // The "?" sentence closes the last line, with at most the sentence that
@@ -260,9 +282,25 @@ function lastParagraphsOf(text: string): string {
 // "?", or ends on a list introduced by a "?" line. Options come from the list
 // after the question, else from a list directly before the question paragraph.
 export function parseTextQuestion(text: string): TextQuestion | null {
+  const full = lastParagraphsOf(text)
+    .replace(/\r\n/g, "\n")
+    .replace(TRAILING_MARKER, "")
+    .trimEnd();
+  const lastBreak = full.lastIndexOf("\n");
+  const lastLine = lastBreak >= 0 ? full.slice(lastBreak + 1) : full;
+  if (lastLine.startsWith("Separately:")) {
+    const above = lastBreak >= 0 ? full.slice(0, lastBreak) : "";
+    const main = above ? parseOne(above) : null;
+    if (main) return main;
+    const aside = parseOne(full);
+    return aside ? { ...aside, aside: true } : null;
+  }
+  return parseOne(full);
+}
+
+function parseOne(text: string): TextQuestion | null {
   const paragraphs = joinLooseLists(
-    withoutCodeAndQuotes(lastParagraphsOf(text))
-      .replace(TRAILING_MARKER, "")
+    withoutCodeAndQuotes(text)
       .split(/\n\s*\n/)
       .map((p) => p.split("\n").filter((l) => l.trim() !== ""))
       .filter((lines) => lines.length > 0),
@@ -311,6 +349,7 @@ export function parseTextQuestion(text: string): TextQuestion | null {
   const before = paragraphs[paragraphs.length - 2];
   const listBefore = before ? trailingList(before) : null;
   const question = askingText(lastText);
+  const letters = letterOptions(last);
   // A list above is the reply's choices only when the question points back at it;
   // otherwise it is a recap of what came before.
   return {
@@ -318,6 +357,8 @@ export function parseTextQuestion(text: string): TextQuestion | null {
     options:
       listBefore && CHOOSING.test(question)
         ? capOptions(listBefore.items)
-        : letterOptions(last),
+        : letters.length > 0
+          ? letters
+          : quotedOptions(proseLastLine),
   };
 }

@@ -275,6 +275,97 @@ describe("parseTextQuestion: real questions", () => {
     parseTextQuestion(`${"\n".repeat(100_000)}x`);
     expect(performance.now() - started).toBeLessThan(200);
   });
+
+  it('reads Reply "A" or "B" as a choice with quoted buttons', () => {
+    const q = parseTextQuestion(
+      'Plan is above.\n\n**Next** - Reply "A" or "B", or correct anything above.',
+    );
+    expect(q?.options.map((o) => [o.label, o.reply])).toEqual([
+      ["A", "A"],
+      ["B", "B"],
+    ]);
+    expect(q?.question.startsWith("**Next**")).toBe(false);
+  });
+
+  it("takes three quoted words", () => {
+    expect(
+      parseTextQuestion('Done.\n\nReply "A", "B" or "C".')?.options.map(
+        (o) => o.reply,
+      ),
+    ).toEqual(["A", "B", "C"]);
+  });
+
+  it("takes only the quoted words after the last reply", () => {
+    expect(
+      parseTextQuestion(
+        'Done.\n\nReply to "check" with "A" or "B".',
+      )?.options.map((o) => o.reply),
+    ).toEqual(["A", "B"]);
+  });
+
+  it('reads Reply "A" and ... as a question with no buttons', () => {
+    const q = parseTextQuestion(
+      'Done.\n\n**Next** - Reply "A" and I will add the line, or do option B yourself.',
+    );
+    expect(q?.question).toContain('Reply "A"');
+    expect(q?.options).toEqual([]);
+  });
+
+  it("does not read 'Reply is below' as a question", () => {
+    expect(
+      parseTextQuestion("Here is the summary.\n\nReply is below."),
+    ).toBeNull();
+  });
+
+  it("reply earlier in the text is not a choice request", () => {
+    expect(
+      parseTextQuestion(
+        'Reply "A" or "B" was the old prompt.\n\nThe build passed and is merged.',
+      ),
+    ).toBeNull();
+  });
+
+  it("reads the question above a closing Separately line", () => {
+    const q = parseTextQuestion(
+      '**Next** - Reply "A" or "B".\n\nSeparately: the sign-in ends Friday. Do you want this next?',
+    );
+    expect(q?.aside).toBeUndefined();
+    expect(q?.options.map((o) => o.reply)).toEqual(["A", "B"]);
+  });
+
+  it("marks a question that only the Separately line asks as aside", () => {
+    const q = parseTextQuestion(
+      "The page is live.\n\nSeparately: the sign-in ends Friday. Do you want this next?",
+    );
+    expect(q?.aside).toBe(true);
+    expect(q?.question).toContain("Do you want this next?");
+  });
+
+  it("strips a trailing marker before looking for Separately", () => {
+    expect(
+      parseTextQuestion(
+        "The page is live.\n\nSeparately: Do you want this next?\n\nINGEST_COMPLETE",
+      )?.aside,
+    ).toBe(true);
+  });
+
+  it("finds the closing question of a long reply under a Separately line", () => {
+    const filler = Array.from(
+      { length: 60 },
+      (_, i) => `Paragraph ${i} explains a step of the work in plain words.`,
+    ).join("\n\n");
+    const q = parseTextQuestion(
+      `${filler}\n\n**Next** - Reply "A" or "B".\n\nSeparately: the sign-in ends Friday. Do you want this next?`,
+    );
+    expect(q?.options.map((o) => o.reply)).toEqual(["A", "B"]);
+    expect(q?.aside).toBeUndefined();
+  });
+
+  it("reads a text that is only a Separately line as aside", () => {
+    expect(
+      parseTextQuestion("Separately: Do you want this next?")?.aside,
+    ).toBe(true);
+  });
 });
 
 type RealCase = {

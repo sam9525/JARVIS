@@ -20,6 +20,7 @@ export interface AskQuestion {
   header: string;
   multiSelect: boolean;
   options: AskOption[];
+  aside?: true;
 }
 
 export interface AskAnswer {

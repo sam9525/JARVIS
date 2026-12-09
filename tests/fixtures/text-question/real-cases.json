@@ -317,5 +317,32 @@
     "source": "JARVIS 2026-11-25",
     "message": "So why did it pass locally? Here's what I found:\n- Node 20 sorts differently\n- The CI cache was stale",
     "expect": null
+  },
+  {
+    "name": "Distiller A/B",
+    "source": "second-brain-distill 2026-12-09",
+    "message": "**Next** - Reply \"A\" or \"B\", or correct anything above.",
+    "expect": {
+      "question": "Reply \"A\" or \"B\", or correct anything above.",
+      "options": ["A", "B"]
+    }
+  },
+  {
+    "name": "Native / Subagent",
+    "source": "JARVIS 2026-12-08",
+    "message": "**Next** - Read the plan, then reply \"Native\" or \"Subagent\".",
+    "expect": {
+      "question": "Read the plan, then reply \"Native\" or \"Subagent\".",
+      "options": ["Native", "Subagent"]
+    }
+  },
+  {
+    "name": "Python PATH",
+    "source": "JARVIS 2026-12-08",
+    "message": "**Next** - Reply \"A\" and I will add the line to `~/.bashrc`, or do option B yourself.\n\nSeparately: the distiller's Claude sign-in ends between 2026-12-09 and 2026-12-12. Do you want this next?",
+    "expect": {
+      "question": "Reply \"A\" and I will add the line to `~/.bashrc`, or do option B yourself.",
+      "options": []
+    }
   }
 ]
