@@ -2,7 +2,11 @@
 // Unlike shell-reads.ts (which is a best-effort activity parser), this gate
 // refuses anything it cannot prove safe. It trusts whatever `rg`, `grep`, or
 // `findstr` PATH resolves to: a binary planted earlier on PATH is outside its
-// reach.
+// reach. It refuses a `(` outside quotes (a subexpression or method call runs
+// code), treats any curly quote as unjudgeable (PowerShell reads them as
+// quotes, this scanner does not), accepts `.exe` only on the names it knows
+// (`rg`, `grep`, `findstr`, `git`), and refuses `git grep -O` and its long
+// form `--open-files-in-pager`, which run a program on the matches.
 
 export type CommandVerdict =
   | { verdict: "read"; commandLine: string }
@@ -49,8 +53,15 @@ interface Insertion {
   text: string;
 }
 
-const commandName = (word: string): string =>
-  word.toLowerCase().replace(/\.exe$/, "");
+const EXE_SUFFIX_NAMES = new Set(["rg", "grep", "findstr", "git"]);
+
+const CURLY_QUOTE_RE = /[‘-„]/;
+
+const commandName = (word: string): string => {
+  const lower = word.toLowerCase();
+  const bare = lower.replace(/\.exe$/, "");
+  return EXE_SUFFIX_NAMES.has(bare) ? bare : lower;
+};
 
 function formatPart(raw: string): string {
   return raw.trim().slice(0, MAX_PART_LENGTH);
@@ -322,6 +333,12 @@ function tokenize(text: string): Part[] {
       continue;
     }
 
+    if (ch === "(") {
+      current().unsafe = true;
+      if (wordStart === -1) wordStart = i;
+      continue;
+    }
+
     if (ch === "{") {
       if (
         wordStart !== -1 &&
@@ -413,6 +430,15 @@ function checkGitPart(
     return unsureVerdict(partText);
   }
 
+  if (subcommand === "grep") {
+    for (let i = subcommandIndex + 1; i < words.length; i++) {
+      const arg = unquotePs(words[i].raw);
+      if (/^-[^-]*O/.test(arg) || arg.startsWith("--op")) {
+        return unsafeVerdict(partText);
+      }
+    }
+  }
+
   if (!hasNoPager) {
     insertions.push({ at: words[0].end, text: " --no-pager" });
   }
@@ -454,6 +480,8 @@ export function readOnlyCommandDecision(commandLine: unknown): CommandVerdict {
   if (typeof commandLine !== "string" || commandLine.trim().length === 0) {
     return unsureVerdict(typeof commandLine === "string" ? commandLine : "");
   }
+
+  if (CURLY_QUOTE_RE.test(commandLine)) return unsureVerdict(commandLine);
 
   const parts = tokenize(commandLine);
   const insertions: Insertion[] = [];

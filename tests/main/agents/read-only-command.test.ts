@@ -53,6 +53,7 @@ describe("readOnlyCommandDecision", () => {
     ["select-string -path a -pattern b"],
     ["SELECT-STRING -Path a -Pattern b"],
     ["Rg.exe foo"],
+    ["rg.exe foo"],
   ])("ignores case and .exe: %s", (commandLine) => {
     expect(readOnlyCommandDecision(commandLine)).toEqual({
       verdict: "read",
@@ -70,6 +71,8 @@ describe("readOnlyCommandDecision", () => {
       "git --no-pager -C D:\\x log --no-ext-diff --no-textconv -5",
     ],
     ["git status", "git --no-pager status"],
+    ["git.exe status", "git.exe --no-pager status"],
+    ["git grep --or -e a -e b", "git --no-pager grep --or -e a -e b"],
     [
       "git --no-pager show HEAD",
       "git --no-pager show --no-ext-diff --no-textconv HEAD",
@@ -100,6 +103,15 @@ describe("readOnlyCommandDecision", () => {
     ["Select-String 'a\\' > x"],
     ['Write-Output "${x}"'],
     ['Write-Output "@(1,2)"'],
+    ["Write-Output (New-Item -Path x.txt)"],
+    [
+      "Write-Output $ExecutionContext.InvokeCommand.InvokeScript('New-Item x.txt')",
+    ],
+    ["git grep -Ovim x"],
+    ["git grep -nO x"],
+    ["git grep --open-files-in-pager=touch x"],
+    ["git grep --open=touch x"],
+    ["git grep --op x"],
   ])("refuses writes and programs as unsafe: %s", (commandLine) => {
     const result = readOnlyCommandDecision(commandLine);
     expect(result.verdict).toBe("unsafe");
@@ -119,6 +131,10 @@ describe("readOnlyCommandDecision", () => {
     ["Select-String 'a\\' x; Remove-Item x"],
     ['Select-String "abc'],
     ["Select-String 'abc"],
+    ['Select-String -Path x -Pattern "a”; New-Item x.txt; “"'],
+    ["Select-String -Path x -Pattern 'a’; New-Item x.txt; ‘'"],
+    ["sort.exe -o out.txt C:/Windows/win.ini"],
+    ["cat.exe x"],
   ])("refuses what it cannot judge as unsure: %j", (commandLine) => {
     const result = readOnlyCommandDecision(commandLine);
     expect(result.verdict).toBe("unsure");
@@ -144,6 +160,7 @@ describe("readOnlyCommandDecision", () => {
       'Get-ChildItem | Where-Object { $_.Length -gt 100 -and !($_.Name -ilike "*.md") }',
     ],
     ["Get-ChildItem | ? { $_.PSIsContainer -eq $false }"],
+    ['Get-ChildItem | Where-Object { !($_.Name -ilike "*.md") }'],
   ])("allows Where-Object comparison blocks: %s", (commandLine) => {
     expect(readOnlyCommandDecision(commandLine)).toEqual({
       verdict: "read",
