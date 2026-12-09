@@ -392,6 +392,38 @@ describe("App: a plain-text question's reply", () => {
   });
 });
 
+describe("App: Skip on an aside text question", () => {
+  it("drops the panel, calls askSkip once and types nothing", async () => {
+    const askSkip = vi.fn();
+    const ptyInput = vi.fn(() => Promise.resolve(true));
+    (window as any).jarvis.askSkip = askSkip;
+    (window as any).jarvis.ptyInput = ptyInput;
+    const base = ask("Aside?");
+    await send({
+      ...base,
+      source: "text" as const,
+      questions: [
+        {
+          ...base.questions[0],
+          aside: true,
+          options: [{ label: "Fast", description: "", reply: "1. Fast" }],
+        },
+      ],
+    });
+    expect(shown("Aside?")).toBe(true);
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-skip"]') as HTMLElement
+      ).click();
+    });
+    await advance(200);
+    expect(shown("Aside?")).toBe(false);
+    expect(askSkip).toHaveBeenCalledTimes(1);
+    expect(askSkip).toHaveBeenCalledWith("ws-self");
+    expect(ptyInput).not.toHaveBeenCalled();
+  });
+});
+
 describe("App: the auto-answer button follows main", () => {
   it("turns to AUTO ON when main pushes true", async () => {
     expect(container.textContent).not.toContain("AUTO ON");

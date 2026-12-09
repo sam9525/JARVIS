@@ -82,6 +82,37 @@ describe("summarizeQuestion with no parsed options", () => {
     });
   });
 
+  it("does not match a one-letter reply against the article a", async () => {
+    expect(
+      await ask("Intro.\n\ndo a check, or reply B", [
+        { label: "First", reply: "A" },
+        { label: "Second", reply: "B" },
+      ]),
+    ).toEqual({ question: "Q?", options: [] });
+  });
+
+  it("keeps one-letter replies that appear as capitals", async () => {
+    expect(
+      (
+        await ask('Intro.\n\nReply "A" or "B"', [
+          { label: "First", reply: "A" },
+          { label: "Second", reply: "B" },
+        ])
+      )?.options.map((o) => o.reply),
+    ).toEqual(["A", "B"]);
+  });
+
+  it("strips one pair of surrounding quotes from a reply", async () => {
+    expect(
+      (
+        await ask('Intro.\n\nReply "A" or "B"', [
+          { label: "First", reply: '"A"' },
+          { label: "Second", reply: '"B"' },
+        ])
+      )?.options.map((o) => o.reply),
+    ).toEqual(["A", "B"]);
+  });
+
   it("matches case-insensitively", async () => {
     expect(
       await ask("Intro.\r\n\r\ndo Option b yourself", [

@@ -150,12 +150,22 @@ function checkedOptions(raw: unknown, reply: string): AskOption[] {
   const paragraph = lastParagraph(reply);
   const out: AskOption[] = [];
   for (const item of raw as { label?: unknown; reply?: unknown }[]) {
-    const typed = typeof item?.reply === "string" ? item.reply.trim() : "";
+    const typed =
+      typeof item?.reply === "string"
+        ? item.reply
+            .trim()
+            .replace(/^"([^"]*)"$/, "$1")
+            .trim()
+        : "";
     if (
       !nonEmpty(item?.label) ||
       !typed ||
       typed.length > MAX_REPLY_WORD_CHARS ||
-      !new RegExp(`(?<!\\w)${escapeRegExp(typed)}(?!\\w)`, "i").test(paragraph)
+      // a one-letter guess is case-sensitive so "A" does not match the article "a"
+      !new RegExp(
+        `(?<!\\w)${escapeRegExp(typed)}(?!\\w)`,
+        typed.length === 1 ? "" : "i",
+      ).test(paragraph)
     )
       return [];
     out.push({ label: item.label.trim(), description: "", reply: typed });

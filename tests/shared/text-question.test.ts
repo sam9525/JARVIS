@@ -317,6 +317,21 @@ describe("parseTextQuestion: real questions", () => {
     ).toBeNull();
   });
 
+  it("a statement quoting a server reply is not a question", () => {
+    expect(
+      parseTextQuestion(
+        'Fixed the webhook.\n\nThe server reply "200 OK" confirms the fix.',
+      ),
+    ).toBeNull();
+  });
+
+  it("marks a bold Separately line as aside", () => {
+    const q = parseTextQuestion(
+      "Done.\n\n**Separately:** the sign-in ends Friday. Do you want this next?",
+    );
+    expect(q?.aside).toBe(true);
+  });
+
   it("reply earlier in the text is not a choice request", () => {
     expect(
       parseTextQuestion(
@@ -362,9 +377,9 @@ describe("parseTextQuestion: real questions", () => {
   });
 
   it("reads a text that is only a Separately line as aside", () => {
-    expect(
-      parseTextQuestion("Separately: Do you want this next?")?.aside,
-    ).toBe(true);
+    expect(parseTextQuestion("Separately: Do you want this next?")?.aside).toBe(
+      true,
+    );
   });
 });
 

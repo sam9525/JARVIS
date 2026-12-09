@@ -131,7 +131,8 @@ function endsOnQuestion(text: string): boolean {
 const BOLD_LABEL = /^\*\*[^*]+\*\*\s*[-–—:]\s*|^\*\*[^*]+:\*\*\s+/;
 const QUOTED_CHOICE =
   /\breply\b[^.?!\n]*?("[^"\n]+"(?:\s*,\s*"[^"\n]+")*\s+or\s+"[^"\n]+")/i;
-const REPLY_QUOTED = /\breply\b[^.?!\n]*"[^"\n]+"/i;
+const REPLY_QUOTED =
+  /(?:^|[,;]\s*|\b(?:then|just|please)\s+)reply\s+(?:with\s+)?"[^"\n]+"/i;
 
 // ponytail: a statement naming "A or B" reads as a question; tighten to a request verb if that shows up live.
 function isChoiceRequest(line: string): boolean {
@@ -139,6 +140,7 @@ function isChoiceRequest(line: string): boolean {
   return (
     /^(reply with|tell me|let me know which|pick|choose)\b/i.test(request) ||
     REPLY_QUOTED.test(request) ||
+    QUOTED_CHOICE.test(request) ||
     /\b[A-Z] or [A-Z]\b/.test(request)
   );
 }
@@ -288,7 +290,7 @@ export function parseTextQuestion(text: string): TextQuestion | null {
     .trimEnd();
   const lastBreak = full.lastIndexOf("\n");
   const lastLine = lastBreak >= 0 ? full.slice(lastBreak + 1) : full;
-  if (lastLine.startsWith("Separately:")) {
+  if (/^(?:\*\*)?Separately:(?:\*\*)?/.test(lastLine)) {
     const above = lastBreak >= 0 ? full.slice(0, lastBreak) : "";
     const main = above ? parseOne(above) : null;
     if (main) return main;

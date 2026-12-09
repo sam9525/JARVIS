@@ -2296,7 +2296,7 @@ export default function App() {
               files={terminalFiles}
               onAskAnswer={(writes) => answerPrompt(tab.key, writes)}
               onAskSkip={() => {
-                const open = asks.get(tab.key);
+                const open = shownAsks.get(tab.key);
                 if (open) skipAsk(open);
               }}
               onOpenDoc={(id, kind) => openDoc(ws.id, id, kind)}

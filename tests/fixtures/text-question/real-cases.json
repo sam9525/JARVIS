@@ -344,5 +344,11 @@
       "question": "Reply \"A\" and I will add the line to `~/.bashrc`, or do option B yourself.",
       "options": []
     }
+  },
+  {
+    "name": "states a server reply that confirms a fix",
+    "source": "review 2026-12-09",
+    "message": "Fixed the webhook.\n\nThe server reply \"200 OK\" confirms the fix.",
+    "expect": null
   }
 ]
