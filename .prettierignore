@@ -2,3 +2,5 @@
 .gitnexus/
 # session worktrees: live checkouts other sessions are editing
 .worktrees/
+# verbatim sample files that tests read byte for byte
+tests/fixtures/sdd/
