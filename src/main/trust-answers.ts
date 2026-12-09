@@ -45,6 +45,9 @@ export function trustedRootOf(raw: RawHookEvent): string | null {
   return null;
 }
 
+// ponytail: /event is unauthenticated, so a session that runs Bash unasked can
+// forge this answer; such a session can already write agy's settings itself.
+// Recording only AskPanel clicks would close it, at the cost of terminal answers.
 export function createTrustAnswers(now: () => number = Date.now): TrustAnswers {
   const records = new Map<string, { root: string; at: number }>();
 
