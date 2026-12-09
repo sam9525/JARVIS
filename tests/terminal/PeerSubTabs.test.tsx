@@ -131,4 +131,10 @@ describe("PeerSubTabs", () => {
     render({ peers: [peer("w#a-p1", "x")], closable: false });
     expect(container.querySelector("[data-close]")).toBeNull();
   });
+
+  it("sizes its row to the strip buttons, with no fixed height", () => {
+    render({ peers: [peer("w#a-r", "r")] });
+    const row = container.firstElementChild as HTMLElement;
+    expect(row.className).not.toMatch(/(^|\s)h-/);
+  });
 });
