@@ -1579,7 +1579,7 @@ describe("startListener with an agent tag", () => {
   const agyBody = (commandLine: string) => ({
     hookEventName: "PreToolUse",
     toolCall: { name: "run_command", args: { CommandLine: commandLine } },
-    cwd: "D:\vault",
+    cwd: "D:\\vault",
     jarvis_session: workspaces[0].id,
     jarvis_agent: "antigravity",
   });
