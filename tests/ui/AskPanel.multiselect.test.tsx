@@ -42,6 +42,15 @@ describe("AskPanel multi-select", () => {
     act(async () => {
       el(testid).click();
     });
+  const type = (value: string) =>
+    act(async () => {
+      const input = el("ask-typed") as HTMLInputElement;
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
   const mount = (p: AskPrompt, onAnswer = vi.fn()) =>
     act(async () =>
       root.render(
@@ -59,14 +68,15 @@ describe("AskPanel multi-select", () => {
     await click("ask-option-1");
     expect(el("ask-option-1").getAttribute("aria-checked")).toBe("false");
     expect(onAnswer).not.toHaveBeenCalled();
-    expect(el("ask-typed")).toBeNull();
+    expect(el("ask-typed")).not.toBeNull();
     expect(el("ask-foot").textContent).toContain("or answer in the terminal");
   });
 
-  it("Send is disabled with nothing ticked", async () => {
-    await mount(prompt([fruit()]));
-    expect((el("ask-send") as HTMLButtonElement).disabled).toBe(true);
-    await click("ask-option-0");
+  it("Send is enabled with nothing ticked, on every question", async () => {
+    await mount(prompt([fruit(), fruit()]));
+    expect((el("ask-send") as HTMLButtonElement).disabled).toBe(false);
+    await click("ask-send");
+    expect(el("ask-foot").textContent).toContain("Question 2 of 2");
     expect((el("ask-send") as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -119,5 +129,124 @@ describe("AskPanel multi-select", () => {
     expect(el("ask-foot").textContent).toContain(
       "answer this one in the terminal",
     );
+  });
+
+  describe("multiSelectKeys", () => {
+    const D = "\x1b[B";
+    const U = "\x1b[A";
+    const rep = (k: string, n: number) => Array<string>(n).fill(k);
+
+    it("with no ticks and no text is unchanged", () => {
+      expect(multiSelectKeys([], 3)).toEqual([
+        ...rep(D, 6),
+        ...rep(U, 5),
+        ...rep(D, 4),
+        "\r",
+      ]);
+      expect(multiSelectKeys([], 3, undefined)).toEqual(multiSelectKeys([], 3));
+    });
+
+    it("walks to the Type something row, writes the text whole, then Next", () => {
+      expect(multiSelectKeys([0], 3, "hi")).toEqual([
+        ...rep(D, 6),
+        ...rep(U, 5),
+        " ",
+        ...rep(D, 3),
+        "hi",
+        D,
+        "\r",
+      ]);
+    });
+
+    it("counts from the last ticked row to the Type something row", () => {
+      expect(multiSelectKeys([2], 3, "hi")).toEqual([
+        ...rep(D, 6),
+        ...rep(U, 5),
+        ...rep(D, 2),
+        " ",
+        D,
+        "hi",
+        D,
+        "\r",
+      ]);
+    });
+
+    it("walks from the top to the Type something row with no ticks", () => {
+      expect(multiSelectKeys([], 3, "hi")).toEqual([
+        ...rep(D, 6),
+        ...rep(U, 5),
+        ...rep(D, 3),
+        "hi",
+        D,
+        "\r",
+      ]);
+    });
+  });
+
+  it("the box shows on a multi-select question; typed text is cleaned and sent without ticks", async () => {
+    const onAnswer = vi.fn();
+    await mount(prompt([fruit(), fruit()]), onAnswer);
+    await type("  a b ");
+    await click("ask-send");
+    expect(onAnswer).toHaveBeenLastCalledWith(multiSelectKeys([], 3, "a b"));
+  });
+
+  it("the last question's full keys end with the review Enter", async () => {
+    const onAnswer = vi.fn();
+    await mount(prompt([fruit()]), onAnswer);
+    await click("ask-option-1");
+    await type("x");
+    await click("ask-send");
+    const D = "\x1b[B";
+    expect(onAnswer).toHaveBeenLastCalledWith([
+      ...Array<string>(6).fill(D),
+      ...Array<string>(5).fill("\x1b[A"),
+      D,
+      " ",
+      D,
+      D,
+      "x",
+      D,
+      "\r",
+      "\r",
+    ]);
+  });
+
+  it("Enter in the box sends like the Send button", async () => {
+    const onAnswer = vi.fn();
+    await mount(prompt([fruit(), fruit()]), onAnswer);
+    await click("ask-option-0");
+    await type("hi");
+    await act(async () => {
+      el("ask-typed").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenLastCalledWith(multiSelectKeys([0], 3, "hi"));
+  });
+
+  it("Enter does nothing once sent", async () => {
+    const onAnswer = vi.fn();
+    await mount(prompt([fruit()]), onAnswer);
+    await click("ask-send");
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      el("ask-typed").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it("after Send on question 1 the box is empty and nothing is ticked; the box locks after the last send", async () => {
+    await mount(prompt([fruit(), fruit()]));
+    await click("ask-option-1");
+    await type("hi");
+    await click("ask-send");
+    expect((el("ask-typed") as HTMLInputElement).value).toBe("");
+    expect(el("ask-option-1").getAttribute("aria-checked")).toBe("false");
+    await click("ask-send");
+    expect((el("ask-typed") as HTMLInputElement).disabled).toBe(true);
   });
 });

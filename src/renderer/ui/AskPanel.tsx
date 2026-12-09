@@ -39,9 +39,14 @@ export function answerKeys(index: number, options: number): string {
  * options, then "Type something", "Next" (or "Submit" on the last question)
  * and "Chat about this". Up on the first row wraps but Down clamps on the
  * last, so the walk homes by going to the bottom and back up. Space toggles a
- * row; Enter on "Next" or "Submit" submits the question.
+ * row; text typed on the "Type something" row counts without a Space; Enter
+ * on "Next" or "Submit" submits the question.
  */
-export function multiSelectKeys(ticked: number[], options: number): string[] {
+export function multiSelectKeys(
+  ticked: number[],
+  options: number,
+  typed?: string,
+): string[] {
   const down = "\x1b[B";
   const next = options + 1;
   const keys: string[] = [
@@ -53,7 +58,9 @@ export function multiSelectKeys(ticked: number[], options: number): string[] {
     keys.push(...Array<string>(i - row).fill(down), " ");
     row = i;
   }
-  keys.push(...Array<string>(next - row).fill(down), "\r");
+  if (typed) {
+    keys.push(...Array<string>(options - row).fill(down), typed, down, "\r");
+  } else keys.push(...Array<string>(next - row).fill(down), "\r");
   return keys;
 }
 
@@ -179,7 +186,12 @@ export default function AskPanel({
   // screen even when it is the only question, so it always needs that Enter
   const sendTicked = () => {
     const review = last ? ["\r"] : [];
-    onAnswer([...multiSelectKeys([...ticked], q.options.length), ...review]);
+    const text = typed.replace(/[\r\n]+/g, " ").trim() || undefined;
+    onAnswer([
+      ...multiSelectKeys([...ticked], q.options.length, text),
+      ...review,
+    ]);
+    setTyped("");
     advance();
   };
   const toggle = (i: number) => {
@@ -292,7 +304,7 @@ export default function AskPanel({
           <button
             type="button"
             data-testid="ask-send"
-            disabled={ticked.size === 0 || sent}
+            disabled={sent}
             onClick={sendTicked}
             className="cursor-pointer rounded border border-accent px-2.5 py-0.5 text-[11.5px] text-accent disabled:cursor-default disabled:opacity-40"
           >
@@ -331,14 +343,17 @@ export default function AskPanel({
           <span className={LBL_CY}>open ›</span>
         </button>
       )}
-      {!readOnly && !confirm && !multi && (
+      {!readOnly && !confirm && (
         <input
           data-testid="ask-typed"
           value={typed}
           placeholder="Type something."
           onChange={(e) => setTyped(e.target.value)}
+          disabled={inert}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !inert) answerTyped();
+            if (e.key !== "Enter" || inert) return;
+            if (multi) sendTicked();
+            else answerTyped();
           }}
           className="border border-edge bg-transparent px-3 py-2 text-[13px] text-ink outline-none focus:border-accent"
         />
