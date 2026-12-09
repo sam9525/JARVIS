@@ -1586,11 +1586,6 @@ export default function App() {
     }
   }, []);
 
-  // Only panels the workspace view is actually rendering may be grabbed. The
-  // persisted geometry map (`panels`) also carries panels that are closed or
-  // deck-cleared; hit-testing against it latches a dead title bar, silently
-  // drags an invisible panel, and refuses to pan the graph for the rest of
-  // the gesture (I1).
   const { project: progressProject, pick: pickProgress } = useProgressProject(
     fleet,
     active,
@@ -1600,6 +1595,12 @@ export default function App() {
   // keeps the content on screen while the panel plays its exit
   const lastProgressProject = useRef<Workspace | null>(null);
   if (progressProject) lastProgressProject.current = progressProject;
+
+  // Only panels the workspace view is actually rendering may be grabbed. The
+  // persisted geometry map (`panels`) also carries panels that are closed or
+  // deck-cleared; hit-testing against it latches a dead title bar, silently
+  // drags an invisible panel, and refuses to pan the graph for the rest of
+  // the gesture (I1).
 
   const liveWorkspacePanels = useCallback((): PanelMap => {
     if (deckCleared) return {};
@@ -2349,7 +2350,9 @@ export default function App() {
       <Panel
         id="progress"
         title={
-          showHome ? "PROGRESS" : `PROGRESS · ${progressProject?.name ?? ""}`
+          showHome
+            ? "PROGRESS"
+            : `PROGRESS · ${lastProgressProject.current?.name ?? ""}`
         }
         open={showProgress}
         state={panelState("progress")}
