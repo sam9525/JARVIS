@@ -39,7 +39,9 @@ afterEach(() => {
 const mount = (node: React.ReactElement) => act(() => root.render(node));
 
 const getSelect = (): HTMLSelectElement =>
-  container.querySelector('[data-testid="progress-project"]') as HTMLSelectElement;
+  container.querySelector(
+    '[data-testid="progress-project"]',
+  ) as HTMLSelectElement;
 
 describe("ProgressProjectPicker", () => {
   it("lists the projects in order and shows the value", () => {
