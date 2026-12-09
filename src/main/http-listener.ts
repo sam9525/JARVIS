@@ -20,6 +20,7 @@ import type {
   Workspace,
 } from "../shared/types";
 import { agentById } from "./agents";
+import { isDenial } from "./agents/antigravity-reply";
 import type { PeerAgent, PeerRole } from "./peers";
 
 export const DEFAULT_PORT = 4599;
@@ -383,9 +384,9 @@ export function startListener(
         }
         // the answer is computed synchronously and the mappers run after the
         // reply, so the agent waits for nothing but the callback. Only Claude
-        // reads the reply as hook output.
+        // and Antigravity read the reply as hook output.
         let answer: unknown = null;
-        if (agent.id === "claude") {
+        if (agent.id === "claude" || agent.id === "antigravity") {
           try {
             answer = autoAnswer?.(raw) ?? null;
           } catch {
@@ -395,6 +396,7 @@ export function startListener(
         if (answer === null) res.writeHead(200).end();
         else res.writeHead(200).end(JSON.stringify(answer));
         const mapBody = (body: Record<string, unknown>): void => {
+          if (isDenial(answer)) return; // a refused call never ran
           let payloads: RawHookEvent[];
           try {
             payloads = agent.normalize(body);
@@ -404,7 +406,7 @@ export function startListener(
           for (const p of payloads)
             runMappers(p, sinks, {
               askPanel: agent.features.askPanel,
-              offered: answer !== null,
+              offered: agent.id === "claude" && answer !== null,
             });
         };
         const enrich = agent.enrich?.bind(agent);

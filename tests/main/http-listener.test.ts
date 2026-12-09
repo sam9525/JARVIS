@@ -1576,6 +1576,35 @@ describe("startListener with an agent tag", () => {
     expect(autoAnswer).toHaveBeenCalledTimes(1);
   });
 
+  const agyBody = (commandLine: string) => ({
+    hookEventName: "PreToolUse",
+    toolCall: { name: "run_command", args: { CommandLine: commandLine } },
+    cwd: "D:\vault",
+    jarvis_session: workspaces[0].id,
+    jarvis_agent: "antigravity",
+  });
+
+  it("answers an antigravity event with autoAnswer's reply", async () => {
+    const answer = { decision: "allow" };
+    const s = await startTagged(() => answer);
+    const res = await post(s.port, agyBody("Get-ChildItem"));
+    expect(JSON.parse(await res.text())).toEqual(answer);
+    s.close();
+  });
+
+  it("does not map a denied antigravity event", async () => {
+    const s = await startTagged(() => ({ decision: "deny", reason: "x" }));
+    const res = await post(s.port, agyBody("Select-String foo"));
+    expect(JSON.parse(await res.text())).toEqual({
+      decision: "deny",
+      reason: "x",
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    s.close();
+    expect(s.events).toHaveLength(0);
+    expect(s.statuses).toHaveLength(0);
+  });
+
   it("opens the panel for the same Stop tagged claude", async () => {
     const s = await startTagged();
     await post(s.port, { ...codexStop, jarvis_agent: "claude" });

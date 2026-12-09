@@ -1,3 +1,4 @@
+import { antigravityReply } from "./agents/antigravity-reply";
 import { autoAnswerOutput } from "./auto-answer";
 import {
   approvedGates,
@@ -7,12 +8,16 @@ import {
 import type { RawHookEvent } from "./event-mapper";
 import { createImpactGate } from "./impact-gate";
 import { parseSessionKey } from "../shared/session-key";
-import type { Workspace } from "../shared/types";
+import type { AgentId, Workspace } from "../shared/types";
 
 export interface HookReplyDeps {
   autoAnswerOn(): boolean;
   workspaces(): Workspace[];
-  sessionOf(key: string): { workspaceId: string; cwd: string } | undefined;
+  sessionOf(
+    key: string,
+  ):
+    | { workspaceId: string; cwd: string; agent?: AgentId; readOnly?: boolean }
+    | undefined;
   topicOf(key: string): string;
   exists(absPath: string): boolean;
   noteAutoApproved(sessionKey: string, gates: ApprovedGate[]): void;
@@ -35,6 +40,11 @@ export function createHookReply(deps: HookReplyDeps) {
   return {
     reply(raw: RawHookEvent): unknown | null {
       gate.observe(raw);
+      const session = raw.jarvis_session
+        ? deps.sessionOf(raw.jarvis_session)
+        : undefined;
+      if (session?.agent === "antigravity")
+        return antigravityReply({ ...raw }, session.readOnly === true);
       if (deps.autoAnswerOn()) {
         const answer = autoAnswerOutput(raw, deps.workspaces());
         if (answer) {

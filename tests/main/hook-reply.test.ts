@@ -104,3 +104,40 @@ describe("createHookReply", () => {
     expect(hookReply.reply(edit("D:/w/src/a.ts"))).toBeNull();
   });
 });
+
+describe("antigravity sessions", () => {
+  const agyRead = {
+    hookEventName: "PreToolUse",
+    toolCall: { name: "run_command", args: { CommandLine: "Get-ChildItem" } },
+    jarvis_session: "d:/w#2",
+    jarvis_agent: "antigravity",
+  } as unknown as RawHookEvent;
+
+  function setupAgy(readOnly: boolean) {
+    return createHookReply({
+      autoAnswerOn: () => false,
+      workspaces: () => [ws],
+      sessionOf: () => ({
+        workspaceId: ws.id,
+        cwd: "D:/w",
+        agent: "antigravity",
+        readOnly,
+      }),
+      topicOf: () => "",
+      exists: () => true,
+      noteAutoApproved: vi.fn(),
+      appendApprovals: vi.fn(),
+      now: () => 42,
+    });
+  }
+
+  it("routes a read-only antigravity session to antigravityReply", () => {
+    expect(setupAgy(true).reply(agyRead)).toEqual({
+      decision: "auto_approve",
+    });
+  });
+
+  it("answers nothing for an antigravity session that is not read-only", () => {
+    expect(setupAgy(false).reply(agyRead)).toBeNull();
+  });
+});
