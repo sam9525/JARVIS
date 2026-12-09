@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHookReply } from "../../src/main/hook-reply";
 import type { RawHookEvent } from "../../src/main/event-mapper";
 import type { Workspace } from "../../src/shared/types";
@@ -106,6 +106,13 @@ describe("createHookReply", () => {
 });
 
 describe("antigravity sessions", () => {
+  const realPlatform = process.platform;
+  const setPlatform = (value: NodeJS.Platform) =>
+    Object.defineProperty(process, "platform", { value, configurable: true });
+
+  beforeEach(() => setPlatform("win32"));
+  afterEach(() => setPlatform(realPlatform));
+
   const agyRead = {
     hookEventName: "PreToolUse",
     toolCall: { name: "run_command", args: { CommandLine: "Get-ChildItem" } },
@@ -139,5 +146,10 @@ describe("antigravity sessions", () => {
 
   it("answers nothing for an antigravity session that is not read-only", () => {
     expect(setupAgy(false).reply(agyRead)).toBeNull();
+  });
+
+  it("answers nothing off Windows, where agy's shell is not PowerShell", () => {
+    setPlatform("darwin");
+    expect(setupAgy(true).reply(agyRead)).toBeNull();
   });
 });

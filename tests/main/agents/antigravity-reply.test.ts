@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  antigravityReply,
-  isDenial,
-} from "../../../src/main/agents/antigravity-reply";
+import { antigravityReply } from "../../../src/main/agents/antigravity-reply";
 
 const preToolUse = (name: string, args: unknown) => ({
   hookEventName: "PreToolUse",
@@ -55,7 +52,7 @@ describe("antigravityReply", () => {
     const reply = antigravityReply(run("git diff"), true);
     expect(reply?.decision).toBe("auto_approve");
     expect(reply?.overwrite?.CommandLine).toBe(
-      "git --no-pager diff --no-ext-diff --no-textconv",
+      "git --no-pager -c core.fsmonitor=false diff --no-ext-diff --no-textconv",
     );
   });
 
@@ -69,16 +66,5 @@ describe("antigravityReply", () => {
       const reply = antigravityReply(body, true);
       expect(reply === null || reply.decision === "deny").toBe(true);
     }
-  });
-});
-
-describe("isDenial", () => {
-  it("is true only for a deny decision", () => {
-    expect(isDenial({ decision: "deny" })).toBe(true);
-    expect(isDenial(null)).toBe(false);
-    expect(isDenial({ decision: "allow" })).toBe(false);
-    expect(
-      isDenial({ hookSpecificOutput: { permissionDecision: "deny" } }),
-    ).toBe(false);
   });
 });

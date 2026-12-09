@@ -25,8 +25,10 @@ export interface HookReplyDeps {
   now(): number;
 }
 
-/** What a hook answers with: auto mode's answer wins, else the impact check's
- * refusal. The gate sees every event so it learns what impact calls named. */
+/** What a hook answers with: an antigravity session on Windows is answered by
+ * `antigravityReply`. Otherwise auto mode's answer wins, else the impact
+ * check's refusal. The gate sees every event so it learns what impact calls
+ * named. */
 export function createHookReply(deps: HookReplyDeps) {
   const gate = createImpactGate({
     workspaceOf: (key) => {
@@ -43,8 +45,12 @@ export function createHookReply(deps: HookReplyDeps) {
       const session = raw.jarvis_session
         ? deps.sessionOf(raw.jarvis_session)
         : undefined;
+      // The read-only check judges PowerShell, which is agy's shell only on
+      // Windows; elsewhere plan mode prompts.
       if (session?.agent === "antigravity")
-        return antigravityReply({ ...raw }, session.readOnly === true);
+        return process.platform === "win32"
+          ? antigravityReply({ ...raw }, session.readOnly === true)
+          : null;
       if (deps.autoAnswerOn()) {
         const answer = autoAnswerOutput(raw, deps.workspaces());
         if (answer) {

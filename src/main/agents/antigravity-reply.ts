@@ -38,8 +38,3 @@ export function antigravityReply(
     overwrite: { CommandLine: verdict.commandLine },
   };
 }
-
-export const isDenial = (reply: unknown): boolean =>
-  typeof reply === "object" &&
-  reply !== null &&
-  (reply as { decision?: unknown }).decision === "deny";

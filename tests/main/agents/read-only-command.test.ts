@@ -31,6 +31,9 @@ describe("readOnlyCommandDecision", () => {
     ['Get-ChildItem "C:\\dir\\"'],
     ['Select-String -Path a -Pattern "$env:USERNAME"'],
     ["Select-String -Path a -Pattern 'it''s $(ok) | fine'"],
+    ['Select-String -Path a -Pattern "a#b"'],
+    ['rg "#include" src'],
+    ["Get-ChildItem C:\\a#b"],
   ])("keeps quoted separators and braces: %s", (commandLine) => {
     expect(readOnlyCommandDecision(commandLine)).toEqual({
       verdict: "read",
@@ -64,18 +67,25 @@ describe("readOnlyCommandDecision", () => {
   it.each([
     [
       "git diff HEAD~1",
-      "git --no-pager diff --no-ext-diff --no-textconv HEAD~1",
+      "git --no-pager -c core.fsmonitor=false diff --no-ext-diff --no-textconv HEAD~1",
     ],
     [
       "git -C D:\\x log -5",
-      "git --no-pager -C D:\\x log --no-ext-diff --no-textconv -5",
+      "git --no-pager -c core.fsmonitor=false -C D:\\x log --no-ext-diff --no-textconv --no-show-signature -5",
     ],
-    ["git status", "git --no-pager status"],
-    ["git.exe status", "git.exe --no-pager status"],
-    ["git grep --or -e a -e b", "git --no-pager grep --or -e a -e b"],
+    ["git status", "git --no-pager -c core.fsmonitor=false status"],
+    ["git.exe status", "git.exe --no-pager -c core.fsmonitor=false status"],
+    [
+      "git grep --or -e a -e b",
+      "git --no-pager -c core.fsmonitor=false grep --or -e a -e b",
+    ],
     [
       "git --no-pager show HEAD",
-      "git --no-pager show --no-ext-diff --no-textconv HEAD",
+      "git --no-pager -c core.fsmonitor=false show --no-ext-diff --no-textconv --no-show-signature HEAD",
+    ],
+    [
+      "git blame f",
+      "git --no-pager -c core.fsmonitor=false blame --no-textconv f",
     ],
   ])("adds the git safety flags: %s", (input, expected) => {
     expect(readOnlyCommandDecision(input)).toEqual({
@@ -112,6 +122,13 @@ describe("readOnlyCommandDecision", () => {
     ["git grep --open-files-in-pager=touch x"],
     ["git grep --open=touch x"],
     ["git grep --op x"],
+    [
+      "rg --hostname-bin=C:/Windows/System32/whoami.exe --hyperlink-format=file://{host}{path} hello .",
+    ],
+    ["rg --hostname-bin x foo"],
+    ["rg --hyperlink-format=x foo"],
+    ["git grep --textc a"],
+    ["git grep --textconv a"],
   ])("refuses writes and programs as unsafe: %s", (commandLine) => {
     const result = readOnlyCommandDecision(commandLine);
     expect(result.verdict).toBe("unsafe");
@@ -135,6 +152,9 @@ describe("readOnlyCommandDecision", () => {
     ["Select-String -Path x -Pattern 'a’; New-Item x.txt; ‘'"],
     ["sort.exe -o out.txt C:/Windows/win.ini"],
     ["cat.exe x"],
+    ['Get-ChildItem #"\nNew-Item pwned1.txt #"'],
+    ["Get-ChildItem # note"],
+    ['Select-String -Path a -Pattern "a\nb"'],
   ])("refuses what it cannot judge as unsure: %j", (commandLine) => {
     const result = readOnlyCommandDecision(commandLine);
     expect(result.verdict).toBe("unsure");

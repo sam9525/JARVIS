@@ -20,7 +20,6 @@ import type {
   Workspace,
 } from "../shared/types";
 import { agentById } from "./agents";
-import { isDenial } from "./agents/antigravity-reply";
 import type { PeerAgent, PeerRole } from "./peers";
 
 export const DEFAULT_PORT = 4599;
@@ -52,6 +51,11 @@ const optionalString = (v: unknown): string | undefined =>
 // means Claude
 const optionalAgent = (v: unknown): "codex" | "antigravity" | undefined =>
   v === "codex" || v === "antigravity" ? v : undefined;
+
+const isDenial = (answer: unknown): boolean =>
+  typeof answer === "object" &&
+  answer !== null &&
+  (answer as { decision?: unknown }).decision === "deny";
 
 // Over the cap we destroy the socket, so "end" never fires and done() never runs.
 function readBody(

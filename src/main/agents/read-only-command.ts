@@ -6,7 +6,10 @@
 // code), treats any curly quote as unjudgeable (PowerShell reads them as
 // quotes, this scanner does not), accepts `.exe` only on the names it knows
 // (`rg`, `grep`, `findstr`, `git`), and refuses `git grep -O` and its long
-// form `--open-files-in-pager`, which run a program on the matches.
+// form `--open-files-in-pager`, which run a program on the matches. A `#`
+// that starts a word opens a PowerShell comment, and a quoted string can span
+// lines; both hide where a command ends from this scanner, so either makes
+// the line unsure.
 
 export type CommandVerdict =
   | { verdict: "read"; commandLine: string }
@@ -24,7 +27,15 @@ const GIT_SUBCOMMANDS = new Set(
   "diff log show status grep ls-files blame rev-parse merge-base".split(" "),
 );
 
-const GIT_DIFF_SUBCOMMANDS = new Set(["diff", "log", "show"]);
+// Flags each subcommand gets so git runs no program named in its config.
+const GIT_SUBCOMMAND_FLAGS: Record<string, string> = {
+  diff: " --no-ext-diff --no-textconv",
+  log: " --no-ext-diff --no-textconv --no-show-signature",
+  show: " --no-ext-diff --no-textconv --no-show-signature",
+  blame: " --no-textconv",
+};
+
+const GIT_FSMONITOR_OFF = " -c core.fsmonitor=false";
 
 const WHERE_PROPERTY_RE = /^\$_(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 const WHERE_LITERAL_RE = /^\$(?:true|false|null)$/i;
@@ -46,6 +57,7 @@ interface Part {
   end: number;
   unsafe: boolean;
   unclosed: boolean;
+  comment: boolean;
 }
 
 interface Insertion {
@@ -114,6 +126,9 @@ function scanQuoted(
   let unsafe = false;
   for (let i = start + 1; i < text.length; i++) {
     const ch = text[i];
+    if (ch === "\n" || ch === "\r") {
+      return { closed: false, end: text.length, unsafe };
+    }
     if (quote === "'") {
       if (ch === "'") {
         if (text[i + 1] === "'") {
@@ -234,7 +249,14 @@ function scanWhereBlock(
 
 function tokenize(text: string): Part[] {
   const parts: Part[] = [
-    { words: [], start: 0, end: 0, unsafe: false, unclosed: false },
+    {
+      words: [],
+      start: 0,
+      end: 0,
+      unsafe: false,
+      unclosed: false,
+      comment: false,
+    },
   ];
   let wordStart = -1;
 
@@ -260,6 +282,7 @@ function tokenize(text: string): Part[] {
       end: nextStart,
       unsafe: false,
       unclosed: false,
+      comment: false,
     });
   };
 
@@ -319,6 +342,11 @@ function tokenize(text: string): Part[] {
     if (/\s/.test(ch)) {
       endWord(i);
       continue;
+    }
+
+    if (ch === "#" && wordStart === -1) {
+      current().comment = true;
+      break;
     }
 
     if (ch === ">" || ch === "<" || ch === "`") {
@@ -390,13 +418,13 @@ function checkGitPart(
   words: Word[],
   insertions: Insertion[],
 ): CommandVerdict | null {
-  let hasNoPager = false;
+  let noPagerEnd = -1;
   let subcommandIndex = -1;
 
   for (let i = 1; i < words.length; i++) {
     const arg = unquotePs(words[i].raw);
     if (arg === "--no-pager") {
-      hasNoPager = true;
+      noPagerEnd = words[i].end;
       continue;
     }
     if (arg === "-C") {
@@ -433,20 +461,27 @@ function checkGitPart(
   if (subcommand === "grep") {
     for (let i = subcommandIndex + 1; i < words.length; i++) {
       const arg = unquotePs(words[i].raw);
-      if (/^-[^-]*O/.test(arg) || arg.startsWith("--op")) {
+      if (
+        /^-[^-]*O/.test(arg) ||
+        arg.startsWith("--op") ||
+        /^--textc/.test(arg)
+      ) {
         return unsafeVerdict(partText);
       }
     }
   }
 
-  if (!hasNoPager) {
-    insertions.push({ at: words[0].end, text: " --no-pager" });
-  }
-  if (GIT_DIFF_SUBCOMMANDS.has(subcommand)) {
+  if (noPagerEnd === -1) {
     insertions.push({
-      at: words[subcommandIndex].end,
-      text: " --no-ext-diff --no-textconv",
+      at: words[0].end,
+      text: ` --no-pager${GIT_FSMONITOR_OFF}`,
     });
+  } else {
+    insertions.push({ at: noPagerEnd, text: GIT_FSMONITOR_OFF });
+  }
+  const subcommandFlags = GIT_SUBCOMMAND_FLAGS[subcommand];
+  if (subcommandFlags) {
+    insertions.push({ at: words[subcommandIndex].end, text: subcommandFlags });
   }
   return null;
 }
@@ -458,7 +493,11 @@ function checkRgPart(partText: string, words: Word[]): CommandVerdict | null {
       arg === "--pre" ||
       arg.startsWith("--pre=") ||
       arg === "--pre-glob" ||
-      arg.startsWith("--pre-glob=")
+      arg.startsWith("--pre-glob=") ||
+      arg === "--hostname-bin" ||
+      arg.startsWith("--hostname-bin=") ||
+      arg === "--hyperlink-format" ||
+      arg.startsWith("--hyperlink-format=")
     ) {
       return unsafeVerdict(partText);
     }
@@ -489,7 +528,7 @@ export function readOnlyCommandDecision(commandLine: unknown): CommandVerdict {
   for (const part of parts) {
     const partText = commandLine.slice(part.start, part.end);
     if (part.unsafe) return unsafeVerdict(partText);
-    if (part.unclosed || part.words.length === 0) {
+    if (part.unclosed || part.comment || part.words.length === 0) {
       return unsureVerdict(partText);
     }
 
