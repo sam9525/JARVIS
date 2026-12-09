@@ -1,6 +1,7 @@
 import { resolveSessionKey, type RawHookEvent } from "./event-mapper";
 import type { Workspace } from "../shared/types";
 import { resolveWorkspace } from "./workspaces";
+import { trustedRootOf } from "./trust-answers";
 import type { DocKind } from "../shared/doc-kind";
 
 export { docKindOf, type DocKind } from "../shared/doc-kind";
@@ -33,6 +34,8 @@ export interface AskPrompt {
   questions: AskQuestion[];
   // set only on a clear: the offered option each question was answered with
   answers?: AskAnswer[];
+  // set only on a PostToolUse clear that answered Trust for an Antigravity root
+  trustRoot?: string;
   ts: number;
   // main answered this question through the hook reply; the renderer holds its panel
   offered?: true;
@@ -122,15 +125,18 @@ export function mapAskEvent(
   if (!raw.session_id || !raw.cwd) return undefined;
   const ws = resolveWorkspace(workspaces, raw.cwd);
   if (!ws) return undefined;
-  if (raw.hook_event_name === "PostToolUse")
+  if (raw.hook_event_name === "PostToolUse") {
+    const trustRoot = trustedRootOf(raw);
     return {
       workspaceId: ws.id,
       sessionKey: resolveSessionKey(raw, ws),
       sessionId: raw.session_id,
       questions: [],
       answers: toAnswers(raw),
+      ...(trustRoot !== null ? { trustRoot } : {}),
       ts: Date.now(),
     };
+  }
   if (raw.hook_event_name !== "PreToolUse") return undefined;
   const questions = toQuestions((raw.tool_input ?? {}).questions);
   // an empty panel is worse than no panel

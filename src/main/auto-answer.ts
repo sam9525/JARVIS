@@ -2,6 +2,7 @@ import { docKindOf, toQuestions, type AskQuestion } from "./ask-mapper";
 import type { RawHookEvent } from "./event-mapper";
 import type { Workspace } from "../shared/types";
 import { isReviewHeader, REVIEW_FIX_NONE } from "../shared/review-header";
+import { TRUST_HEADER } from "../shared/trust-header";
 import { resolveWorkspace } from "./workspaces";
 
 export interface AutoAnswerOutput {
@@ -23,8 +24,12 @@ function chooseLabel(q: AskQuestion): string | null {
       ? REVIEW_FIX_NONE
       : null;
   }
-  // opening other agents' tabs and the Manual check gate are the user's call, recommended or not
-  if (["peers", "manual check"].includes(q.header.trim().toLowerCase()))
+  // opening other agents' tabs, the Manual check gate and Trust prompts are the user's call, recommended or not
+  if (
+    ["peers", "manual check", TRUST_HEADER.toLowerCase()].includes(
+      q.header.trim().toLowerCase(),
+    )
+  )
     return null;
   if (q.multiSelect) return null;
   if (docKindOf(q.header) !== null) {

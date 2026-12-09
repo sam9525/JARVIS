@@ -126,6 +126,34 @@ describe("mapAskEvent answers on the clear", () => {
     const out = mapAskEvent(clear() as never, workspaces);
     expect(out!.questions).toEqual([]);
     expect(out!.answers).toEqual([{ header: "Spec", label: "Approve" }]);
+    expect(Object.keys(out ?? {})).not.toContain("trustRoot");
+  });
+
+  it("sets trustRoot on a PostToolUse Trust answer", () => {
+    const question = "Trust D:\\r for Antigravity?";
+    const out = mapAskEvent(
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "AskUserQuestion",
+        tool_response: {
+          questions: [
+            {
+              question,
+              header: "Trust",
+              multiSelect: false,
+              options: [
+                { label: "Trust", description: "" },
+                { label: "Don't trust", description: "" },
+              ],
+            },
+          ],
+          answers: { [question]: "Trust" },
+        },
+      },
+      workspaces,
+    );
+    expect(out?.trustRoot).toBe("D:\\r");
   });
 
   it("drops an answer that is not an offered option", () => {
