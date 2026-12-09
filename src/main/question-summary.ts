@@ -1,10 +1,16 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
+import type { AskOption } from "./ask-mapper";
 
 export type RunClaude = (stdin: string, timeoutMs: number) => Promise<string>;
 
+type ParsedQuestion = { question: string; options: AskOption[] };
+export type Summary = { result: ParsedQuestion | null; raw: string };
+
 const TIMEOUT_MS = 20_000;
-const MAX_REPLY_CHARS = 8000;
+const MAX_REPLY_CHARS = 20_000;
+const MAX_OPTIONS = 8;
+const MAX_REPLY_WORD_CHARS = 40;
 const MAX_OUTPUT_CHARS = 4 * 1024 * 1024;
 // The call needs no tools, MCP servers, settings, hooks or skills; leaving
 // them out also keeps the user's whole Claude Code setup out of the prompt.
@@ -85,20 +91,27 @@ export function haikuRunner(cwd: string, spawnChild: Spawn = spawn): RunClaude {
   };
 }
 
-function buildPrompt(reply: string, labels: string[]): string {
-  const shape = labels.length
-    ? '{"question": string, "labels": string[]}'
-    : '{"question": string}';
+function buildPrompt(reply: string, parsed: ParsedQuestion): string {
   const lines = [
-    `Return only JSON of the form ${shape}, with no other text.`,
-    "The question is one or two short sentences that a reader can decide on without the rest of the reply.",
+    "Rewrite the question this reply ends on so the reader can answer it without reading the reply.",
+    "Rules:",
+    "- Ask one question.",
+    "- Name every option the reader can pick and what each does.",
+    "- Include the facts needed to choose.",
+    '- Never write "A or B" without saying what A and B are.',
+    "- Use at most about 60 words.",
+    "",
+    'Return only JSON of the form {"question": string, "options": [{"label": string, "reply": string}]}, with no other text.',
+    "reply is the exact word or letter the reply tells the reader to type, copied from the reply.",
+    "",
+    "Question the parser picked:",
+    parsed.question,
   ];
-  if (labels.length) {
+  if (parsed.options.length) {
     lines.push(
-      `labels rewrites each numbered option below in order, short, with exactly ${labels.length} entries.`,
       "",
       "Option labels:",
-      ...labels.map((label, i) => `${i + 1}. ${label}`),
+      ...parsed.options.map((o, i) => `${i + 1}. ${o.label}`),
     );
   }
   lines.push("", "Reply:", reply.slice(-MAX_REPLY_CHARS));
@@ -111,40 +124,96 @@ const stripFence = (text: string): string =>
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "");
 
-/** A short, self-contained question (and option labels) for a plain-text
- * question, or null on any failure: it never rejects. */
+/** The reply's last blank-line-separated block, with fenced code and a
+ * trailing marker line (e.g. QUESTION_END) removed. */
+function lastParagraph(reply: string): string {
+  const text = reply
+    .replace(/\r\n/g, "\n")
+    .replace(/```[\s\S]*?```/g, "")
+    .trimEnd()
+    .replace(/(?:^|\n)[A-Z][A-Z0-9_]{2,}$/, "")
+    .trim();
+  return text.split(/\n\s*\n/).pop() ?? "";
+}
+
+const escapeRegExp = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const nonEmpty = (v: unknown): v is string =>
+  typeof v === "string" && v.trim() !== "";
+
+/** Haiku's options for a reply the parser found none in, or [] when any one
+ * fails the check. */
+function checkedOptions(raw: unknown, reply: string): AskOption[] {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_OPTIONS)
+    return [];
+  const paragraph = lastParagraph(reply);
+  const out: AskOption[] = [];
+  for (const item of raw as { label?: unknown; reply?: unknown }[]) {
+    const typed = typeof item?.reply === "string" ? item.reply.trim() : "";
+    if (
+      !nonEmpty(item?.label) ||
+      !typed ||
+      typed.length > MAX_REPLY_WORD_CHARS ||
+      !new RegExp(`(?<!\\w)${escapeRegExp(typed)}(?!\\w)`, "i").test(paragraph)
+    )
+      return [];
+    out.push({ label: item.label.trim(), description: "", reply: typed });
+  }
+  return out;
+}
+
+/** A short, self-contained question and its final options for a plain-text
+ * question, with the raw text for the log. `result` is null on any failure;
+ * it never rejects. */
 export async function summarizeQuestion(
   reply: string,
-  labels: string[],
+  parsed: ParsedQuestion,
   run: RunClaude,
-): Promise<{ question: string; labels: string[] } | null> {
+): Promise<Summary> {
+  let raw = "";
   try {
-    const out = await run(buildPrompt(reply, labels), TIMEOUT_MS);
+    const out = await run(buildPrompt(reply, parsed), TIMEOUT_MS);
+    raw = out;
     const { result, is_error } = JSON.parse(out) as {
       result?: unknown;
       is_error?: unknown;
     };
-    if (is_error === true) return null;
-    if (typeof result !== "string") return null;
-    const parsed = JSON.parse(stripFence(result)) as {
+    if (typeof result !== "string") return { result: null, raw };
+    raw = result;
+    if (is_error === true) return { result: null, raw };
+    const body = JSON.parse(stripFence(result)) as {
       question?: unknown;
-      labels?: unknown;
+      options?: unknown;
     };
-    if (typeof parsed.question !== "string" || !parsed.question.trim())
-      return null;
-    const question = parsed.question.trim();
-    if (labels.length === 0) return { question, labels: [] };
+    if (!nonEmpty(body.question)) return { result: null, raw };
+    const question = body.question.trim();
+    if (parsed.options.length === 0)
+      return {
+        result: { question, options: checkedOptions(body.options, reply) },
+        raw,
+      };
+    const rewritten = body.options;
     if (
-      !Array.isArray(parsed.labels) ||
-      parsed.labels.length !== labels.length ||
-      !parsed.labels.every((l) => typeof l === "string" && l.trim())
+      !Array.isArray(rewritten) ||
+      rewritten.length !== parsed.options.length ||
+      !rewritten.every((o) => nonEmpty((o as { label?: unknown })?.label))
     )
-      return null;
+      return { result: null, raw };
     return {
-      question,
-      labels: (parsed.labels as string[]).map((l) => l.trim()),
+      result: {
+        question,
+        options: parsed.options.map((o, i) => ({
+          ...o,
+          label: (rewritten[i] as { label: string }).label.trim(),
+        })),
+      },
+      raw,
     };
-  } catch {
-    return null;
+  } catch (err) {
+    return {
+      result: null,
+      raw: raw || (err instanceof Error ? err.message : String(err)),
+    };
   }
 }
