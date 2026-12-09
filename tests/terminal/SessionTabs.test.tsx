@@ -315,6 +315,91 @@ describe("SessionTabs", () => {
   });
 });
 
+describe("SessionTabs double click", () => {
+  const main = tab("w", "main");
+  const peerOfMain = tab("w#r", "r", { parent: "w" });
+  const other = tab("w#b", "b");
+  const HINT = "Double-click: back to this tab's session";
+  const dbl = (el: Element | null) =>
+    act(() => {
+      el?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+  const back = () =>
+    container.querySelector<HTMLElement>('[data-testid="session-back"]');
+
+  it("returns from a peer by the lone dot", () => {
+    const onSelect = vi.fn();
+    render({ tabs: [main, peerOfMain], value: "w#r", onSelect });
+    expect(back()?.title).toBe(HINT);
+    dbl(back());
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith("w");
+  });
+
+  it("returns from a peer by the parent tab's label", () => {
+    const onSelect = vi.fn();
+    render({ tabs: [main, peerOfMain, other], value: "w#r", onSelect });
+    const label = container.querySelector<HTMLElement>('[data-tab="w"]');
+    dbl(label);
+    expect(onSelect).toHaveBeenLastCalledWith("w");
+    expect(label?.title).toBe(HINT);
+    expect(
+      container.querySelector<HTMLElement>('[data-tab="w#b"]')?.title,
+    ).toBe("");
+  });
+
+  it("leaves another tab's click and double click on that tab", () => {
+    const onSelect = vi.fn();
+    const tabs = [main, peerOfMain, other];
+    render({ tabs, value: "w#r", onSelect });
+    act(() => tabButtons()[1].click());
+    render({ tabs, value: "w#b", onSelect });
+    act(() => tabButtons()[1].click());
+    dbl(tabButtons()[1]);
+    expect(onSelect.mock.calls.length).toBeGreaterThan(0);
+    for (const call of onSelect.mock.calls) expect(call[0]).toBe("w#b");
+  });
+
+  it("does not double click through the close mark", () => {
+    const onSelect = vi.fn();
+    render({
+      tabs: [main, peerOfMain, other],
+      value: "w#r",
+      onClose: vi.fn(),
+      onSelect,
+    });
+    dbl(closeControl("w#b"));
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when no peer is shown", () => {
+    const onSelect = vi.fn();
+    render({ tabs: [main, peerOfMain], value: "w", onSelect });
+    dbl(back());
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(back()?.getAttribute("title")).toBeNull();
+  });
+
+  it("does nothing when minimized", () => {
+    const onSelect = vi.fn();
+    render({ tabs: [main, peerOfMain], value: "w#r", fit: true, onSelect });
+    dbl(back());
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("does nothing on the + button", () => {
+    const onSelect = vi.fn();
+    render({
+      tabs: [main, peerOfMain],
+      value: "w#r",
+      onNew: vi.fn(),
+      onSelect,
+    });
+    dbl(newButton());
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
 describe("SessionTabs Codex mark", () => {
   const mark = (key: string) =>
     container.querySelector<HTMLElement>(

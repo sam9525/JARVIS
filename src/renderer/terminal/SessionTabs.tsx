@@ -8,6 +8,8 @@ import type { AgentId, StatusKind } from "../../shared/types";
 // tab count from which the strip is too narrow for hint text
 const HINT_TAB_LIMIT = 4;
 
+const BACK_HINT = "Double-click: back to this tab's session";
+
 const Dot = ({ kind }: { kind: StatusKind }) => (
   <span
     data-testid="session-dot"
@@ -68,6 +70,8 @@ export default function SessionTabs({
   closeRef.current = onClose;
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
   const canClose = onClose !== undefined;
   // words give way to width: the state is spelled out with two tabs, hints
   // last until HINT_TAB_LIMIT tabs, and the dot always stays
@@ -82,6 +86,9 @@ export default function SessionTabs({
     )
     .join("\u0001");
   const stripValue = tabs.find((t) => t.key === value)?.parent ?? value;
+  // a peer is shown and the strip stands on its parent: a double click there
+  // returns to the parent's own session
+  const back = stripValue !== value && !fit;
   const options = useMemo(
     () =>
       tabsRef.current
@@ -101,6 +108,12 @@ export default function SessionTabs({
               <span
                 data-tab={t.key}
                 data-label={t.label}
+                title={back && t.key === stripValue ? BACK_HINT : undefined}
+                onDoubleClick={
+                  back && t.key === stripValue
+                    ? () => selectRef.current(t.key)
+                    : undefined
+                }
                 className={
                   "flex w-full min-w-0 items-center gap-1.5" +
                   (calling ? " text-warm" : "")
@@ -144,6 +157,7 @@ export default function SessionTabs({
                       e.stopPropagation();
                       closeRef.current?.(t.key);
                     }}
+                    onDoubleClick={(e) => e.stopPropagation()}
                   >
                     ✕
                   </span>
@@ -152,7 +166,7 @@ export default function SessionTabs({
             ),
           };
         }),
-    [shape, canClose, spellKind, showHints, freshKey, stripValue],
+    [shape, canClose, spellKind, showHints, freshKey, stripValue, back],
   );
 
   return (
@@ -162,7 +176,12 @@ export default function SessionTabs({
       onPointerDown={(e) => e.stopPropagation()}
     >
       {top.length === 1 ? (
-        <span className="flex flex-1 items-center">
+        <span
+          data-testid="session-back"
+          title={back ? BACK_HINT : undefined}
+          onDoubleClick={back ? () => onSelect(stripValue) : undefined}
+          className="flex flex-1 items-center"
+        >
           <Dot kind={top[0].kind} />
         </span>
       ) : (
