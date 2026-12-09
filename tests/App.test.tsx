@@ -123,6 +123,39 @@ describe("App shell", () => {
     expect(nodes.filter((n: any) => n.props?.id === "todos")).toHaveLength(1);
   });
 
+  describe("Progress toggle on Home", () => {
+    const ws = (id: string, name: string, extra: any = {}) => ({
+      id,
+      name,
+      rootPath: `/u/${id}`,
+      kind: "code",
+      sourceId: "unknown",
+      ...extra,
+    });
+    const progressToggles = async (workspaces: any[]) => {
+      const { default: App } = await import("../src/renderer/App");
+      const { default: ProgressToggle } =
+        await import("../src/renderer/progress/ProgressToggle");
+      stateOverrides = { 0: workspaces };
+      stateCall = 0;
+      return walk((App as any)({})).filter(
+        (n: any) => n.type === ProgressToggle,
+      );
+    };
+
+    it("shows the Progress toggle on Home when there is a project", async () => {
+      expect(await progressToggles([ws("r", "Repo")])).toHaveLength(1);
+    });
+
+    it("hides the Progress toggle on Home with only the main agent and Scratch", async () => {
+      const only = [
+        ws("self", "Main agent", { isSelf: true }),
+        ws("scr", "Scratch", { isScratch: true }),
+      ];
+      expect(await progressToggles(only)).toHaveLength(0);
+    });
+  });
+
   it("gives the graph the full window, not a flex remainder", async () => {
     const { default: App } = await import("../src/renderer/App");
     const el = (App as any)({});

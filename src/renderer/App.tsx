@@ -75,6 +75,8 @@ import GitPanel, { type GitOpenRequest, type GitSession } from "./git/GitPanel";
 import GitToggle from "./git/GitToggle";
 import ProgressPanel, { type ProgressView } from "./progress/ProgressPanel";
 import ProgressToggle from "./progress/ProgressToggle";
+import ProgressProjectPicker from "./progress/ProgressProjectPicker";
+import useProgressProject from "./progress/use-progress-project";
 import { progressTabs } from "./progress/progress-rows";
 import { gitProjectOf } from "./git/git-project";
 import type { GitTarget } from "./session-screen/git-target";
@@ -197,6 +199,7 @@ const SHARED_PANELS = new Set<PanelId>([
   "view",
   "ask",
   "preview",
+  "progress",
 ]);
 
 const fold = (m: PanelMap): PanelMap =>
@@ -1588,6 +1591,16 @@ export default function App() {
   // deck-cleared; hit-testing against it latches a dead title bar, silently
   // drags an invisible panel, and refuses to pan the graph for the rest of
   // the gesture (I1).
+  const { project: progressProject, pick: pickProgress } = useProgressProject(
+    fleet,
+    active,
+    showHome,
+    () => setShowProgress(false),
+  );
+  // keeps the content on screen while the panel plays its exit
+  const lastProgressProject = useRef<Workspace | null>(null);
+  if (progressProject) lastProgressProject.current = progressProject;
+
   const liveWorkspacePanels = useCallback((): PanelMap => {
     if (deckCleared) return {};
     const live: PanelMap = {};
@@ -1603,7 +1616,7 @@ export default function App() {
     if (composeShown) live.compose = panelState("compose");
     if (viewShown) live.view = panelState("view");
     if (showGit) live.git = panelState("git");
-    if (showProgress) live.progress = panelState("progress");
+    if (showProgress && progressProject) live.progress = panelState("progress");
     return live;
   }, [
     deckCleared,
@@ -1617,6 +1630,7 @@ export default function App() {
     viewShown,
     showGit,
     showProgress,
+    progressProject,
     panels,
   ]);
 
@@ -1871,7 +1885,7 @@ export default function App() {
           }}
         />
       )}
-      {gitProject && (
+      {progressProject && (
         <ProgressToggle
           open={showProgress}
           onToggle={() => {
@@ -2334,17 +2348,29 @@ export default function App() {
 
       <Panel
         id="progress"
-        title={`PROGRESS · ${gitProject?.name ?? ""}`}
+        title={
+          showHome ? "PROGRESS" : `PROGRESS · ${progressProject?.name ?? ""}`
+        }
         open={showProgress}
         state={panelState("progress")}
         focused={focusedPanel === "progress"}
-        hidden={deckCleared || !gitProject}
+        hidden={deckCleared || !progressProject}
         onChange={(next) => setPanel("progress", next)}
         onFocus={() => focusPanel("progress")}
         onClose={() => setShowProgress(false)}
         badge={
           // the title bar starts a drag on press, so the control claims it
-          <span onPointerDown={(e) => e.stopPropagation()}>
+          <span
+            className="flex min-w-0 items-center gap-2"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {showHome && progressProject && (
+              <ProgressProjectPicker
+                projects={fleet}
+                value={progressProject.id}
+                onChange={pickProgress}
+              />
+            )}
             <Segmented<ProgressView>
               options={[
                 { value: "chips", label: "Chips" },
@@ -2356,9 +2382,9 @@ export default function App() {
           </span>
         }
       >
-        {progressMounted && gitProject && (
+        {progressMounted && lastProgressProject.current && (
           <ProgressPanel
-            tabs={progressTabs(gitProject, statuses)}
+            tabs={progressTabs(lastProgressProject.current, statuses)}
             view={progressView}
           />
         )}
