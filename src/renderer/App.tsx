@@ -159,12 +159,7 @@ import { useHandControl } from "./hands/use-hand-control";
 import { useHandActions, type HandActions } from "./hands/use-hand-actions";
 import { useVoiceControl } from "./voice/use-voice-control";
 import { fileList } from "./session-screen/composer-logic";
-import {
-  getViewMode,
-  onViewMode,
-  setViewMode,
-  wasAutoFlipped,
-} from "./session-screen/view-mode";
+import { setViewMode, wasAutoFlipped } from "./session-screen/view-mode";
 import { noteAgentStatuses } from "./session-screen/agent-view";
 import {
   isSpeaking,
@@ -1180,10 +1175,6 @@ export default function App() {
     return fileList(ids, terminalWs.kind === "vault" ? "vault" : "code");
   }, [terminalWs, cardGraphs]);
 
-  // re-renders on a view mode change: the floating question stands down for
-  // the session whose screen shows it inline
-  const [, setViewModeRev] = useState(0);
-  useEffect(() => onViewMode(() => setViewModeRev((n) => n + 1)), []);
   // a prompt submitted after a command flipped to the raw terminal is the
   // user done with it, so the screen comes back
   useEffect(
@@ -2508,17 +2499,10 @@ export default function App() {
         const ownKey = showHome
           ? orchestrator && shownTabs(orchestrator, true).tab.key
           : activeKey;
-        // the session screen shows its own question inline while it is up
-        const screenKey =
-          terminalTab &&
-          getViewMode(terminalTab.key) === "screen" &&
-          !panelState("terminal").collapsed
-            ? terminalTab.key
-            : undefined;
         const askable = new Map(
           [...shownAsks].filter(([key]) => !isOtherAgentSession(key)),
         );
-        const prompt = pickAsk(askable, ownKey ?? undefined, screenKey);
+        const prompt = pickAsk(askable, ownKey ?? undefined);
         const ws =
           prompt && workspaces.find((w) => w.id === prompt.workspaceId);
         if (!ws || !prompt) return null;

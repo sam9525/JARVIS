@@ -67,7 +67,7 @@ export function multiSelectKeys(
 /** The question to show, from questions keyed by session key: this screen's
  *  own session first, else the newest open one in the fleet — a question must
  *  not hide behind the current view. `exclude` names a session whose question
- *  is already shown inline elsewhere. */
+ *  must not be picked. */
 export function pickAsk(
   asks: Map<string, AskPrompt>,
   ownKey: string | undefined,
