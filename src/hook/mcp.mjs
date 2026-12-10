@@ -27,78 +27,6 @@ const MODEL_PROPERTY = {
 const agentField = (agent) =>
   agent === "codex" || agent === "antigravity" ? { agent } : {};
 
-const MERGE_STEP =
-  "   Build on a branch feature/<label>: the main tab creates it from develop\n" +
-  "   in its own folder; a worktree session sits on a detached commit, so it\n" +
-  "   runs git switch -c feature/<label> before building. When the build is\n" +
-  "   done, commit, run git rebase develop and run the full tests.\n" +
-  "   When the build is committed and the full tests pass, ask the Manual\n" +
-  '   check gate before you merge: AskUserQuestion, header "Manual check",\n' +
-  "   the list of what I should check by hand in the question, options\n" +
-  '   "Checked, merge" and "Merge, check later". Typed feedback means a check\n' +
-  "   failed: fix it, run the full tests again, then ask this gate again.\n" +
-  "   On either option, fast-forward develop. The main tab runs\n" +
-  "   git checkout develop, then git merge --ff-only <branch>, then deletes\n" +
-  "   the branch. A worktree session runs\n" +
-  "   git -C <main folder> merge --ff-only feature/<label>, with\n" +
-  "   <main folder> from the worktree line, then git switch --detach and\n" +
-  "   git branch -d feature/<label>, since a branch checked out in a worktree\n" +
-  "   cannot be deleted. Do not use finishing-a-development-branch.\n" +
-  "   A worktree session: if the main folder is not on develop, ask; you do not\n" +
-  "   check it out yourself. Also ask when the rebase conflicts beyond what you\n" +
-  "   can resolve with confidence, tests fail after the rebase, or the\n" +
-  "   fast-forward still fails after one more rebase. Ask with AskUserQuestion,\n" +
-  '   header "Merge", the problem in the question, options\n' +
-  '   "Stop here" and "Fix and retry".\n';
-
-const CHECKS_REPORT =
-  "   When the build is merged, end your last message with, for each task\n" +
-  '   line, the line Manual checks: passed (I chose "Checked, merge") or\n' +
-  '   Manual checks: pending (I chose "Merge, check later"), then that\n' +
-  "   task's list of what I should check by hand.\n";
-
-// Before a gate, three review peers read the doc; the user picks which findings to fix.
-const reviewStep = (doc) =>
-  `Review the ${doc} first: open three review peers with peer_open: codex,\n` +
-  `   antigravity, then claude, in that order (no "Open both" question is\n` +
-  `   needed), each told the file path and: read it and the files it\n` +
-  `   touches; report gaps, wrong assumptions about the code, risks and simpler\n` +
-  `   options. Call every peer_wait in the same turn with timeout_seconds 600;\n` +
-  `   if one times out, wait once more, then peer_close it and report it timed\n` +
-  `   out. peer_close every peer that opened. Then ask me with\n` +
-  `   AskUserQuestion, header "Review findings", multiSelect, one option per\n` +
-  `   finding plus "Fix none (Recommended)"; revise the ${doc} only for the\n` +
-  `   findings I choose. If a peer is refused (missing CLI), say so in one\n` +
-  `   line. If a peer is refused for trust, ask me its Trust question right\n` +
-  `   away, before any peer_wait (once for all such peers); on "Trust" call\n` +
-  `   peer_trust and open it again, on "Don't trust" go on without it. Wait\n` +
-  `   for, close and use the peers that did open; skip the review and go on\n` +
-  `   to the gate only if no peer opened.\n   `;
-
-// Plan tasks marked for Antigravity go to a build peer instead of a Claude implementer.
-const PEER_PLAN_MARK =
-  "   Mark a plan task `peer: antigravity` only when it is self-contained (its\n" +
-  "   own files and tests); the Plan gate shows the marks.\n";
-
-const PEER_BUILD_STEP =
-  "   A task marked `peer: antigravity` goes to an Antigravity build peer,\n" +
-  "   opened only after you are on your own feature branch: peer_open with\n" +
-  "   role build, agent antigravity, a label for the task, and as the prompt\n" +
-  "   that task's full text copied verbatim from the plan, told to follow its\n" +
-  "   steps in order; peer_wait with timeout_seconds 1800 (wait once more on a\n" +
-  "   timeout). If the build peer ends failed or still times out after the\n" +
-  "   second wait, peer_close it and give the task to a Claude implementer.\n" +
-  "   Run the task review on git diff HEAD...<branch> exactly as for a Claude\n" +
-  "   implementer. Fix a small finding yourself on your branch after merging\n" +
-  "   the peer's branch with git merge --ff-only <branch>, else git merge\n" +
-  "   --no-ff <branch>. For a larger fix, first merge the first peer's branch\n" +
-  "   and peer_close it, then open a new build peer (it then starts from your\n" +
-  "   HEAD, which includes that work). peer_close the peer once it is merged.\n" +
-  "   If peer_open is refused (missing CLI), say so in one line and give the\n" +
-  "   task to a Claude implementer instead. If it is refused for trust, follow\n" +
-  "   its refusal, and give the task to a Claude implementer only on \"Don't\n" +
-  '   trust". Unmarked tasks go to Claude implementers as usual.\n';
-
 const TOOLS = [
   {
     name: "jarvis_list",
@@ -147,15 +75,13 @@ const TOOLS = [
       "Resuming: when that session has closed (a closed: true row in\n" +
       "jarvis_list), decide whether the request continues its work: the same\n" +
       "to-do task, or a follow-up on its last result. Only then jarvis_launch\n" +
-      "with its label, resume: true and just what is new as prompt: it already\n" +
-      "has the task and the pipeline. If the answer says the prompt is held, the\n" +
+      "with its label, resume: true and just what is new as prompt: it\n" +
+      "already has the task. If the answer says the prompt is held, the\n" +
       "user is answering the resume question: do not send it again. Unrelated\n" +
       "work never resumes.\n" +
       "A working (- [/]) task with no live or resumed session that did it gets\n" +
-      "the full pipeline prompt below, verbatim, plus the line: This task was\n" +
-      "started before; if docs/superpowers/specs has its spec, read it first.\n" +
-      'Never write "follow the pipeline" or "the Spec gate" in place of the\n' +
-      "pipeline text: a session that never received it cannot follow it.\n\n" +
+      "the task prompt below, verbatim, plus the line:\n" +
+      "This task was started before; if docs/superpowers/specs has its spec, read it first.\n\n" +
       "Routing a project task: this applies to every new project task in a code\n" +
       "workspace, a single to-do, a batch, or the send after a note lookup, and\n" +
       "overrides any older guide text that says every task gets a fresh session or\n" +
@@ -173,29 +99,7 @@ const TOOLS = [
       "Never send /clear yourself. If a send says the prompt was typed but not\n" +
       "submitted, check the tab before sending more.\n\n" +
       "To-do task: <task text, verbatim from TODO.md>\n\n" +
-      "Run this pipeline. Stop at each gate and wait for my answer.\n" +
-      "1. Use superpowers:brainstorming to write a spec for this task.\n" +
-      "2. " +
-      reviewStep("spec") +
-      'Gate: ask me with AskUserQuestion, header "Spec", options\n' +
-      '   "Approve" and "Review in browser". "Review in browser" means run\n' +
-      "   interactive-html-review on the spec, then ask this gate again.\n" +
-      "   Typed feedback means revise the spec, then ask this gate again.\n" +
-      '3. On "Approve", use superpowers:writing-plans to write the plan.\n' +
-      PEER_PLAN_MARK +
-      "4. " +
-      reviewStep("plan") +
-      'Gate: the same question with header "Plan", for the plan.\n' +
-      '5. On "Approve", use superpowers:subagent-driven-development to build it.\n' +
-      "   Put this in the prompt of every implementer or fix subagent:\n" +
-      "   Before editing any existing function, class or method, run GitNexus\n" +
-      "   impact on it and pass repo: the name list_repos gives for this\n" +
-      "   project's main folder (call list_repos once). New files, tests and\n" +
-      "   docs need no impact. Report each result in your summary.\n" +
-      "   Run GitNexus detect_changes before each commit.\n" +
-      PEER_BUILD_STEP +
-      MERGE_STEP +
-      CHECKS_REPORT +
+      "The session's pipeline rules take it from there; add only the lines below that apply.\n" +
       "\n" +
       "Working several to-do tasks: when the user asks for all open tasks of one\n" +
       "@project, or several of them, send them in ONE jarvis_send, routed as above,\n" +
@@ -205,34 +109,7 @@ const TOOLS = [
       "To-do tasks:\n" +
       "<task line 1, verbatim from TODO.md>\n" +
       "<task line 2, verbatim from TODO.md>\n\n" +
-      "Run this pipeline. Stop at each gate and wait for my answer.\n" +
-      "1. Use superpowers:brainstorming to decide if these tasks fit one spec.\n" +
-      "   If they do, write one spec for all of them. If not, write no spec yet:\n" +
-      "   end your turn with a message whose first line is Split into N specs.,\n" +
-      "   then one line Spec K: <one-word label> per spec, each followed by its\n" +
-      "   task lines verbatim. Then wait for my next prompt.\n" +
-      "2. " +
-      reviewStep("spec") +
-      'Gate: ask me with AskUserQuestion, header "Spec", options\n' +
-      '   "Approve" and "Review in browser". "Review in browser" means run\n' +
-      "   interactive-html-review on the spec, then ask this gate again.\n" +
-      "   Typed feedback means revise the spec, then ask this gate again.\n" +
-      '3. On "Approve", for each spec in order: use superpowers:writing-plans to write\n' +
-      "   its plan (" +
-      PEER_PLAN_MARK.trim().replace(/\s+/g, " ") +
-      "); " +
-      reviewStep("plan") +
-      'gate with the same question, header "Plan"; on "Approve",\n' +
-      "   use superpowers:subagent-driven-development to build it.\n" +
-      "   Put this in the prompt of every implementer or fix subagent:\n" +
-      "   Before editing any existing function, class or method, run GitNexus\n" +
-      "   impact on it and pass repo: the name list_repos gives for this\n" +
-      "   project's main folder (call list_repos once). New files, tests and\n" +
-      "   docs need no impact. Report each result in your summary.\n" +
-      "   Run GitNexus detect_changes before each commit.\n" +
-      PEER_BUILD_STEP +
-      MERGE_STEP +
-      CHECKS_REPORT +
+      "The session's pipeline rules take it from there; add only the lines below that apply.\n" +
       "\n" +
       "After a to-do send succeeds, mark each sent task line - [/] in TODO.md\n" +
       'with Edit, then call jarvis_todos and fix anything in malformed. "All\n' +
@@ -259,7 +136,7 @@ const TOOLS = [
       'Note lookup for: <task line(s)>. Using your own CLAUDE.md search rules, find the daily notes and wiki pages related to this task. Answer in at most 10 lines, each a fact plus the note path it came from. Answer "nothing relevant" if nothing is.\n\n' +
       'End that turn with one sentence, such as "Asked the vault about the\n' +
       'Working-section task." When its finish wakes you, do not summarise it\n' +
-      "aloud: send the project task, routed as above, with the pipeline\n" +
+      "aloud: send the project task, routed as above, with the task\n" +
       "prompt followed by a line Notes context: and the vault's answer\n" +
       'verbatim. Skip that block when the answer is "nothing relevant", the\n' +
       "lookup failed, or there is no vault workspace.",

@@ -50,6 +50,7 @@ import {
 import { loginShellPath, windowsPath } from "./shell-path";
 import { createOrchestrator, submitPrompt } from "./orchestrate";
 import { createPeerHost } from "./peer-host";
+import { installPipelineRules, pipelineRulesTarget } from "./pipeline-rules";
 import { createTrustAnswers } from "./trust-answers";
 import { readFinishes, writeFinishes } from "./finish-store";
 import { createCommandWait } from "./command-wait";
@@ -1848,6 +1849,10 @@ app.whenReady().then(async () => {
     .on("add", reloadWorkspaces)
     .on("change", reloadWorkspaces)
     .on("error", (err) => console.error("[jarvis] registry watcher:", err));
+  await installPipelineRules(
+    path.join(hookDir, "pipeline-rules.md"),
+    pipelineRulesTarget(os.homedir()),
+  );
   try {
     const guideRewritten = await ensureMainAgent(mainAgent.rootPath);
     // The folder exists now. Watching the folder, not the file, sees TODO.md

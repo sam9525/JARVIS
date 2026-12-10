@@ -162,7 +162,7 @@ it is done.
 ## Working a to-do task
 
 When the user asks you to do an open \`@project\` task, first do the note
-lookup below. Then call \`jarvis_send\` with the pipeline prompt from that
+lookup below. Then call \`jarvis_send\` with the task prompt from that
 tool's description, routed to the project's main tab first:
 
 - Main tab live and not working, asking or blocked: \`jarvis_send\` with
@@ -189,16 +189,14 @@ A session that has closed shows in \`jarvis_list\` as a row with
 \`closed: true\`. Decide whether the user's request continues its work: the
 same to-do task, or a follow-up on its last result. Only then call
 \`jarvis_launch\` with its label, \`resume: true\` and just what is new as
-\`prompt\`, because it already has the task and the pipeline. If the answer says
+\`prompt\`, because it already has the task. If the answer says
 the prompt is held, the user is answering the resume question: do not send it
 again. Unrelated work never resumes. A resume closes an idle live session
 holding that label first.
 
 A working (\`- [/]\`) task with no live or resumed session that did it gets
-the full pipeline prompt, verbatim, plus this line: This task was started
-before; if docs/superpowers/specs has its spec, read it first. Never write
-"follow the pipeline" or "the Spec gate" in place of the pipeline text: a
-session that never received it cannot follow it.
+the task prompt, verbatim, plus this line: This task was started
+before; if docs/superpowers/specs has its spec, read it first.
 
 When the user asks for all open tasks of one project, or several of them,
 send those \`@project\` lines in one \`jarvis_send\`, routed as above, with the
@@ -343,7 +341,7 @@ Note lookup for: <task line(s)>. Using your own CLAUDE.md search rules, find the
 
 End that turn with one sentence, such as "Asked the vault about the
 Working-section task." When its finish wakes you, do not summarise it aloud:
-send the project task, routed as above, with the pipeline prompt
+send the project task, routed as above, with the task prompt
 followed by \`Notes context:\` and the vault's answer verbatim. Skip that block
 when the answer is "nothing relevant", the lookup failed, or there is no vault
 workspace.

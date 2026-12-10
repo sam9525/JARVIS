@@ -280,6 +280,8 @@ describe("ensureMainAgent", () => {
 
   it("the guide tells the agent to open a tab per split spec", () => {
     expect(AGENT_GUIDE).toContain("Split into");
+    expect(AGENT_GUIDE).not.toContain("pipeline prompt");
+    expect(AGENT_GUIDE).not.toContain("follow the pipeline");
     expect(AGENT_GUIDE).toContain("Go on with spec 1 only.");
     expect(AGENT_GUIDE).not.toContain("After spec 1 is built");
     expect(AGENT_GUIDE).not.toContain("writes separate specs one at a time");

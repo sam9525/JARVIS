@@ -192,40 +192,6 @@ describe("mcp.mjs", () => {
     );
   });
 
-  it("both pipeline prompts hand peer-marked tasks to build peers", async () => {
-    const { request } = startMcp(1);
-    const res = await request({ jsonrpc: "2.0", id: 27, method: "tools/list" });
-    const description: string = res.result.tools[1].description;
-    const split = description.indexOf("Working several to-do tasks");
-    const prompts = [description.slice(0, split), description.slice(split)];
-    for (const prompt of prompts) {
-      const flat = prompt.split(/\s+/).join(" ");
-      expect(prompt).toContain("peer: antigravity");
-      expect(prompt).not.toContain("peer: codex");
-      expect(flat).toContain("agent antigravity");
-      expect(flat).toContain("full text copied verbatim from the plan");
-      expect(prompt).toContain("self-contained");
-      expect(prompt).toContain("role build");
-      expect(prompt).toContain("git diff HEAD...<branch>");
-      expect(prompt).toContain("merge --ff-only");
-      expect(prompt).toContain("--no-ff");
-      expect(prompt).toContain("peer_close");
-      expect(prompt).toContain("give the task to a Claude implementer");
-      expect(flat).toContain("only after you are on your own feature branch");
-      expect(flat).toContain(
-        "Fix a small finding yourself on your branch after merging the peer's branch",
-      );
-      expect(flat).toContain(
-        "first merge the first peer's branch and peer_close it",
-      );
-      expect(flat).toContain("it then starts from your HEAD");
-      expect(flat).not.toContain("send fix rounds in a new build peer");
-      expect(flat).toContain(
-        "ends failed or still times out after the second wait, peer_close it and give the task to a Claude implementer",
-      );
-    }
-  });
-
   it("tools/call jarvis_send forwards label", async () => {
     const listener = await fakeListener({ ok: true, session: "2" });
     const { request } = startMcp(listener.port);
@@ -406,24 +372,16 @@ describe("mcp.mjs", () => {
     listener.close();
   });
 
-  it("jarvis_send's description carries the pipeline and the fresh rule", async () => {
+  it("jarvis_send's description carries the routing and the fresh rule", async () => {
     const { request } = startMcp(1);
     const res = await request({ jsonrpc: "2.0", id: 21, method: "tools/list" });
     const description: string = res.result.tools[1].description;
     for (const needle of [
-      "superpowers:brainstorming",
-      "interactive-html-review",
-      "superpowers:writing-plans",
-      "superpowers:subagent-driven-development",
       "fresh: true",
       "@project",
       "To-do tasks:",
-      "Split into N specs.",
-      "Spec K: <one-word label>",
-      "for each spec in order",
       "Use the single-task prompt when only one task is chosen",
       "never share a prompt",
-      "check by hand",
       "- [/]",
       "one sentence naming the workspace and the task",
       "never send a - [/] line",
@@ -433,64 +391,37 @@ describe("mcp.mjs", () => {
     expect(description).not.toContain("Never start a spec before");
   });
 
-  it("jarvis_send's pipelines tell every build subagent to run impact with repo", async () => {
+  it("the description sends task lines, not the pipeline", async () => {
     const { request } = startMcp(1);
-    const res = await request({ jsonrpc: "2.0", id: 41, method: "tools/list" });
+    const res = await request({ jsonrpc: "2.0", id: 47, method: "tools/list" });
     const description: string = res.result.tools[1].description;
-    const impactLine =
-      "Before editing any existing function, class or method, run GitNexus\n" +
-      "   impact on it and pass repo: the name list_repos gives for this\n" +
-      "   project's main folder (call list_repos once). New files, tests and\n" +
-      "   docs need no impact. Report each result in your summary.";
-    expect(description.split(impactLine)).toHaveLength(3);
-    expect(description).toContain("implementer or fix subagent");
-    expect(description).not.toContain("repo: JARVIS");
+    expect(description).toContain(
+      "To-do task: <task text, verbatim from TODO.md>",
+    );
+    expect(description).toContain("To-do tasks:");
+    for (const gone of [
+      "peer_open",
+      "Review findings",
+      "Manual check",
+      "subagent-driven-development",
+      "Run this pipeline",
+      "follow the pipeline",
+    ]) {
+      expect(description).not.toContain(gone);
+    }
   });
 
-  it("jarvis_send's pipelines review each spec and plan with three peers before its gate", async () => {
+  it("the description keeps the started-before line", async () => {
     const { request } = startMcp(1);
-    const res = await request({ jsonrpc: "2.0", id: 45, method: "tools/list" });
+    const res = await request({ jsonrpc: "2.0", id: 48, method: "tools/list" });
     const description: string = res.result.tools[1].description;
-    const flat = description.split(/\s+/).join(" ");
-    expect(description.split("peer_open")).toHaveLength(9);
-    expect(description.split('header "Review findings"')).toHaveLength(5);
-    expect(description.split('"Fix none (Recommended)"')).toHaveLength(5);
-    expect(description.split("peer_wait")).toHaveLength(11);
-    expect(description.split("peer_close")).toHaveLength(15);
-    expect(flat.split("three review peers")).toHaveLength(5);
-    expect(flat).not.toContain("two review peers");
-    expect(flat.split("codex, antigravity, then claude")).toHaveLength(5);
-    expect(flat.split('no "Open both" question is needed')).toHaveLength(5);
-    expect(flat.split("Call every peer_wait in the same turn")).toHaveLength(5);
-    // a peer refused for a missing CLI is reported in one line; the ones that
-    // opened are waited for, closed and used, and the review is skipped only
-    // when none did
-    expect(
-      flat.split("say so in one line. If a peer is refused for trust"),
-    ).toHaveLength(5);
-    expect(
-      flat.split(
-        "skip the review and go on to the gate only if no peer opened",
-      ),
-    ).toHaveLength(5);
-    // a peer refused for trust is asked about, not skipped
-    expect(
-      flat.split("refused for trust, ask me its Trust question"),
-    ).toHaveLength(5);
-    expect(flat.split("If it is refused for trust")).toHaveLength(3);
-    expect(description.split("timeout_seconds 600")).toHaveLength(5);
-    expect(description.split("wait once more,")).toHaveLength(5);
-    const gates = [
-      ...description.matchAll(/header "Spec"/g),
-      ...description.matchAll(/header "Plan"/g),
-    ];
-    expect(gates).toHaveLength(4);
-    for (const gate of gates) {
-      const before = description.slice(0, gate.index);
-      const lastReview = before.lastIndexOf('header "Review findings"');
-      expect(lastReview).toBeGreaterThan(-1);
-      expect(before.lastIndexOf("peer_open")).toBeLessThan(lastReview);
-    }
+    expect(description).toContain(
+      "This task was started before; if docs/superpowers/specs has its spec, read it first.",
+    );
+    expect(description).toContain(
+      "You are in a git worktree of <main folder>.",
+    );
+    expect(description).toContain("Notes context:");
   });
 
   it("jarvis_send tells the agent to confirm a send in a few words, like the guide", async () => {
@@ -504,7 +435,7 @@ describe("mcp.mjs", () => {
     );
   });
 
-  it("jarvis_send's worktree line only names the main folder; both pipelines carry the one merge path", async () => {
+  it("jarvis_send's worktree line only names the main folder", async () => {
     const { request } = startMcp(1);
     const res = await request({ jsonrpc: "2.0", id: 43, method: "tools/list" });
     const description: string = res.result.tools[1].description;
@@ -513,49 +444,6 @@ describe("mcp.mjs", () => {
     expect(description).toContain(
       "You are in a git worktree of <main folder>.",
     );
-    for (const needle of [
-      "Run GitNexus detect_changes before each commit.",
-      "git rebase develop",
-      "git -C <main folder> merge --ff-only feature/<label>",
-      "git switch -c feature/<label>",
-      "git switch --detach",
-      "or the\n   fast-forward still fails after one more rebase",
-      'header "Merge"',
-      '"Stop here" and "Fix and retry"',
-      "finishing-a-development-branch",
-      "git checkout develop, then",
-      "A worktree session: if the main folder is not on develop, ask",
-      "you do not\n   check it out yourself",
-    ]) {
-      expect(description.split(needle)).toHaveLength(3);
-    }
-  });
-
-  it("jarvis_send's pipelines ask a Manual check gate before the merge and report the checks", async () => {
-    const { request } = startMcp(1);
-    const res = await request({ jsonrpc: "2.0", id: 46, method: "tools/list" });
-    const description: string = res.result.tools[1].description;
-    for (const needle of [
-      'header "Manual check"',
-      'options\n   "Checked, merge" and "Merge, check later"',
-      "Manual checks: passed",
-      "Manual checks: pending",
-    ]) {
-      expect(description.split(needle)).toHaveLength(3);
-    }
-    expect(description).not.toContain(
-      "end your last message with a short list",
-    );
-    const gates = [...description.matchAll(/header "Manual check"/g)].map(
-      (m) => m.index,
-    );
-    const merges = [...description.matchAll(/fast-forward develop/g)].map(
-      (m) => m.index,
-    );
-    expect(merges).toHaveLength(2);
-    expect(gates[0]).toBeLessThan(merges[0]);
-    expect(merges[0]).toBeLessThan(gates[1]);
-    expect(gates[1]).toBeLessThan(merges[1]);
   });
 
   it("jarvis_watch says which gates auto mode approved", async () => {
@@ -576,8 +464,6 @@ describe("mcp.mjs", () => {
     for (const needle of [
       "Scratch",
       "fresh: true",
-      "git -C",
-      "--ff-only",
       "Note lookup for:",
       "Notes context:",
       "never by name",
