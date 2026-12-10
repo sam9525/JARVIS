@@ -86,13 +86,31 @@ describe("autoAnswerOutput", () => {
 
   it("answers a multiSelect Review findings question with Fix none", () => {
     const raw = ask([
-      q("Review findings", ["Gap in X", "Fix none (Recommended)", "Risk Y"], {
+      q("Review findings", ["Gap in X", "Fix none", "Risk Y"], {
         multiSelect: true,
       }),
     ]);
     expect(answersOf(raw)).toEqual({
-      "Review findings?": "Fix none (Recommended)",
+      "Review findings?": "Fix none",
     });
+  });
+
+  it("answers every question of a multi-question review call with Fix none", () => {
+    const raw = ask([
+      q("Review findings", ["Gap in X", "Fix none"], { multiSelect: true }),
+      q("Review findings", ["Risk Y", "Fix none"], { multiSelect: true }),
+    ]);
+    expect(answersOf(raw)).toEqual({
+      "Review findings?": "Fix none",
+    });
+  });
+
+  it("leaves the call to the user when one review question lacks Fix none", () => {
+    const raw = ask([
+      q("Review findings", ["Gap in X", "Fix none"], { multiSelect: true }),
+      q("Review findings", ["Risk Y"], { multiSelect: true }),
+    ]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 
   it("leaves a Review findings question with no Fix none option", () => {

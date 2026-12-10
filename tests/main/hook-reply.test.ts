@@ -60,7 +60,7 @@ const reviewGate: RawHookEvent = {
         header: "Review findings",
         question: "Which findings to fix?",
         multiSelect: true,
-        options: [{ label: "Fix none (Recommended)" }, { label: "A gap" }],
+        options: [{ label: "Fix none" }, { label: "A gap" }],
       },
     ],
   },
