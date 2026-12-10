@@ -57,10 +57,11 @@ const installs = (calls: string[]) =>
 describe("updateMcpServers", () => {
   it("updates an outdated npm package", async () => {
     const { calls, deps } = setup({
-      "npm outdated -g --json": outdated({
-        "@upstash/context7-mcp": ["4.6.0", "4.9.8"],
-        typescript: ["5.0.0", "5.9.0"],
-      }),
+      "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+        outdated({
+          "@upstash/context7-mcp": ["4.6.0", "4.9.8"],
+          typescript: ["5.0.0", "5.9.0"],
+        }),
       "npm install -g @upstash/context7-mcp@latest": { code: 0, stdout: "" },
     });
     const result = await updateMcpServers([npm("@upstash/context7-mcp")], deps);
@@ -75,7 +76,10 @@ describe("updateMcpServers", () => {
 
   it("treats npm outdated exit 1 with empty output as unchecked", async () => {
     const { deps } = setup({
-      "npm outdated -g --json": { code: 1, stdout: "" },
+      "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000": {
+        code: 1,
+        stdout: "",
+      },
     });
     expect(await updateMcpServers([npm("gitnexus")], deps)).toEqual({
       checked: false,
@@ -85,7 +89,10 @@ describe("updateMcpServers", () => {
 
   it("offline returns unchecked", async () => {
     const { calls, deps } = setup({
-      "npm outdated -g --json": { code: null, stdout: "" },
+      "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000": {
+        code: null,
+        stdout: "",
+      },
     });
     expect(await updateMcpServers([npm("gitnexus")], deps)).toEqual({
       checked: false,
@@ -96,7 +103,8 @@ describe("updateMcpServers", () => {
 
   it("nothing outdated shows nothing", async () => {
     const { calls, deps } = setup({
-      "npm outdated -g --json": outdated({}),
+      "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+        outdated({}),
     });
     expect(await updateMcpServers([npm("gitnexus")], deps)).toEqual({
       checked: true,
@@ -107,7 +115,10 @@ describe("updateMcpServers", () => {
 
   it("skips a package a process holds", async () => {
     const { calls, deps } = setup(
-      { "npm outdated -g --json": outdated({ gitnexus: ["1.2.0", "1.3.0"] }) },
+      {
+        "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+          outdated({ gitnexus: ["1.2.0", "1.3.0"] }),
+      },
       {
         commandLines: async () => [
           'node "C:\\NPM\\node_modules\\gitnexus\\dist\\cli\\index.js" mcp',
@@ -124,7 +135,10 @@ describe("updateMcpServers", () => {
     // how an npm .cmd shim starts node: "%dp0%\node_modules\..." after a
     // prefix that already ends in a backslash
     const { calls, deps } = setup(
-      { "npm outdated -g --json": outdated({ gitnexus: ["1.2.0", "1.3.0"] }) },
+      {
+        "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+          outdated({ gitnexus: ["1.2.0", "1.3.0"] }),
+      },
       {
         commandLines: async () => [
           '"node"   "C:\\npm\\\\node_modules\\gitnexus\\dist\\cli\\index.js" mcp',
@@ -137,9 +151,10 @@ describe("updateMcpServers", () => {
 
   it("names a package called just mcp by its scope", async () => {
     const { deps } = setup({
-      "npm outdated -g --json": outdated({
-        "@playwright/mcp": ["0.0.85", "0.0.86"],
-      }),
+      "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+        outdated({
+          "@playwright/mcp": ["0.0.85", "0.0.86"],
+        }),
       "npm install -g @playwright/mcp@latest": { code: 0, stdout: "" },
     });
     expect((await updateMcpServers([npm("@playwright/mcp")], deps)).note).toBe(
@@ -150,7 +165,8 @@ describe("updateMcpServers", () => {
   it("does not treat a longer package name as the same folder", async () => {
     const { calls, deps } = setup(
       {
-        "npm outdated -g --json": outdated({ gitnexus: ["1.2.0", "1.3.0"] }),
+        "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+          outdated({ gitnexus: ["1.2.0", "1.3.0"] }),
         "npm install -g gitnexus@latest": { code: 0, stdout: "" },
       },
       {
@@ -165,7 +181,8 @@ describe("updateMcpServers", () => {
 
   it("reports a failed install", async () => {
     const { deps } = setup({
-      "npm outdated -g --json": outdated({ gitnexus: ["1.2.0", "1.3.0"] }),
+      "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+        outdated({ gitnexus: ["1.2.0", "1.3.0"] }),
       "npm install -g gitnexus@latest": { code: 1, stdout: "" },
     });
     expect((await updateMcpServers([npm("gitnexus")], deps)).note).toBe(
@@ -175,7 +192,8 @@ describe("updateMcpServers", () => {
 
   it("never installs a package name npm would not accept", async () => {
     const { calls, deps } = setup({
-      "npm outdated -g --json": outdated({ "x & calc": ["1.0.0", "2.0.0"] }),
+      "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+        outdated({ "x & calc": ["1.0.0", "2.0.0"] }),
     });
     const result = await updateMcpServers([npm("x & calc")], deps);
     expect(installs(calls)).toEqual([]);
@@ -248,10 +266,11 @@ describe("updateMcpServers", () => {
     let clock = 0;
     const { calls, deps } = setup(
       {
-        "npm outdated -g --json": outdated({
-          gitnexus: ["1.0.0", "1.1.0"],
-          "@playwright/mcp": ["0.0.85", "0.0.86"],
-        }),
+        "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+          outdated({
+            gitnexus: ["1.0.0", "1.1.0"],
+            "@playwright/mcp": ["0.0.85", "0.0.86"],
+          }),
         "npm install -g gitnexus@latest": { code: 0, stdout: "" },
       },
       {
@@ -277,11 +296,12 @@ describe("updateMcpServers", () => {
   it("orders sections", async () => {
     const { deps } = setup(
       {
-        "npm outdated -g --json": outdated({
-          a: ["1", "2"],
-          b: ["1", "2"],
-          c: ["1", "2"],
-        }),
+        "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+          outdated({
+            a: ["1", "2"],
+            b: ["1", "2"],
+            c: ["1", "2"],
+          }),
         "npm install -g a@latest": { code: 0, stdout: "" },
         "npm install -g c@latest": { code: 1, stdout: "" },
       },
@@ -290,5 +310,61 @@ describe("updateMcpServers", () => {
     expect(
       (await updateMcpServers([npm("a"), npm("b"), npm("c")], deps)).note,
     ).toBe("MCP servers updated: a 1→2 · skipped b: in use · failed c");
+  });
+
+  it("treats npm's offline error report as unchecked", async () => {
+    // what npm 11 prints when the registry cannot be reached
+    const { calls, deps } = setup({
+      "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000": {
+        code: 1,
+        stdout: '{"error":{"code":"ECONNREFUSED","summary":"request failed"}}',
+      },
+    });
+    expect(await updateMcpServers([npm("gitnexus")], deps)).toEqual({
+      checked: false,
+      note: null,
+    });
+    expect(installs(calls)).toEqual([]);
+  });
+
+  it("gives each version check at most 30 s", async () => {
+    const timeouts: number[] = [];
+    const { deps } = setup({});
+    deps.run = async (_file, _args, timeoutMs) => {
+      timeouts.push(timeoutMs);
+      return { code: 0, stdout: "{}" };
+    };
+    await updateMcpServers([npm("gitnexus")], deps);
+    expect(timeouts).toEqual([30_000]);
+  });
+
+  it("starts no install with under 20 s of the budget left", async () => {
+    const times = [0, 75_000];
+    const { calls, deps } = setup(
+      {
+        "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+          outdated({ gitnexus: ["1.0.0", "1.1.0"] }),
+      },
+      { now: () => times.shift() ?? 90_000 },
+    );
+    expect((await updateMcpServers([npm("gitnexus")], deps)).note).toBe(
+      "MCP servers: not reached: gitnexus",
+    );
+    expect(installs(calls)).toEqual([]);
+  });
+
+  it("installs nothing when the running processes cannot be listed", async () => {
+    const { calls, deps } = setup(
+      {
+        "npm outdated -g --json --fetch-retries=0 --fetch-timeout=15000":
+          outdated({ gitnexus: ["1.0.0", "1.1.0"] }),
+      },
+      { commandLines: async () => null },
+    );
+    expect(await updateMcpServers([npm("gitnexus")], deps)).toEqual({
+      checked: false,
+      note: "MCP servers: not updated: could not list running programs",
+    });
+    expect(installs(calls)).toEqual([]);
   });
 });

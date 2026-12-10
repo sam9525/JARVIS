@@ -1,8 +1,13 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import path from "node:path";
 import type { ListDir, McpTarget, ReadText } from "./mcp-targets";
 
 export const MCP_UPDATE_BUDGET_MS = 90_000;
+/** A version check gets this much of the budget; a slow registry must leave
+ * time for the installs. */
+const CHECK_TIMEOUT_MS = 30_000;
+/** An install started with less than this left would be cut off half-done. */
+const MIN_INSTALL_MS = 20_000;
 
 /** Runs a program; never rejects. A spawn error or a timeout gives code null. */
 export type Run = (
@@ -13,8 +18,9 @@ export type Run = (
 
 export interface UpdateDeps {
   run: Run;
-  /** Every running process's command line. */
-  commandLines: () => Promise<string[]>;
+  /** Every running process's command line, or null when they cannot be
+   * listed (then nothing is installed: an unknown holder is not a free one). */
+  commandLines: () => Promise<string[] | null>;
   now: () => number;
   readText: ReadText;
   listDir: ListDir;
@@ -60,8 +66,9 @@ async function npmPending(
 ): Promise<Pending[] | null> {
   const { code, stdout } = await run(
     "npm",
-    ["outdated", "-g", "--json"],
-    MCP_UPDATE_BUDGET_MS,
+    // npm retries a dead registry for over a minute by default
+    ["outdated", "-g", "--json", "--fetch-retries=0", "--fetch-timeout=15000"],
+    CHECK_TIMEOUT_MS,
   );
   // npm exits 1 whenever anything is outdated, so 1 is a normal answer
   if ((code !== 0 && code !== 1) || stdout.trim() === "") return null;
@@ -71,6 +78,9 @@ async function npmPending(
   } catch {
     return null;
   }
+  // offline, npm still exits 1 with JSON: an {"error": ...} report
+  if (typeof report !== "object" || report === null || "error" in report)
+    return null;
   return targets.flatMap((t) => {
     const entry = report[t.pkg];
     if (!entry?.current || !entry.latest || entry.current === entry.latest)
@@ -95,7 +105,7 @@ async function uvIndexPending(
   const { code, stdout } = await run(
     "uv",
     ["tool", "list", "--outdated"],
-    MCP_UPDATE_BUDGET_MS,
+    CHECK_TIMEOUT_MS,
   );
   if (code !== 0) return null;
   const latest = new Map<string, [string, string]>();
@@ -149,7 +159,7 @@ async function gitPending(
   const { code, stdout } = await deps.run(
     "git",
     ["ls-remote", t.git, "HEAD"],
-    MCP_UPDATE_BUDGET_MS,
+    CHECK_TIMEOUT_MS,
   );
   const remote = /^([0-9a-f]{40})\s/.exec(stdout)?.[1];
   if (installed === null || code !== 0 || !remote) return null;
@@ -209,14 +219,20 @@ export async function updateMcpServers(
   const pending = results.flatMap((r) => r ?? []);
   if (pending.length === 0) return { checked, note: null };
 
-  const running = (await deps.commandLines()).map(norm);
+  const lines = await deps.commandLines();
+  if (lines === null)
+    return {
+      checked: false,
+      note: "MCP servers: not updated: could not list running programs",
+    };
+  const running = lines.map(norm);
   const updated: string[] = [];
   const skipped: string[] = [];
   const failed: string[] = [];
   const notReached: string[] = [];
   for (const p of pending) {
-    const elapsed = deps.now() - start;
-    if (elapsed >= MCP_UPDATE_BUDGET_MS) {
+    const remaining = MCP_UPDATE_BUDGET_MS - (deps.now() - start);
+    if (remaining < MIN_INSTALL_MS) {
       notReached.push(p.name);
       continue;
     }
@@ -226,11 +242,7 @@ export async function updateMcpServers(
       skipped.push(p.name);
       continue;
     }
-    const { code } = await deps.run(
-      p.file,
-      p.args,
-      MCP_UPDATE_BUDGET_MS - elapsed,
-    );
+    const { code } = await deps.run(p.file, p.args, remaining);
     const ok = code === 0 && (p.verify ? await p.verify() : true);
     if (ok) updated.push(`${p.name} ${p.from}→${p.to}`);
     else failed.push(p.name);
@@ -238,43 +250,87 @@ export async function updateMcpServers(
   return { checked, note: noteOf(updated, skipped, failed, notReached) };
 }
 
-/** The real runner: npm is a .cmd on Windows and needs a shell to start. */
+// Windows starts a .cmd (npm itself is npm.cmd) only through a shell, and a
+// timeout that kills only that shell leaves npm writing files underneath the
+// sessions that start next, so the whole tree goes.
+const needsShell = (file: string): boolean =>
+  process.platform === "win32" && (file === "npm" || /\.cmd$/i.test(file));
+
+const killTree = (pid: number | undefined, kill: () => void): void => {
+  if (process.platform === "win32" && pid !== undefined)
+    execFile(
+      "taskkill",
+      ["/pid", String(pid), "/T", "/F"],
+      { windowsHide: true },
+      () => undefined,
+    );
+  else kill();
+};
+
+/** The real runner. Logs every command with its exit code, and stderr when it
+ * fails. Only validated names reach the shell (see NPM_NAME and UV_NAME). */
 export const runProgram: Run = (file, args, timeoutMs) =>
   new Promise((resolve) => {
-    execFile(
-      file,
-      args,
-      {
-        windowsHide: true,
-        timeout: Math.max(1, timeoutMs),
-        shell: process.platform === "win32" && file === "npm",
-        maxBuffer: 16 * 1024 * 1024,
+    // one command string: Node warns (DEP0190) about args beside shell:true
+    // a quoted bare name found on PATH makes cmd hand the batch file the
+    // current folder as %~dp0, and npm.cmd finds npm through %~dp0: quote
+    // only what has a space in it
+    const command = /\s/.test(file) ? `"${file}"` : file;
+    const child = needsShell(file)
+      ? spawn([command, ...args].join(" "), {
+          shell: true,
+          windowsHide: true,
+        })
+      : spawn(file, args, { windowsHide: true });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    let finished = false;
+    child.stdout?.on("data", (d) => (stdout += String(d)));
+    child.stderr?.on("data", (d) => (stderr += String(d)));
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        killTree(child.pid, () => child.kill());
       },
-      (err, stdout) => {
-        const code =
-          err === null
-            ? 0
-            : typeof err.code === "number" && !err.killed
-              ? err.code
-              : null;
-        resolve({ code, stdout: String(stdout ?? "") });
-      },
+      Math.max(1, timeoutMs),
     );
+    const done = (code: number | null) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      const outcome = timedOut
+        ? "timed out"
+        : code === null
+          ? "did not start"
+          : `exit ${code}`;
+      console.log(
+        `[jarvis] mcp-update: ${file} ${args.join(" ")} → ${outcome}`,
+      );
+      if (code !== 0 && stderr.trim())
+        console.error(`[jarvis] mcp-update: ${stderr.trim()}`);
+      resolve({ code: timedOut ? null : code, stdout });
+    };
+    child.on("error", () => done(null));
+    child.on("close", (code) => done(code));
   });
 
-/** Every running process's command line, for the in-use check. */
-export async function runningCommandLines(): Promise<string[]> {
-  const { stdout } =
+/** Every running process's command line for the in-use check, or null when
+ * they cannot be listed. */
+export async function runningCommandLines(): Promise<string[] | null> {
+  const { code, stdout } =
     process.platform === "win32"
       ? await runProgram(
           "powershell.exe",
           [
             "-NoProfile",
             "-Command",
-            "Get-CimInstance Win32_Process | ForEach-Object CommandLine",
+            // UTF-8 out, so a non-ASCII profile path still matches
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object CommandLine",
           ],
           30_000,
         )
       : await runProgram("ps", ["-A", "-o", "command="], 30_000);
-  return stdout.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const lines = stdout.split(/\r?\n/).filter((line) => line.trim() !== "");
+  return code === 0 && lines.length > 0 ? lines : null;
 }
