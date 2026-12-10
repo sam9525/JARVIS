@@ -43,9 +43,16 @@ interface Pending {
 const NPM_NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
 const UV_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-const shortName = (pkg: string): string => pkg.replace(/^@[^/]+\//, "");
+// the scope goes, unless the name left says nothing on its own (@playwright/mcp)
+const shortName = (pkg: string): string => {
+  const scoped = /^@([^/]+)\/(.+)$/.exec(pkg);
+  if (!scoped) return pkg;
+  return scoped[2] === "mcp" ? scoped[1] : scoped[2];
+};
 
-const norm = (p: string): string => p.replace(/\\/g, "/").toLowerCase();
+// npm shims start node with "%dp0%\node_modules", so a real command line can
+// hold `npm\\node_modules`: runs of separators collapse to one
+const norm = (p: string): string => p.replace(/[\\/]+/g, "/").toLowerCase();
 
 async function npmPending(
   targets: Extract<McpTarget, { kind: "npm" }>[],

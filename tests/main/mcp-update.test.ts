@@ -120,6 +120,33 @@ describe("updateMcpServers", () => {
     expect(installs(calls)).toEqual([]);
   });
 
+  it("skips a package whose command line doubles a backslash", async () => {
+    // how an npm .cmd shim starts node: "%dp0%\node_modules\..." after a
+    // prefix that already ends in a backslash
+    const { calls, deps } = setup(
+      { "npm outdated -g --json": outdated({ gitnexus: ["1.2.0", "1.3.0"] }) },
+      {
+        commandLines: async () => [
+          '"node"   "C:\\npm\\\\node_modules\\gitnexus\\dist\\cli\\index.js" mcp',
+        ],
+      },
+    );
+    await updateMcpServers([npm("gitnexus")], deps);
+    expect(installs(calls)).toEqual([]);
+  });
+
+  it("names a package called just mcp by its scope", async () => {
+    const { deps } = setup({
+      "npm outdated -g --json": outdated({
+        "@playwright/mcp": ["0.0.85", "0.0.86"],
+      }),
+      "npm install -g @playwright/mcp@latest": { code: 0, stdout: "" },
+    });
+    expect((await updateMcpServers([npm("@playwright/mcp")], deps)).note).toBe(
+      "MCP servers updated: playwright 0.0.85→0.0.86",
+    );
+  });
+
   it("does not treat a longer package name as the same folder", async () => {
     const { calls, deps } = setup(
       {
@@ -242,7 +269,7 @@ describe("updateMcpServers", () => {
     expect(MCP_UPDATE_BUDGET_MS).toBe(90_000);
     expect(result).toEqual({
       checked: true,
-      note: "MCP servers updated: gitnexus 1.0.0→1.1.0 · not reached: mcp",
+      note: "MCP servers updated: gitnexus 1.0.0→1.1.0 · not reached: playwright",
     });
     expect(installs(calls)).toEqual(["npm install -g gitnexus@latest"]);
   });
