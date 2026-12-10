@@ -1,4 +1,6 @@
+import { promises as fs } from "node:fs";
 import path from "node:path";
+import type { Run } from "./mcp-update";
 
 /** Something a daily update can bring to its latest version. `dir` is the
  * install folder, which a running server's command line contains. */
@@ -16,6 +18,34 @@ export interface TargetPaths {
 export type ReadText = (file: string) => Promise<string | null>;
 /** A folder's entry names, or [] when it is missing. */
 export type ListDir = (dir: string) => Promise<string[]>;
+
+export const readTextOrNull: ReadText = (file) =>
+  fs.readFile(file, "utf8").catch(() => null);
+
+export const listDirectory: ListDir = (dir) => fs.readdir(dir).catch(() => []);
+
+const PATH_TIMEOUT_MS = 15_000;
+
+/** Where npm and uv put their programs. A tool that is missing gives "",
+ * which matches no command. */
+export async function targetPaths(
+  run: Run,
+  platform: NodeJS.Platform = process.platform,
+): Promise<TargetPaths> {
+  const ask = async (file: string, args: string[]) => {
+    const { code, stdout } = await run(file, args, PATH_TIMEOUT_MS);
+    return code === 0 ? stdout.trim() : "";
+  };
+  const [npmPrefix, uvBin, uvToolDir] = await Promise.all([
+    ask("npm", ["prefix", "-g"]),
+    ask("uv", ["tool", "dir", "--bin"]),
+    ask("uv", ["tool", "dir"]),
+  ]);
+  // npm puts Windows shims in the prefix itself, POSIX links in <prefix>/bin
+  const npmBin =
+    npmPrefix && platform !== "win32" ? path.join(npmPrefix, "bin") : npmPrefix;
+  return { npmBin, uvBin, uvToolDir };
+}
 
 const asObject = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value)

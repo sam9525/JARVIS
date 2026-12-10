@@ -149,6 +149,19 @@ import {
   transcriptDir,
   writeBriefing,
 } from "./briefing";
+import { dailyMcpUpdate } from "./mcp-update-day";
+import {
+  listDirectory,
+  mcpCommands,
+  readTextOrNull,
+  resolveTargets,
+  targetPaths,
+} from "./mcp-targets";
+import {
+  runningCommandLines,
+  runProgram,
+  updateMcpServers,
+} from "./mcp-update";
 import {
   HEARTBEAT_MS,
   hasSessionTranscript,
@@ -630,6 +643,14 @@ app.whenReady().then(async () => {
   const send = (channel: string, payload: unknown, ...rest: unknown[]) => {
     if (win.isDestroyed() || win.webContents.isDestroyed()) return;
     win.webContents.send(channel, payload, ...rest);
+  };
+
+  // the daily MCP update's line, kept for a renderer that loads after it was sent
+  let mcpNote: string | null = null;
+  ipcMain.handle("get-mcp-update", () => mcpNote);
+  const showMcpNote = (note: string | null) => {
+    mcpNote = note;
+    send("mcp-update", note);
   };
 
   ipcMain.handle("get-todos", () => todoStore.list());
@@ -1879,6 +1900,28 @@ app.whenReady().then(async () => {
     );
     // a resumed conversation keeps the guide it loaded, so a rewrite starts fresh
     const resume = hasHistory && !guideRewritten;
+    // before the main agent and the restored sessions start their MCP servers,
+    // so none of them holds a file the update replaces
+    await dailyMcpUpdate({
+      userData,
+      today: todayLocal(),
+      resolve: async () =>
+        resolveTargets(
+          await mcpCommands(os.homedir(), readTextOrNull),
+          await targetPaths(runProgram),
+          readTextOrNull,
+          listDirectory,
+        ),
+      update: (targets) =>
+        updateMcpServers(targets, {
+          run: runProgram,
+          commandLines: runningCommandLines,
+          now: Date.now,
+          readText: readTextOrNull,
+          listDir: listDirectory,
+        }),
+      show: showMcpNote,
+    });
     const briefing = await readBriefing(userData);
     const notesDir = briefing.notesDir;
     // the vault workspace reads the note; without one there is no one to ask

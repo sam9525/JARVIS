@@ -74,6 +74,11 @@ const api = {
     ipcRenderer.invoke("todo-op", op),
   onTodos: (cb: (l: TodoList) => void) => subscribe<[TodoList]>("todos", cb),
   onShowTodos: (cb: () => void) => subscribe<[]>("show-todos", cb),
+  // the daily MCP server update's one line, or null once there is nothing to say
+  getMcpUpdate: (): Promise<string | null> =>
+    ipcRenderer.invoke("get-mcp-update"),
+  onMcpUpdate: (cb: (note: string | null) => void) =>
+    subscribe<[string | null]>("mcp-update", cb),
   // tasks a session proposed through jarvis_todo_add, waiting on the user
   getTodoProposals: (): Promise<TodoProposal[]> =>
     ipcRenderer.invoke("get-todo-proposals"),

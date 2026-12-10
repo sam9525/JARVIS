@@ -56,6 +56,7 @@ import {
   openSessionTab,
   type NoticeAction,
 } from "./terminal/tab-actions";
+import { mcpNotice } from "./terminal/mcp-notice";
 import FleetGraph from "./graph/FleetGraph";
 import Ring from "./home/Ring";
 import Segmented from "./ui/Segmented";
@@ -1088,6 +1089,16 @@ export default function App() {
   // the session the home screen pins, and the only one voice talks to
   const orchestrator =
     workspaces.find((w) => w.isSelf) ?? workspaces[0] ?? null;
+
+  // the daily MCP update reports on the main tab; the main process keeps the
+  // line, so a window that loads after it was sent still shows it
+  const mainId = orchestrator?.id ?? null;
+  useEffect(() => {
+    const receive = (note: string | null) =>
+      setTerminalNotice((n) => mcpNotice(n, note, mainId));
+    window.jarvis.getMcpUpdate().then(receive).catch(console.error);
+    return window.jarvis.onMcpUpdate(receive);
+  }, [mainId]);
 
   // The rail, the cards and the ring are graph views, and the main agent has
   // no graph. You reach its session from home, which already pins it.

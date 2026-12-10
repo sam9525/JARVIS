@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import path from "node:path";
 import {
   mcpCommands,
+  targetPaths,
   resolveTargets,
   type ListDir,
   type ReadText,
@@ -175,5 +176,41 @@ describe("resolveTargets", () => {
     expect(targets.map((t) => (t.kind === "npm" ? t.pkg : t.tool))).toEqual([
       "gitnexus",
     ]);
+  });
+});
+
+describe("targetPaths", () => {
+  const run =
+    (answers: Record<string, string>) =>
+    async (file: string, args: string[]) => {
+      const out = answers[[file, ...args].join(" ")];
+      return out === undefined
+        ? { code: null, stdout: "" }
+        : { code: 0, stdout: out };
+    };
+
+  it("asks npm and uv where they install", async () => {
+    const answers = {
+      "npm prefix -g": "C:\\Users\\u\\AppData\\Roaming\\npm\r\n",
+      "uv tool dir --bin": "C:\\Users\\u\\.local\\bin\n",
+      "uv tool dir": "C:\\Users\\u\\AppData\\Roaming\\uv\\tools\n",
+    };
+    expect(await targetPaths(run(answers), "win32")).toEqual({
+      npmBin: "C:\\Users\\u\\AppData\\Roaming\\npm",
+      uvBin: "C:\\Users\\u\\.local\\bin",
+      uvToolDir: "C:\\Users\\u\\AppData\\Roaming\\uv\\tools",
+    });
+    expect(
+      (await targetPaths(run({ "npm prefix -g": "/usr/local\n" }), "darwin"))
+        .npmBin,
+    ).toBe(path.join("/usr/local", "bin"));
+  });
+
+  it("leaves a folder empty when its tool is missing", async () => {
+    expect(await targetPaths(run({}), "win32")).toEqual({
+      npmBin: "",
+      uvBin: "",
+      uvToolDir: "",
+    });
   });
 });

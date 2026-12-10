@@ -94,6 +94,8 @@ beforeEach(() => {
     getTodos: () => Promise.resolve(LIST),
     todoOp,
     onTodos: () => () => undefined,
+    getMcpUpdate: () => Promise.resolve(null),
+    onMcpUpdate: () => () => undefined,
     getTodoProposals: () => Promise.resolve([]),
     onTodoProposals: () => () => undefined,
     onUserSubmitted: () => () => undefined,
