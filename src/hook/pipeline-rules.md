@@ -126,7 +126,8 @@ For the spec, and again for the plan:
 6. Ask me with AskUserQuestion, every question header "Review findings",
    multiSelect: Fix findings first, each label ending in (Recommended), then
    Optional ones. Each question has 3 findings at most plus an option
-   "Fix none". At most 4 questions; the question text says Must fix or Worth
-   a look. Findings that do not fit, and every Skip finding, go in your
+   "Fix none". At most 4 questions; every question's text is unique, because
+   answers are keyed by question text: "Must fix (1 of 2)", "Must fix (2 of
+   2)", "Worth a look". Findings that do not fit, and every Skip finding, go in your
    message with their reasons.
 7. Revise the doc only for the findings I choose.

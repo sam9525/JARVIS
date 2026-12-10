@@ -99,8 +99,6 @@ const TOOLS = [
       "Never send /clear yourself. If a send says the prompt was typed but not\n" +
       "submitted, check the tab before sending more.\n\n" +
       "To-do task: <task text, verbatim from TODO.md>\n\n" +
-      "The session's pipeline rules take it from there; add only the lines below that apply.\n" +
-      "\n" +
       "Working several to-do tasks: when the user asks for all open tasks of one\n" +
       "@project, or several of them, send them in ONE jarvis_send, routed as above,\n" +
       "with the prompt below, each task line copied in verbatim.\n" +
@@ -109,8 +107,8 @@ const TOOLS = [
       "To-do tasks:\n" +
       "<task line 1, verbatim from TODO.md>\n" +
       "<task line 2, verbatim from TODO.md>\n\n" +
-      "The session's pipeline rules take it from there; add only the lines below that apply.\n" +
-      "\n" +
+      "Add the worktree line, the started-before line and the Notes context block\n" +
+      "only when they apply; the session's pipeline rules do the rest.\n\n" +
       "After a to-do send succeeds, mark each sent task line - [/] in TODO.md\n" +
       'with Edit, then call jarvis_todos and fix anything in malformed. "All\n' +
       'open tasks" means the - [ ] lines only; never send a - [/] line as part\n' +

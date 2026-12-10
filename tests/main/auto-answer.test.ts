@@ -97,11 +97,18 @@ describe("autoAnswerOutput", () => {
 
   it("answers every question of a multi-question review call with Fix none", () => {
     const raw = ask([
-      q("Review findings", ["Gap in X", "Fix none"], { multiSelect: true }),
-      q("Review findings", ["Risk Y", "Fix none"], { multiSelect: true }),
+      q("Review findings", ["Gap in X", "Fix none"], {
+        multiSelect: true,
+        question: "Must fix (1 of 2)",
+      }),
+      q("Review findings", ["Risk Y", "Fix none"], {
+        multiSelect: true,
+        question: "Must fix (2 of 2)",
+      }),
     ]);
     expect(answersOf(raw)).toEqual({
-      "Review findings?": "Fix none",
+      "Must fix (1 of 2)": "Fix none",
+      "Must fix (2 of 2)": "Fix none",
     });
   });
 

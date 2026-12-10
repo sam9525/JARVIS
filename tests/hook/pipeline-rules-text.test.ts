@@ -46,6 +46,18 @@ describe("pipeline rules file text", () => {
     expect(rules).toContain("Do not use finishing-a-development-branch");
   });
 
+  it.each([
+    "superpowers:brainstorming",
+    "superpowers:writing-plans",
+    "superpowers:subagent-driven-development",
+    "interactive-html-review",
+    "check by hand",
+    "--ff-only",
+    "git rebase develop",
+  ])("pins %s", (text) => {
+    expect(rules).toContain(text);
+  });
+
   it("runs the second opinion with two differently labelled peers", () => {
     expect(rules).toContain("Fix, Optional or Skip");
     expect(rules).toContain("agent claude with label verdict-claude");
