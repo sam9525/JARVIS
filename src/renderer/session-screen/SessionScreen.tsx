@@ -150,8 +150,18 @@ function Item({
           </button>
         </div>
       );
-    case "tool":
+    case "tool": {
+      const spoken =
+        item.name === "mcp__jarvis__jarvis_say" ? item.input.text : undefined;
+      if (typeof spoken === "string" && spoken.trim() !== "") {
+        return (
+          <div className="max-w-[92%] whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-ink">
+            {spoken.trim()}
+          </div>
+        );
+      }
       return <ToolRow item={item} onOpenGit={onOpenGit} />;
+    }
     case "task":
       return <TaskRow item={item} />;
   }
