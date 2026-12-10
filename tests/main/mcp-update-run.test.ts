@@ -56,13 +56,14 @@ describe("runProgram", () => {
       const cmd = path.join(dir, "slow.cmd");
       await fs.writeFile(
         cmd,
-        `@"${node}" -e "setTimeout(()=>require('fs').writeFileSync('${marker}','x'),4000)"\r\n`,
+        `@"${node}" -e "setTimeout(()=>require('fs').writeFileSync('${marker}','x'),6000)"\r\n`,
       );
-      const result = await runProgram(cmd, [], 1_000);
+      // killed at 2 s, so node is surely running; it would write at about 6 s
+      const result = await runProgram(cmd, [], 2_000);
       expect(result.code).toBeNull();
-      await new Promise((r) => setTimeout(r, 5_000));
+      await new Promise((r) => setTimeout(r, 6_000));
       expect(existsSync(marker)).toBe(false);
     },
-    15_000,
+    20_000,
   );
 });

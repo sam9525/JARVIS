@@ -256,15 +256,24 @@ export async function updateMcpServers(
 const needsShell = (file: string): boolean =>
   process.platform === "win32" && (file === "npm" || /\.cmd$/i.test(file));
 
-const killTree = (pid: number | undefined, kill: () => void): void => {
+/** Ends the process and every child, then calls `then`: on Windows only once
+ * taskkill has finished, so the caller never goes on while npm still runs. */
+const killTree = (
+  pid: number | undefined,
+  kill: () => void,
+  then: () => void,
+): void => {
   if (process.platform === "win32" && pid !== undefined)
     execFile(
       "taskkill",
       ["/pid", String(pid), "/T", "/F"],
       { windowsHide: true },
-      () => undefined,
+      () => then(),
     );
-  else kill();
+  else {
+    kill();
+    then();
+  }
 };
 
 /** The real runner. Logs every command with its exit code, and stderr when it
@@ -291,7 +300,11 @@ export const runProgram: Run = (file, args, timeoutMs) =>
     const timer = setTimeout(
       () => {
         timedOut = true;
-        killTree(child.pid, () => child.kill());
+        killTree(
+          child.pid,
+          () => child.kill(),
+          () => done(null),
+        );
       },
       Math.max(1, timeoutMs),
     );
@@ -311,8 +324,14 @@ export const runProgram: Run = (file, args, timeoutMs) =>
         console.error(`[jarvis] mcp-update: ${stderr.trim()}`);
       resolve({ code: timedOut ? null : code, stdout });
     };
-    child.on("error", () => done(null));
-    child.on("close", (code) => done(code));
+    // after a timeout the shell closes before its children are gone, so the
+    // kill's own completion ends the run instead
+    child.on("error", () => {
+      if (!timedOut) done(null);
+    });
+    child.on("close", (code) => {
+      if (!timedOut) done(code);
+    });
   });
 
 /** Every running process's command line for the in-use check, or null when
