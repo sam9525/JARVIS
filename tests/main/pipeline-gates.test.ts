@@ -10,8 +10,7 @@ import { PIPELINE_STEPS } from "../../src/shared/types";
 
 const WINDOW = 300;
 
-const prompts = readFileSync("src/hook/mcp.mjs", "utf8")
-  .replace(/['"`]\s*\+\s*\n\s*['"`]/g, "")
+const prompts = readFileSync("src/hook/pipeline-rules.md", "utf8")
   .replace(/\n/g, " ")
   .replace(/\s+/g, " ");
 
@@ -26,7 +25,7 @@ function windowsFor(gate: string): string[] {
   return windows;
 }
 
-describe("pipeline gates match the pipeline prompt in mcp.mjs", () => {
+describe("pipeline gates match the pipeline rules file", () => {
   it.each([SPEC_GATE, MANUAL_CHECK_GATE])(
     "%s: header and every option sit in one window",
     (gate) => {
