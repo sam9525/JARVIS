@@ -98,15 +98,15 @@ describe("AskPanel multi-select", () => {
     expect((el("ask-send") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("Send on a lone multi-select question presses Submit, then Submit answers", async () => {
+  it("Send on a lone multi-select question presses Submit once, with no review Enter", async () => {
     const onAnswer = vi.fn();
     await mount(prompt([fruit()]), onAnswer);
     await click("ask-option-0");
     await click("ask-option-2");
     await click("ask-send");
     const writes = onAnswer.mock.lastCall?.[0] as string[];
-    expect(writes).toEqual([...multiSelectKeys([0, 2], 3), "\r"]);
-    expect(writes.slice(-2)).toEqual(["\r", "\r"]);
+    expect(writes).toEqual(multiSelectKeys([0, 2], 3));
+    expect(writes.slice(-2)).not.toEqual(["\r", "\r"]);
   });
 
   it("Send on an earlier question moves on with the ticks cleared", async () => {
@@ -139,7 +139,7 @@ describe("AskPanel multi-select", () => {
     it("with no ticks and no text is unchanged", () => {
       expect(multiSelectKeys([], 3)).toEqual([
         ...rep(D, 6),
-        ...rep(U, 5),
+        ...rep(U, 4),
         ...rep(D, 4),
         "\r",
       ]);
@@ -149,7 +149,7 @@ describe("AskPanel multi-select", () => {
     it("walks to the Type something row, writes the text whole, then Next", () => {
       expect(multiSelectKeys([0], 3, "hi")).toEqual([
         ...rep(D, 6),
-        ...rep(U, 5),
+        ...rep(U, 4),
         " ",
         ...rep(D, 3),
         "hi",
@@ -161,7 +161,7 @@ describe("AskPanel multi-select", () => {
     it("counts from the last ticked row to the Type something row", () => {
       expect(multiSelectKeys([2], 3, "hi")).toEqual([
         ...rep(D, 6),
-        ...rep(U, 5),
+        ...rep(U, 4),
         ...rep(D, 2),
         " ",
         D,
@@ -174,7 +174,7 @@ describe("AskPanel multi-select", () => {
     it("walks from the top to the Type something row with no ticks", () => {
       expect(multiSelectKeys([], 3, "hi")).toEqual([
         ...rep(D, 6),
-        ...rep(U, 5),
+        ...rep(U, 4),
         ...rep(D, 3),
         "hi",
         D,
@@ -191,16 +191,20 @@ describe("AskPanel multi-select", () => {
     expect(onAnswer).toHaveBeenLastCalledWith(multiSelectKeys([], 3, "a b"));
   });
 
-  it("the last question's full keys end with the review Enter", async () => {
+  it("the last of several questions' full keys end with the review Enter", async () => {
     const onAnswer = vi.fn();
-    await mount(prompt([fruit()]), onAnswer);
+    await mount(
+      prompt([question(false, ["Tea", "Coffee"]), fruit()]),
+      onAnswer,
+    );
+    await click("ask-option-0");
     await click("ask-option-1");
     await type("x");
     await click("ask-send");
     const D = "\x1b[B";
     expect(onAnswer).toHaveBeenLastCalledWith([
       ...Array<string>(6).fill(D),
-      ...Array<string>(5).fill("\x1b[A"),
+      ...Array<string>(4).fill("\x1b[A"),
       D,
       " ",
       D,

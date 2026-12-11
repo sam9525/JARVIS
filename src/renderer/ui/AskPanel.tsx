@@ -35,12 +35,14 @@ export function answerKeys(index: number, options: number): string {
 }
 
 /**
- * The PTY writes for one multi-select answer, one key per entry. Rows are the
- * options, then "Type something", "Next" (or "Submit" on the last question)
- * and "Chat about this". Up on the first row wraps but Down clamps on the
- * last, so the walk homes by going to the bottom and back up. Space toggles a
- * row; text typed on the "Type something" row counts without a Space; Enter
- * on "Next" or "Submit" submits the question.
+ * The PTY writes for one multi-select answer, one key per entry, for the
+ * Claude Code 2.1.341 picker. Rows are the options, then "Type something
+ * else", then "Next" (or "Submit" on a lone question). Down clamps on the
+ * last row and Up on the first wraps to "Type something else", so the walk
+ * homes by going to the bottom and exactly back up to the first option.
+ * Space toggles an option, but on "Type something else" it ticks the row and
+ * becomes its text; printable keys go into that row from anywhere, so typed
+ * text needs no Space. Enter on "Next" or "Submit" submits the question.
  */
 export function multiSelectKeys(
   ticked: number[],
@@ -51,7 +53,7 @@ export function multiSelectKeys(
   const next = options + 1;
   const keys: string[] = [
     ...Array<string>(options + 3).fill(down),
-    ...Array<string>(options + 2).fill("\x1b[A"),
+    ...Array<string>(next).fill("\x1b[A"),
   ];
   let row = 0;
   for (const i of [...ticked].sort((a, b) => a - b)) {
@@ -182,14 +184,13 @@ export default function AskPanel({
     setTyped("");
     advance();
   };
-  // a multi-select question's last row on the last question opens the review
-  // screen even when it is the only question, so it always needs that Enter
+  // a lone multi-select question submits on its "Submit" row; only the last
+  // of several opens the review screen that needs the extra Enter
   const sendTicked = () => {
-    const review = last ? ["\r"] : [];
     const text = typed.replace(/[\r\n]+/g, " ").trim() || undefined;
     onAnswer([
       ...multiSelectKeys([...ticked], q.options.length, text),
-      ...review,
+      ...submit,
     ]);
     setTyped("");
     advance();

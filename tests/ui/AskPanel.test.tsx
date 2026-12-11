@@ -251,7 +251,7 @@ describe("AskPanel", () => {
   it("walks a multi-select list to the bottom, up to the top, ticks, then Next", () => {
     const D = "\x1b[B";
     const U = "\x1b[A";
-    const home = [...Array(6).fill(D), ...Array(5).fill(U)];
+    const home = [...Array(6).fill(D), ...Array(4).fill(U)];
     expect(multiSelectKeys([0, 2], 3)).toEqual([
       ...home,
       " ",
