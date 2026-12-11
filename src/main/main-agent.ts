@@ -538,7 +538,7 @@ export const dailyBriefPrompt = (
   "the step the thread names as what would finish it. A merge whose report says " +
   "`Manual checks: pending` does not finish it; it stays open until the user " +
   "confirms those checks. Other work finished in the same session, waiting on " +
-  "an approval, and the tab being open or closed never finish it. A block " +
+  "an approval, and the tab being open or closed never finish it. Each `Manual checks:` line counts only for its own task. A block " +
   "ending in a `waiting:` line is not finished. A block cut short (it shows ` … `) " +
   "that shows a merge but no `Manual checks:` line is unclear. Keep the thread " +
   "when its block says `missing`, `empty` or `invalid session id`, or is " +
