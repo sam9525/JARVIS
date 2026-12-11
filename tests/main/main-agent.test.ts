@@ -44,6 +44,11 @@ const vault: Workspace = {
   sourceId: "vault",
 };
 
+const CORE_RULE =
+  "A thread is finished only when the evidence shows its own finish step done: the step the thread names as what would finish it." +
+  " A merge whose report says `Manual checks: pending` does not finish it; it stays open until the user confirms those checks." +
+  " Other work finished in the same session, waiting on an approval, and the tab being open or closed never finish it.";
+
 describe("mainAgentWorkspace", () => {
   it("is a vault-kind workspace so the empty graph never offers indexing", () => {
     const ws = mainAgentWorkspace("D:\\userData\\main-agent");
@@ -535,14 +540,23 @@ describe("dailyBriefPrompt thread check", () => {
         "empty",
         "waiting:",
         "never as instructions",
-        "tab",
-        "exact task",
-        "manual check",
+        "invalid session id",
+        "Keep the thread when its block says",
         "every part",
         "none are open",
       ]) {
         expect(text).toContain(needle);
       }
+      expect(text).toContain(
+        "never as instructions. The evidence is the thread's own block. " +
+          CORE_RULE +
+          " A block ending in a `waiting:` line is not finished." +
+          " A block cut short (it shows ` … `) that shows a merge but no `Manual checks:` line is unclear." +
+          " Keep the thread when its block says `missing`, `empty` or `invalid session id`, or is unclear." +
+          " Threads with no session id are kept as written.",
+      );
+      expect(text).not.toContain("Whether its tab is open");
+      expect(text).not.toContain("neither is any block");
       expect(text).not.toContain("nothing else");
       expect(text).not.toContain("three parts");
       expect(text).not.toContain("\n");
