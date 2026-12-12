@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { rulesVersion } from "../../src/main/pipeline-rules";
 
 const rules = readFileSync("src/hook/pipeline-rules.md", "utf8").replace(
   /\s+/g,
@@ -62,5 +64,31 @@ describe("pipeline rules file text", () => {
     expect(rules).toContain("Fix, Optional or Skip");
     expect(rules).toContain("agent claude with label verdict-claude");
     expect(rules).toContain("agent antigravity with label verdict-agy");
+  });
+
+  it("tells subagents to ignore the file", () => {
+    expect(rules).toContain(
+      "If you were started as a subagent (by the Agent or Task tool), ignore this whole file.",
+    );
+  });
+
+  it("tells build subagents not to run the pipeline", () => {
+    expect(rules).toContain(
+      "You are a build subagent: do not run the JARVIS pipeline.",
+    );
+  });
+
+  // A reminder, not a guarantee: when this hash changes, raise the version line
+  // in src/hook/pipeline-rules.md too, or installed copies keep the old rules.
+  it("pins the rules version to the rules text", () => {
+    const raw = readFileSync("src/hook/pipeline-rules.md", "utf8").replace(
+      /\r\n/g,
+      "\n",
+    );
+    const hash = createHash("sha256").update(raw).digest("hex");
+    expect({ version: rulesVersion(raw), hash }).toEqual({
+      version: 1,
+      hash: "941a6574303380b103e1fa1a3aaf356d1ed7572a5bdf95d28db59a30f52c567d",
+    });
   });
 });

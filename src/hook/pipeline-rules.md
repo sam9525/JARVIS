@@ -1,9 +1,15 @@
+<!-- jarvis-rules-version: 1 -->
+
 # JARVIS pipeline
 
-Written by JARVIS from its repo at every start; edits here are overwritten.
+Written by JARVIS at start; a JARVIS with a higher version replaces it. To
+restore it, delete this file and restart JARVIS.
 
 Follow this file only when your tools include `mcp__peer__peer_open`. Without
 it, ignore this whole file.
+
+If you were started as a subagent (by the Agent or Task tool), ignore this whole
+file.
 
 ## When it applies
 
@@ -40,7 +46,7 @@ Stop at each gate and wait for my answer.
    Gate: the same question with header "Plan", for the plan.
 5. On "Approve", use superpowers:subagent-driven-development to build it.
    Put this in the prompt of every implementer or fix subagent:
-   Before editing any existing function, class or method, run GitNexus
+   You are a build subagent: do not run the JARVIS pipeline. Before editing any existing function, class or method, run GitNexus
    impact on it and pass repo: the name list_repos gives for this project's
    main folder (call list_repos once). New files, tests and docs need no
    impact. Report each result in your summary. Run GitNexus detect_changes

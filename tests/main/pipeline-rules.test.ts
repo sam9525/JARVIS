@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   installPipelineRules,
   pipelineRulesTarget,
+  rulesVersion,
 } from "../../src/main/pipeline-rules";
 
-const RULES_CONTENT = "# JARVIS Pipeline Rules\n\nFollow the pipeline.\n";
+const RULES_CONTENT =
+  "<!-- jarvis-rules-version: 2 -->\n# JARVIS Pipeline Rules\n\nFollow the pipeline.\n";
 
 let tmpRoot: string;
 let homeDir: string;
@@ -20,6 +22,13 @@ beforeEach(async () => {
   sourceFile = path.join(tmpRoot, "source.md");
   await fs.writeFile(sourceFile, RULES_CONTENT, "utf8");
 });
+
+async function writeTarget(text: string): Promise<string> {
+  const target = pipelineRulesTarget(homeDir);
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.writeFile(target, text, "utf8");
+  return target;
+}
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -34,6 +43,15 @@ describe("pipelineRulesTarget", () => {
   });
 });
 
+describe("rulesVersion", () => {
+  it("reads the comment line", () =>
+    expect(rulesVersion("<!-- jarvis-rules-version: 7 -->\n# x")).toBe(7));
+  it("reads a version from a CRLF file", () =>
+    expect(rulesVersion("<!-- jarvis-rules-version: 7 -->\r\n# x")).toBe(7));
+  it("ignores the marker in prose", () =>
+    expect(rulesVersion("see jarvis-rules-version: 9 here")).toBeNull());
+});
+
 describe("installPipelineRules", () => {
   it("creates the rules folder", async () => {
     const target = pipelineRulesTarget(homeDir);
@@ -44,15 +62,43 @@ describe("installPipelineRules", () => {
     expect(await fs.readFile(target, "utf8")).toBe(RULES_CONTENT);
   });
 
-  it("rewrites a different file", async () => {
-    const target = pipelineRulesTarget(homeDir);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, "old", "utf8");
+  it("writes over a target without a version", async () => {
+    const target = await writeTarget("old");
 
     const wrote = await installPipelineRules(sourceFile, target);
 
     expect(wrote).toBe(true);
     expect(await fs.readFile(target, "utf8")).toBe(RULES_CONTENT);
+  });
+
+  it("writes over a lower version", async () => {
+    const target = await writeTarget("<!-- jarvis-rules-version: 1 -->\nold");
+
+    expect(await installPipelineRules(sourceFile, target)).toBe(true);
+    expect(await fs.readFile(target, "utf8")).toBe(RULES_CONTENT);
+  });
+
+  it("skips the same version with other content", async () => {
+    const text = "<!-- jarvis-rules-version: 2 -->\nother";
+    const target = await writeTarget(text);
+
+    expect(await installPipelineRules(sourceFile, target)).toBe(false);
+    expect(await fs.readFile(target, "utf8")).toBe(text);
+  });
+
+  it("skips a higher version", async () => {
+    const text = "<!-- jarvis-rules-version: 3 -->\nnewer";
+    const target = await writeTarget(text);
+
+    expect(await installPipelineRules(sourceFile, target)).toBe(false);
+    expect(await fs.readFile(target, "utf8")).toBe(text);
+  });
+
+  it("a source without a version loses to a versioned target", async () => {
+    await fs.writeFile(sourceFile, "plain", "utf8");
+    const target = await writeTarget("<!-- jarvis-rules-version: 1 -->\nx");
+
+    expect(await installPipelineRules(sourceFile, target)).toBe(false);
   });
 
   it("leaves an identical file alone", async () => {
