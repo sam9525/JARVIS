@@ -142,6 +142,110 @@ describe("Segmented", () => {
     expect(fill.style.left).not.toContain("%");
   });
 
+  describe("scrolling strip", () => {
+    const THREE = [
+      { value: "a", label: "A" },
+      { value: "b", label: "B" },
+      { value: "c", label: "C" },
+    ];
+    const FOUR = [...THREE, { value: "d", label: "D" }];
+
+    const show = (
+      options: { value: string; label: string }[],
+      value: string,
+      strip: "fill" | "fit" | null = "fill",
+    ) =>
+      act(() => {
+        root.render(
+          <Segmented
+            options={options}
+            value={value}
+            onChange={vi.fn()}
+            strip={strip ?? undefined}
+          />,
+        );
+      });
+    // own properties shadow any prototype stub another test left behind
+    const stub = (el: Element, props: Record<string, number>) => {
+      for (const [k, v] of Object.entries(props))
+        Object.defineProperty(el, k, {
+          configurable: true,
+          writable: true,
+          value: v,
+        });
+    };
+    const scroller = () =>
+      container.querySelector(
+        '[data-testid="segmented-scroller"]',
+      ) as HTMLElement;
+
+    it("wraps a filled strip in a scroller whose track is at least N x 180px", () => {
+      show(THREE, "a");
+      const s = scroller();
+      expect(s.className).toContain("flex");
+      expect(s.className).toContain("select-none");
+      expect(s.className).toContain("border-l");
+      const track = s.firstElementChild as HTMLElement;
+      expect(track.style.minWidth).toBe("max(100%, 540px)");
+      expect(track.className).toContain("flex-1");
+      expect(track.className).not.toContain("border-l");
+      for (const b of buttons())
+        expect(b.className).toContain("whitespace-nowrap");
+    });
+
+    it("gives fitted and plain controls no scroller", () => {
+      show(THREE, "a", "fit");
+      expect(scroller()).toBeNull();
+      show(THREE, "a", null);
+      expect(scroller()).toBeNull();
+    });
+
+    it("scrolls the active tab into view past the right edge", () => {
+      show(THREE, "a");
+      stub(scroller(), { clientWidth: 200, scrollLeft: 0 });
+      stub(buttons()[2], { offsetLeft: 360, offsetWidth: 180 });
+      show(THREE, "c");
+      expect(scroller().scrollLeft).toBe(340);
+    });
+
+    it("scrolls the active tab into view past the left edge", () => {
+      show(THREE, "c");
+      stub(scroller(), { clientWidth: 200, scrollLeft: 400 });
+      stub(buttons()[0], { offsetLeft: 0, offsetWidth: 180 });
+      show(THREE, "a");
+      expect(scroller().scrollLeft).toBe(0);
+    });
+
+    it("scrolls into view when a tab is added", () => {
+      show(THREE, "a");
+      stub(scroller(), { clientWidth: 200, scrollLeft: 0 });
+      show(FOUR, "a");
+      // the new tab does not change the active one, so stub it afterwards
+      stub(buttons()[0], { offsetLeft: 540, offsetWidth: 180 });
+      show([...FOUR, { value: "e", label: "E" }], "a");
+      expect(scroller().scrollLeft).toBe(520);
+    });
+
+    it("does not snap back when only a tab's status changes", () => {
+      show(THREE, "a");
+      stub(scroller(), { clientWidth: 200, scrollLeft: 0 });
+      stub(buttons()[0], { offsetLeft: 0, offsetWidth: 180 });
+      scroller().scrollLeft = 300;
+      show(
+        THREE.map((o) => ({ ...o })),
+        "a",
+      );
+      expect(scroller().scrollLeft).toBe(300);
+    });
+
+    it("leaves scroll alone when no option is active", () => {
+      show(THREE, "a");
+      stub(scroller(), { clientWidth: 200, scrollLeft: 50 });
+      show(THREE, "zzz");
+      expect(scroller().scrollLeft).toBe(50);
+    });
+  });
+
   it("renders on the server, where nothing can be measured", () => {
     const html = renderToStaticMarkup(
       <Segmented options={OPTIONS} value="cards" onChange={vi.fn()} />,

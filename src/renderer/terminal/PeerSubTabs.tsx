@@ -65,14 +65,14 @@ export default function PeerSubTabs({
                   {AGENT_LABELS[p.agent]}
                 </span>
               )}
-              <span className="text-ink-dim">· {state}</span>
+              <span className="flex-none text-ink-dim">· {state}</span>
               {canClose && (
                 // a span, not a button: the whole sub-tab is already a button
                 <span
                   role="button"
                   data-close={p.key}
                   title="Close session"
-                  className="ml-auto pl-1 text-ink-dim hover:text-accent"
+                  className="ml-auto flex-none pl-1 text-ink-dim hover:text-accent"
                   onClick={(e) => {
                     e.stopPropagation();
                     closeRef.current?.(p.key);

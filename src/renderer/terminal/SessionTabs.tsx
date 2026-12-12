@@ -152,7 +152,7 @@ export default function SessionTabs({
                     role="button"
                     data-close={t.key}
                     title="Close session"
-                    className="ml-auto pl-1 text-ink-dim hover:text-accent"
+                    className="ml-auto flex-none pl-1 text-ink-dim hover:text-accent"
                     onClick={(e) => {
                       e.stopPropagation();
                       closeRef.current?.(t.key);
@@ -198,7 +198,7 @@ export default function SessionTabs({
           title="New session"
           className={
             LBL_DIM +
-            " cursor-pointer border-l border-accent/20 px-2.5 hover:text-accent"
+            " flex-none cursor-pointer border-l border-accent/20 px-2.5 hover:text-accent"
           }
           onClick={onNew}
         >

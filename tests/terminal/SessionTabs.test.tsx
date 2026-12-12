@@ -216,6 +216,16 @@ describe("SessionTabs", () => {
     expect(onNew).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps + and the close mark from shrinking", () => {
+    render({
+      tabs: [tab("w", "main", { main: true }), tab("w#1", "1")],
+      onNew: vi.fn(),
+      onClose: vi.fn(),
+    });
+    expect(newButton()?.className).toContain("flex-none");
+    expect(closeControl("w#1")?.className).toContain("flex-none");
+  });
+
   it("selects a tab by its key", () => {
     const { onSelect } = render({ tabs: [tab("w", "main"), tab("w#1", "1")] });
     act(() => tabButtons()[1].click());

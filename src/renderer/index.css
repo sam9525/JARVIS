@@ -494,6 +494,14 @@
       width 0.2s ease-out;
   }
 
+  /* Hides the tab strip's scrollbar over the base style. */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
   /* The bezel's readouts write in from the left edge they hang off, so the
      title and telemetry arrive after the frame rather than with it. They only
      rode the wrapper's opacity before, and a bare fade on 11px dim type is not
