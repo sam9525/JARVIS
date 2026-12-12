@@ -87,8 +87,8 @@ describe("pipeline rules file text", () => {
     );
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 1,
-      hash: "941a6574303380b103e1fa1a3aaf356d1ed7572a5bdf95d28db59a30f52c567d",
+      version: 2,
+      hash: "90558207456365024c915e16fbc649d9f35c1fb76362191ea16b487d63ccf5e3",
     });
   });
 });

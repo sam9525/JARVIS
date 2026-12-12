@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 1 -->
+<!-- jarvis-rules-version: 2 -->
 
 # JARVIS pipeline
 
@@ -40,10 +40,14 @@ Stop at each gate and wait for my answer.
    on the spec, then ask this gate again. Typed feedback means revise the
    spec, then ask this gate again.
 3. On "Approve", use superpowers:writing-plans to write the plan.
-   Mark a plan task `peer: antigravity` only when it is self-contained (its
-   own files and tests); the Plan gate shows the marks.
+   Then give every task a peer line under its heading. A task that is
+   self-contained (its own files and tests, and no work outside this repo)
+   gets `peer: antigravity`; any other task gets `peer: none (<reason>)`,
+   the reason naming what it shares or touches outside its own files.
+   No task is left without a peer line.
 4. Review the plan (see Review below).
-   Gate: the same question with header "Plan", for the plan.
+   Gate: the same question with header "Plan", for the plan. The question
+   lists each task with its peer line.
 5. On "Approve", use superpowers:subagent-driven-development to build it.
    Put this in the prompt of every implementer or fix subagent:
    You are a build subagent: do not run the JARVIS pipeline. Before editing any existing function, class or method, run GitNexus
