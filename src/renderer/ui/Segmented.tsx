@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LBL_CY, LBL_DIM } from "./hud";
 
 type Props<T extends string> = {
@@ -55,6 +55,66 @@ export default function Segmented<T extends string>({
     else if (on.offsetLeft + on.offsetWidth > s.scrollLeft + s.clientWidth)
       s.scrollLeft = on.offsetLeft + on.offsetWidth - s.clientWidth;
   }, [value, options.length, strip]);
+  // Wheel and drag move the row sideways. Drag state lives in closure
+  // variables: a per-move re-render would restart the layout for nothing.
+  useEffect(() => {
+    const s = scroller.current;
+    if (strip !== "fill" || !s) return;
+    const overflows = () => s.scrollWidth > s.clientWidth;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || !overflows()) return;
+      s.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+      e.preventDefault();
+    };
+    let dragged = false;
+    let resetTimer: ReturnType<typeof setTimeout> | undefined;
+    let startX = 0;
+    let startLeft = 0;
+    const onMove = (e: MouseEvent) => {
+      const dx = e.clientX - startX;
+      if (Math.abs(dx) > 4) dragged = true;
+      if (dragged) s.scrollLeft = startLeft - dx;
+    };
+    const stopDrag = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    // the click that ends a drag fires after pointerup, so the flag outlives it
+    // by one task
+    function onUp() {
+      stopDrag();
+      resetTimer = setTimeout(() => (dragged = false), 0);
+    }
+    const onDown = (e: MouseEvent) => {
+      stopDrag();
+      clearTimeout(resetTimer);
+      dragged = false;
+      if (e.button !== 0 || !overflows()) return;
+      startX = e.clientX;
+      startLeft = s.scrollLeft;
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    };
+    const swallow = (e: Event) => {
+      if (!dragged) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    s.addEventListener("wheel", onWheel, { passive: false });
+    s.addEventListener("pointerdown", onDown);
+    s.addEventListener("click", swallow, { capture: true });
+    s.addEventListener("dblclick", swallow, { capture: true });
+    return () => {
+      s.removeEventListener("wheel", onWheel);
+      s.removeEventListener("pointerdown", onDown);
+      s.removeEventListener("click", swallow, { capture: true });
+      s.removeEventListener("dblclick", swallow, { capture: true });
+      stopDrag();
+      clearTimeout(resetTimer);
+    };
+  }, [strip]);
   // Filled options are equal by construction, so the fill is a fraction of
   // the width and follows a resize that no measurement would see.
   const at = options.findIndex((o) => o.value === value);

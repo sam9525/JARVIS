@@ -410,6 +410,68 @@ describe("SessionTabs double click", () => {
   });
 });
 
+describe("SessionTabs drag", () => {
+  const overflowing = () => {
+    const s = container.querySelector<HTMLElement>(
+      '[data-testid="segmented-scroller"]',
+    )!;
+    for (const [k, v] of Object.entries({
+      scrollWidth: 600,
+      clientWidth: 200,
+      scrollLeft: 0,
+    }))
+      Object.defineProperty(s, k, {
+        configurable: true,
+        writable: true,
+        value: v,
+      });
+  };
+  const fire = (type: string, target: EventTarget, clientX: number) =>
+    act(() => {
+      target.dispatchEvent(
+        new MouseEvent(type, { bubbles: true, clientX, button: 0 }),
+      );
+    });
+  const drag = (from: Element) => {
+    fire("pointerdown", from, 100);
+    fire("pointermove", window, 80);
+    fire("pointerup", window, 80);
+  };
+
+  it("a drag from the close mark does not close the tab", () => {
+    const onClose = vi.fn();
+    render({
+      tabs: [tab("w", "main"), tab("w#1", "1"), tab("w#2", "2")],
+      onClose,
+    });
+    overflowing();
+    const close = closeControl("w#1")!;
+    drag(close);
+    act(() => close.click());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("a drag on the parent tab does not go back", () => {
+    const onSelect = vi.fn();
+    render({
+      tabs: [
+        tab("w", "main"),
+        tab("w#a", "a"),
+        tab("w#a-p", "p", { parent: "w#a" }),
+      ],
+      value: "w#a-p",
+      onSelect,
+    });
+    overflowing();
+    const label = container.querySelector<HTMLElement>('[data-tab="w#a"]')!;
+    drag(label);
+    act(() => {
+      label.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
 describe("SessionTabs Codex mark", () => {
   const mark = (key: string) =>
     container.querySelector<HTMLElement>(

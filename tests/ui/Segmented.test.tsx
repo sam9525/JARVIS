@@ -244,6 +244,137 @@ describe("Segmented", () => {
       show(THREE, "zzz");
       expect(scroller().scrollLeft).toBe(50);
     });
+
+    describe("wheel and drag", () => {
+      const OVERFLOW = { scrollWidth: 600, clientWidth: 200, scrollLeft: 0 };
+      const FIT = { scrollWidth: 200, clientWidth: 200, scrollLeft: 0 };
+      const setup = (dims = OVERFLOW) => {
+        const onChange = vi.fn();
+        act(() => {
+          root.render(
+            <Segmented
+              options={THREE}
+              value="a"
+              onChange={onChange}
+              strip="fill"
+            />,
+          );
+        });
+        stub(scroller(), dims);
+        return onChange;
+      };
+      const wheel = (init: WheelEventInit) => {
+        const e = new WheelEvent("wheel", {
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        });
+        act(() => {
+          scroller().dispatchEvent(e);
+        });
+        return e;
+      };
+      const ptr = (
+        type: string,
+        target: EventTarget,
+        clientX: number,
+        button = 0,
+      ) =>
+        act(() => {
+          target.dispatchEvent(
+            new MouseEvent(type, { bubbles: true, clientX, button }),
+          );
+        });
+      const click = (el: HTMLElement) => act(() => el.click());
+
+      it("scrolls sideways on a vertical wheel when the row overflows", () => {
+        setup();
+        const e = wheel({ deltaY: 100 });
+        expect(scroller().scrollLeft).toBe(100);
+        expect(e.defaultPrevented).toBe(true);
+      });
+
+      it("scales a line-mode wheel", () => {
+        setup();
+        wheel({ deltaY: 3, deltaMode: 1 });
+        expect(scroller().scrollLeft).toBe(48);
+      });
+
+      it("leaves the wheel alone when the row does not overflow", () => {
+        setup(FIT);
+        const e = wheel({ deltaY: 100 });
+        expect(e.defaultPrevented).toBe(false);
+        expect(scroller().scrollLeft).toBe(0);
+      });
+
+      it("leaves a mostly sideways swipe to the browser", () => {
+        setup();
+        const e = wheel({ deltaX: 50, deltaY: 3 });
+        expect(e.defaultPrevented).toBe(false);
+      });
+
+      it("drags the row and does not select the tab it started on", () => {
+        const onChange = setup();
+        const b = buttons()[1];
+        ptr("pointerdown", b, 100);
+        ptr("pointermove", window, 60);
+        ptr("pointerup", window, 60);
+        click(b);
+        expect(scroller().scrollLeft).toBe(40);
+        expect(onChange).not.toHaveBeenCalled();
+      });
+
+      it("still selects on a short press", () => {
+        const onChange = setup();
+        const b = buttons()[1];
+        ptr("pointerdown", b, 100);
+        ptr("pointermove", window, 98);
+        ptr("pointerup", window, 98);
+        click(b);
+        expect(onChange).toHaveBeenCalledWith("b");
+      });
+
+      it("does not arm a drag when the row does not overflow", () => {
+        const onChange = setup(FIT);
+        const b = buttons()[1];
+        ptr("pointerdown", b, 100);
+        ptr("pointermove", window, 95);
+        ptr("pointerup", window, 95);
+        click(b);
+        expect(onChange).toHaveBeenCalledWith("b");
+      });
+
+      it("a cancelled drag does not swallow the next click", () => {
+        const onChange = setup();
+        const b = buttons()[1];
+        ptr("pointerdown", b, 100);
+        ptr("pointermove", window, 80);
+        ptr("pointercancel", window, 80);
+        ptr("pointerdown", b, 80);
+        ptr("pointerup", window, 80);
+        click(b);
+        expect(onChange).toHaveBeenCalledWith("b");
+      });
+
+      it("ignores a non-primary button", () => {
+        setup();
+        ptr("pointerdown", buttons()[1], 100, 2);
+        ptr("pointermove", window, 60);
+        expect(scroller().scrollLeft).toBe(0);
+      });
+
+      it("drops its window listeners on unmount mid-drag", () => {
+        setup();
+        ptr("pointerdown", buttons()[1], 100);
+        const s = scroller();
+        act(() => root.unmount());
+        expect(() => ptr("pointermove", window, 60)).not.toThrow();
+        expect(s.scrollLeft).toBe(0);
+        act(() => {
+          root = createRoot(container);
+        });
+      });
+    });
   });
 
   it("renders on the server, where nothing can be measured", () => {
