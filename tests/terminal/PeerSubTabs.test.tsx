@@ -132,6 +132,17 @@ describe("PeerSubTabs", () => {
     expect(container.querySelector("[data-close]")).toBeNull();
   });
 
+  it("keeps the state word and close mark from shrinking", () => {
+    render({ peers: [peer("w#a-p1", "x", { kind: "working" })] });
+    const stateWord = [...sub("w#a-p1").querySelectorAll("span")].find((s) =>
+      s.textContent?.startsWith("· "),
+    );
+    expect(stateWord?.className).toContain("flex-none");
+    expect(
+      container.querySelector<HTMLElement>("[data-close]")!.className,
+    ).toContain("flex-none");
+  });
+
   it("sizes its row to the strip buttons, with no fixed height", () => {
     render({ peers: [peer("w#a-r", "r")] });
     const row = container.firstElementChild as HTMLElement;

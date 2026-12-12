@@ -356,6 +356,16 @@ describe("Segmented", () => {
         expect(onChange).toHaveBeenCalledWith("b");
       });
 
+      it("a cancelled drag stops following the mouse", () => {
+        setup();
+        ptr("pointerdown", buttons()[1], 100);
+        ptr("pointermove", window, 80);
+        ptr("pointercancel", window, 80);
+        const after = scroller().scrollLeft;
+        ptr("pointermove", window, 20);
+        expect(scroller().scrollLeft).toBe(after);
+      });
+
       it("ignores a non-primary button", () => {
         setup();
         ptr("pointerdown", buttons()[1], 100, 2);

@@ -451,6 +451,21 @@ describe("SessionTabs drag", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("a short press on the close mark still closes the tab", () => {
+    const onClose = vi.fn();
+    render({
+      tabs: [tab("w", "main"), tab("w#1", "1"), tab("w#2", "2")],
+      onClose,
+    });
+    overflowing();
+    const close = closeControl("w#1")!;
+    fire("pointerdown", close, 100);
+    fire("pointermove", window, 98);
+    fire("pointerup", window, 98);
+    act(() => close.click());
+    expect(onClose).toHaveBeenCalledWith("w#1");
+  });
+
   it("a drag on the parent tab does not go back", () => {
     const onSelect = vi.fn();
     render({
