@@ -154,6 +154,8 @@ function setup(
     quiet?: () => Promise<boolean> | undefined; // overrides waitQuiet's result
     commandFinishes?: boolean | Promise<boolean>; // waitCommand's result
     outputAgoMs?: number; // msSinceOutput's answer; Infinity = no output seen
+    outputAgo?: () => number; // overrides outputAgoMs
+    started?: "now" | "never" | "gone" | "closed"; // waitStarted's answer; unset = "now"
     kept?: string; // the folder close leaves on disk
     damaged?: string; // the link target the removal emptied
     workspaces?: Workspace[]; // the registry; defaults to the module's list
@@ -196,6 +198,7 @@ function setup(
   const asked: AskPrompt[] = [];
   const saves: Finish[][] = [];
   const commandWaits: Array<[string, string]> = [];
+  const startWaits: string[] = [];
   const statuses: WorkspaceStatus[] =
     over.statuses ??
     (over.statusKind
@@ -337,7 +340,20 @@ function setup(
       if (over.exitsOnKeys) live.delete(key);
       return over.quiet?.() ?? over.settles ?? true;
     },
-    msSinceOutput: () => over.outputAgoMs ?? Infinity,
+    msSinceOutput: () => over.outputAgo?.() ?? over.outputAgoMs ?? Infinity,
+    waitStarted: (key: string) => {
+      startWaits.push(key);
+      if (over.started === "never")
+        return new Promise<boolean>(() => undefined);
+      if (over.started === "gone") return Promise.resolve(false);
+      if (over.started === "closed") {
+        live.delete(key);
+        const at = registered.findIndex((s) => s.key === key);
+        if (at !== -1) registered.splice(at, 1);
+        return Promise.resolve(false);
+      }
+      return Promise.resolve(true);
+    },
     readyState: (key) => over.readyStates?.[key],
     waitCommand: async (key, word) => {
       commandWaits.push([key, word]);
@@ -390,6 +406,7 @@ function setup(
     asked,
     saves,
     commandWaits,
+    startWaits,
   };
 }
 
@@ -3272,13 +3289,21 @@ describe("openPeer", () => {
   };
 
   it("launches with the tab options, waits for quiet and types nothing", async () => {
-    const { orch, launchedTabs, launchedAgents, writes, delegated } = setup();
+    const {
+      orch,
+      launchedTabs,
+      launchedAgents,
+      writes,
+      delegated,
+      startWaits,
+    } = setup();
     const out = await orch.openPeer(aero, "first-review-claude", "claude", tab);
     expect(out).toEqual({ ok: true, key: "d:/aero#first-review-claude" });
     expect(launchedTabs).toEqual([tab]);
     expect(launchedAgents).toEqual(["claude"]);
     expect(writes).toEqual([["d:/aero#first-review-claude", "<wait>"]]);
     expect(delegated).toEqual([]);
+    expect(startWaits).toEqual(["d:/aero#first-review-claude"]);
   });
 
   it("closes a tab that did not settle against its start point and refuses", async () => {
@@ -3340,6 +3365,113 @@ describe("openPeer", () => {
     expect(error).not.toContain("jarvis_trust");
     expect(closed).toEqual(["d:/aero#first-review-agy"]);
     expect(closedAgainst).toEqual(["a".repeat(40)]);
+  });
+
+  it("refuses a Claude peer that sends no hook within 20 s and closes it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { orch, closed, closedAgainst } = setup({ started: "never" });
+      const out = orch.openPeer(aero, "first-review-claude", "claude", tab);
+      await vi.advanceTimersByTimeAsync(20_000);
+      const res = await out;
+      expect(res.ok).toBe(false);
+      expect((res as { error: string }).error).toContain("did not start");
+      expect((res as { error: string }).error).toContain(
+        "no hook was heard within 20 s",
+      );
+      expect(closed).toEqual(["d:/aero#first-review-claude"]);
+      expect(closedAgainst).toEqual([tab.startPoint]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses at once when the tab ends before its first hook", async () => {
+    const { orch, closed } = setup({ started: "gone" });
+    const res = await orch.openPeer(aero, "first-review-claude", "claude", tab);
+    expect((res as { error: string }).error).toContain(
+      "the tab ended or no hook",
+    );
+    expect(closed).toEqual(["d:/aero#first-review-claude"]);
+  });
+
+  it("does not close a second time a tab the user closed during the wait", async () => {
+    const { orch, closed } = setup({ started: "closed" });
+    const res = await orch.openPeer(aero, "first-review-claude", "claude", tab);
+    expect((res as { error: string }).error).toContain("did not start");
+    expect(closed).toEqual([]);
+  });
+
+  it("waits for SETTLE_MS of quiet after the first hook", async () => {
+    vi.useFakeTimers();
+    try {
+      let ago = 0; // output still arriving
+      const { orch } = setup({ outputAgo: () => ago });
+      let done = false;
+      const out = orch
+        .openPeer(aero, "first-review-claude", "claude", tab)
+        .then((r) => ((done = true), r));
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(done).toBe(false);
+      ago = 1_000;
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await out).toEqual({
+        ok: true,
+        key: "d:/aero#first-review-claude",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns ok at the budget when output never stops after the hook", async () => {
+    vi.useFakeTimers();
+    try {
+      const { orch } = setup({ outputAgo: () => 0 });
+      const out = orch.openPeer(aero, "first-review-claude", "claude", tab);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await out).toEqual({
+        ok: true,
+        key: "d:/aero#first-review-claude",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps today's refusal for an unsettled or untrusted Claude peer", async () => {
+    // no fake timers: awaiting the never-settling `started` would hang here
+    const unsettled = setup({ settles: false, started: "never" });
+    const a = await unsettled.orch.openPeer(
+      aero,
+      "first-review-claude",
+      "claude",
+      tab,
+    );
+    expect((a as { error: string }).error).toContain("did not settle");
+    const untrusted = setup({ trusted: false, started: "never" });
+    const b = await untrusted.orch.openPeer(
+      aero,
+      "first-review-claude",
+      "claude",
+      tab,
+    );
+    expect((b as { error: string }).error).toContain("trust question");
+  });
+
+  it("never waits for a hook on a Codex or Antigravity peer", async () => {
+    const codex = setup({ started: "never" });
+    await codex.orch.openPeer(aero, "first-review-codex", "codex", {
+      ...tab,
+      model: undefined,
+    });
+    expect(codex.startWaits).toEqual([]);
+    const agy = setup({ started: "never", agentTrusted: true });
+    await agy.orch.openPeer(aero, "first-review-agy", "antigravity", {
+      ...tab,
+      model: undefined,
+    });
+    expect(agy.startWaits).toEqual([]);
   });
 });
 

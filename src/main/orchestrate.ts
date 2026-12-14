@@ -28,6 +28,7 @@ import type { ReadyState } from "./agents/ready-gate";
 import type { AskPrompt } from "./ask-mapper";
 import type { ClosedSession } from "./closed-sessions";
 import { commandWord } from "./command-wait";
+import { LAUNCH_SETTLE_DEADLINE_MS, SETTLE_MS } from "./main-agent";
 import { PASTE_END, PASTE_START } from "./pending-input";
 import { readTextFile } from "./read-file";
 import type { SessionInfo } from "./sessions";
@@ -116,6 +117,8 @@ export interface OrchestrateDeps {
   // registers before the write; null when this session cannot confirm a
   // submit, else resolves true on its UserPromptSubmit hook
   waitSubmit: (key: string) => Promise<boolean> | null;
+  // registers at the call; true on the first hook, false on exit or close
+  waitStarted: (key: string) => Promise<boolean>;
   noteDelivered: (key: string) => void;
   // shows or (no questions) clears the question panel for a session
   ask: (prompt: AskPrompt) => void;
@@ -666,6 +669,11 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     // cannot run before this continuation: the waiter exists before the first
     // chunk, as the settle needs.
     const quiet = deps.waitQuiet(out.key);
+    const claudePeer = agentById(agent).id === "claude" && Boolean(tab?.peerOf);
+    const started = claudePeer ? deps.waitStarted(out.key) : undefined;
+    const deadline = claudePeer
+      ? Date.now() + LAUNCH_SETTLE_DEADLINE_MS
+      : undefined;
     const folder = out.worktree ?? ws.rootPath;
     const trusted = agentById(agent).features.trustCheck
       ? await deps.isTrusted(folder)
@@ -691,6 +699,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       worktree: out.worktree,
       trustPrompt: trusted === false ? folder : undefined,
       settled,
+      started,
+      deadline,
     };
   }
 
@@ -1320,9 +1330,45 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         : !opened.settled
           ? `${name} did not settle`
           : null;
-      if (refusal === null) return { ok: true, key: opened.key };
-      await deps.close(opened.key, tab.startPoint);
-      return { ok: false, error: refusal };
+      if (refusal !== null) {
+        await deps.close(opened.key, tab.startPoint);
+        return { ok: false, error: refusal };
+      }
+      if (opened.started) {
+        const deadline =
+          opened.deadline ?? Date.now() + LAUNCH_SETTLE_DEADLINE_MS;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timed = new Promise<false>((resolve) => {
+          timer = setTimeout(
+            () => resolve(false),
+            Math.max(0, deadline - Date.now()),
+          );
+        });
+        const heard = await Promise.race([opened.started, timed]);
+        clearTimeout(timer);
+        if (!heard) {
+          // a tab the user closed is already closing; closing again races worktree removal
+          if (deps.sessionsOf(ws.id).some((s) => s.key === opened.key)) {
+            await deps.close(opened.key, tab.startPoint);
+          }
+          return {
+            ok: false,
+            error: `${name} did not start: the tab ended or no hook was heard within 20 s`,
+          };
+        }
+        while (
+          deps.msSinceOutput(opened.key) < SETTLE_MS &&
+          Date.now() < deadline
+        ) {
+          await new Promise<void>((resolve) =>
+            setTimeout(
+              resolve,
+              Math.min(100, Math.max(0, deadline - Date.now())),
+            ),
+          );
+        }
+      }
+      return { ok: true, key: opened.key };
     },
 
     /** Ends a session the user named. A turn in flight is never cut off:

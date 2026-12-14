@@ -744,6 +744,8 @@ app.whenReady().then(async () => {
   };
   const commandWait = createCommandWait();
   const submitWait = createSubmitWait();
+  // a Claude peer's first hook, waited on before its prompt
+  const startWait = createSubmitWait();
   const orchestrator = createOrchestrator({
     initialQueue: readFinishes(userData),
     saveQueue: (list) => writeFinishes(userData, list),
@@ -801,6 +803,7 @@ app.whenReady().then(async () => {
     waitQuiet: (key) => settle.wait(key, LAUNCH_SETTLE_DEADLINE_MS),
     waitCommand: (key, word) => commandWait.expect(key, word),
     waitSubmit: (key) => submitWaitFor(key),
+    waitStarted: (key) => startWait.expect(key),
     // Only a key whose hooks are heard has its feed followed, so only it can clear.
     noteDelivered: (key) => {
       if (hooksHeardFrom.has(key)) commandWait.delivered(key);
@@ -1047,6 +1050,7 @@ app.whenReady().then(async () => {
         antigravityTerminal.forget(id);
         commandWait.forget(id);
         submitWait.forget(id);
+        startWait.forget(id);
         subagentWatch.stop(id);
         orchestrator.resumeMenuEnded(id);
         void peerHost.gone(id);
@@ -1287,7 +1291,11 @@ app.whenReady().then(async () => {
     },
     listenerSinks.onSessionStart,
     hookReply.reply,
-    (key, hookEventName) => readyGate.note(key, hookEventName),
+    (key, hookEventName) => {
+      hooksHeardFrom.add(key);
+      startWait.seen(key);
+      readyGate.note(key, hookEventName);
+    },
     {
       ...peerHost,
       open: async (parentKey, agent, label, prompt, role) => {
@@ -1644,6 +1652,7 @@ app.whenReady().then(async () => {
     const info = sessions.remove(key);
     resumedWith.delete(key);
     readyGate.forget(key);
+    startWait.forget(key);
     antigravityTerminal.forget(key);
     codexResumes.delete(key);
     stopFeed(key);
