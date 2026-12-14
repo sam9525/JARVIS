@@ -172,6 +172,7 @@ import {
 } from "./voice/speak";
 import VoiceToggle from "./voice/VoiceToggle";
 import { whenQuiet } from "./voice/when-quiet";
+import { askLine } from "./voice/ask-line";
 import type { Graph3DHandle } from "./graph/Graph3D";
 import type { GraphHandle } from "./graph/Graph";
 
@@ -1454,9 +1455,6 @@ export default function App() {
     next.delete(self.id);
     return next;
   }, [asks, workspaces, micOn, releasedAskId]);
-  // the release reads dictation at that moment, not when the hold began
-  const capturingRef = useRef(voice.capturing);
-  capturingRef.current = voice.capturing;
   // A restored session (jarvis-inbox.json carries a last message) or a
   // manual mic-on mid-session both find a message already sitting in
   // `statuses` — without this, the false→true edge reads it aloud as if it
@@ -1513,11 +1511,10 @@ export default function App() {
     }
     if (say) void speak(say);
   }, [statuses, micOn, orchestrator, voice.capturing]);
-  // A fixed template over the question's own words — not a summary, and not
-  // composed text: every word that carries meaning came out of the payload.
-  // Only the current question, and only for the session we listen to.
-  // Held until the voice is quiet, so the user hears the whole summary before
-  // the question can be answered. Released when the hold ends, spoken or not.
+  // A fixed template over the question's own words, not composed text. Only
+  // the current question, and only for the session we listen to. The panel is
+  // released when the mouth is quiet; the line also waits out dictation and is
+  // marked spoken only when it plays, so the effect re-runs when dictation ends.
   useEffect(() => {
     const ws = workspaces.find((w) => w.isSelf) ?? workspaces[0];
     const prompt = ws ? asks.get(ws.id) : undefined;
@@ -1530,22 +1527,20 @@ export default function App() {
     }
     if (spokenAskRef.current === askId) return;
     const q = prompt.questions[0];
-    const lastParagraph =
-      q.question
-        .split(/\n\s*\n/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .pop() ?? q.question;
-    const line = `${ws.name} asks: ${lastParagraph}. Options: ${q.options
-      .map((o) => o.label)
-      .join(", ")}.`.slice(0, 500);
+    const line = askLine(
+      ws.name,
+      q.question,
+      q.options.map((o) => o.label),
+      spokenRef.current.at === null && spokenRef.current.text !== "",
+    );
     // marked only on release: a re-run that cancels the hold must start a new one
     return whenQuiet(isSpeaking, () => {
-      spokenAskRef.current = askId;
       setReleasedAskId(askId);
-      if (!capturingRef.current) void speak(line);
+      if (voice.capturing) return; // the effect re-runs when dictation ends
+      spokenAskRef.current = askId;
+      void speak(line);
     });
-  }, [asks, micOn, workspaces]);
+  }, [asks, micOn, workspaces, voice.capturing]);
   // A proposal is announced, never shown: the panel stays as the user left it.
   // Held while dictating or while the mouth is busy, so it cuts into neither.
   const micBootedRef = useRef(false);

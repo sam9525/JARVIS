@@ -609,7 +609,7 @@ describe("App: the ask panel fits its content", () => {
   });
 });
 
-describe("App: the question readout speaks only the last paragraph", () => {
+describe("App: the question readout speaks the summary and the last paragraph", () => {
   beforeEach(async () => {
     speakSpy.mockClear();
     stopSpeakingSpy.mockClear();
@@ -639,7 +639,7 @@ describe("App: the question readout speaks only the last paragraph", () => {
     ],
   });
 
-  it("reads only the last paragraph of a long question", async () => {
+  it("reads the summary and the last paragraph of a long question", async () => {
     await send(
       askWithOptions(
         "Summary one.\n\nSummary two.\n\nWhich sessions should I resume?",
@@ -649,9 +649,8 @@ describe("App: the question readout speaks only the last paragraph", () => {
     expect(speakSpy).toHaveBeenCalledTimes(1);
     const spoken = speakSpy.mock.calls[0][0] as string;
     expect(spoken).toBe(
-      "Self asks: Which sessions should I resume?. Options: A, B.",
+      "Self asks: Summary one. Summary two. Which sessions should I resume?. Options: A, B.",
     );
-    expect(spoken).not.toContain("Summary");
   });
 
   it("reads a one-paragraph question as before", async () => {

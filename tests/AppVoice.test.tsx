@@ -907,16 +907,103 @@ describe("App: the main agent's question waits for the voice", () => {
     expect(stopSpeakingSpy).not.toHaveBeenCalled();
   });
 
-  it("releases with dictation open but says nothing", async () => {
+  it("releases with dictation open and speaks once dictation ends", async () => {
     await boot(true);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    isSpeakingSpy.mockReturnValue(true);
-    await act(async () => askListener!(selfAsk(1)));
-    isSpeakingSpy.mockReturnValue(false);
-    act(() => captured.heard!({ text: "Jarvis, open the notes" }));
-    await advance(250);
-    expect(shownQuestion()).toBe("Approve?");
+    try {
+      isSpeakingSpy.mockReturnValue(true);
+      await act(async () => askListener!(selfAsk(1)));
+      isSpeakingSpy.mockReturnValue(false);
+      act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+      await advance(250);
+      expect(shownQuestion()).toBe("Approve?");
+      expect(askLines()).toEqual([]);
+      await advance(END_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(askLines()).toEqual([[line]]);
+  });
+
+  it("keeps the line through another session's question while dictating", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+      await act(async () => askListener!(selfAsk(1)));
+      const repoAsk = {
+        ...selfAsk(2),
+        workspaceId: REPO.id,
+        sessionKey: "d:/r#1",
+        sessionId: "s-r1",
+      };
+      await act(async () => askListener!(repoAsk));
+      await act(async () => askListener!({ ...repoAsk, questions: [] }));
+      await advance(END_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(askLines()).toEqual([[line]]);
+  });
+
+  it("does not speak a question answered during dictation", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+      await act(async () => askListener!(selfAsk(1)));
+      await act(async () => askListener!({ ...selfAsk(1), questions: [] }));
+      await advance(END_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
     expect(askLines()).toEqual([]);
+  });
+
+  it("speaks the summary in the question text", async () => {
+    await boot(true);
+    await act(async () =>
+      askListener!(selfAsk(1, "Built the panel.\n\nApprove?")),
+    );
+    await flush();
+    expect(askLines()).toEqual([
+      [
+        "Self asks: Built the panel. Approve?. Options: Approve, Review in browser.",
+      ],
+    ]);
+  });
+
+  it("says only the question after a jarvis_say, through a mid-turn push", async () => {
+    await boot(true);
+    const selfRow = (message: string, messageAt: number) => ({
+      workspaceId: ORCHESTRATOR.id,
+      kind: "idle" as const,
+      call: "",
+      message,
+      messageAt,
+      since: Date.now(),
+      reads: 0,
+      edits: 0,
+      sessions: [],
+    });
+    await act(async () =>
+      statusListener!([selfRow("old reply", 1000), repoRow]),
+    );
+    await flush();
+    speakSpy.mockClear();
+    await act(async () => sayListener?.("Built the panel."));
+    await act(async () =>
+      statusListener!([selfRow("old reply", 1000), repoRow]),
+    );
+    await act(async () =>
+      askListener!(selfAsk(1, "Built the panel.\n\nApprove?")),
+    );
+    await flush();
+    expect(speakSpy).not.toHaveBeenCalledWith("old reply");
+    expect(askLines()).toEqual([[line]]);
   });
 });
 
