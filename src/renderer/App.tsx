@@ -1620,12 +1620,6 @@ export default function App() {
   const lastProgressProject = useRef<Workspace | null>(null);
   if (progressProject) lastProgressProject.current = progressProject;
 
-  // Only panels the workspace view is actually rendering may be grabbed. The
-  // persisted geometry map (`panels`) also carries panels that are closed or
-  // deck-cleared; hit-testing against it latches a dead title bar, silently
-  // drags an invisible panel, and refuses to pan the graph for the rest of
-  // the gesture (I1).
-
   // the stored z stays low; only the drawn (and hit-tested) z is lifted
   const previewOnTopZ = previewZ(
     preview?.pinned === true,
@@ -1633,6 +1627,11 @@ export default function App() {
     panelState("preview").z,
   );
 
+  // Only panels the workspace view is actually rendering may be grabbed. The
+  // persisted geometry map (`panels`) also carries panels that are closed or
+  // deck-cleared; hit-testing against it latches a dead title bar, silently
+  // drags an invisible panel, and refuses to pan the graph for the rest of
+  // the gesture (I1).
   const liveWorkspacePanels = useCallback((): PanelMap => {
     if (deckCleared) return {};
     const live: PanelMap = {};
@@ -2386,7 +2385,7 @@ export default function App() {
           headColoured={headColoured}
           onPickMouth={() => {
             setShowMouthPicker(true);
-            setFocusedPanel("mouth");
+            focusPanel("mouth");
           }}
         />
       </Panel>
