@@ -39,8 +39,7 @@ import {
   readSnapshots,
   saveSnapshot,
 } from "./card-snapshots";
-import { ensureHooks, sessionTailPath } from "./hook-install";
-import { ensureMcp } from "./mcp-install";
+import { sessionTailPath } from "./hook-install";
 import {
   canProposeTodo,
   PEER_CONFIG_NAME,
@@ -185,7 +184,7 @@ import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
 import { transcriptStart } from "./transcript-start";
 import { agentById } from "./agents";
-import { isClaudeModel } from "./agents/claude";
+import { claudeAdapter, isClaudeModel } from "./agents/claude";
 import { createReadyGate } from "./agents/ready-gate";
 import { createAntigravityTerminal } from "./agents/antigravity-terminal";
 import { HOOKS_DIR_NAME } from "./agents/antigravity-hooks";
@@ -1891,8 +1890,13 @@ app.whenReady().then(async () => {
         .then((list) => send("todos", list))
         .catch(console.error);
     });
-    await ensureHooks(mainAgent.rootPath, forwardPath);
-    await ensureMcp(mainAgent, mcpPath);
+    await claudeAdapter.prepare({
+      cwd: mainAgent.rootPath,
+      ws: mainAgent,
+      forwardPath,
+      mcpPath,
+      hooksRoot,
+    });
     await writePeerConfig(peerConfigPath, path.join(hookDir, "peer.mjs"));
     // a fresh install has no conversation to continue, and no history to brief
     const hasHistory = await hasTranscript(

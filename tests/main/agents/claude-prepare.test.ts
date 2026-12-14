@@ -32,9 +32,12 @@ describe("claude prepare allow rules", () => {
     expect(await allowFor({ kind: "vault" })).toEqual([rule]);
   });
 
+  it("gives the main-agent workspace the session-tail rule", async () => {
+    expect(await allowFor({ kind: "vault", isSelf: true })).toEqual([rule]);
+  });
+
   it.each([
     ["code", { kind: "code" }],
-    ["main-agent vault", { kind: "vault", isSelf: true }],
     ["scratch vault", { kind: "vault", isScratch: true }],
   ])("gives the %s workspace no rule", async (_n, ws) => {
     expect(await allowFor(ws)).toEqual([]);

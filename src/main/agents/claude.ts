@@ -70,7 +70,7 @@ export const claudeAdapter: AgentAdapter = {
     const hooksOk = await ensureHooks(
       cwd,
       forwardPath,
-      ws.kind === "vault" && !ws.isSelf && !ws.isScratch
+      ws.kind === "vault" && !ws.isScratch
         ? [sessionTailRule(forwardPath)]
         : [],
     );
