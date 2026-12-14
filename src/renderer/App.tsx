@@ -2317,6 +2317,10 @@ export default function App() {
           >
             <TerminalPanel
               workspace={ws}
+              messageBoxSize={settings.messageBoxSize}
+              onMessageBoxResize={(messageBoxSize) =>
+                updateSettings({ ...settingsRef.current, messageBoxSize })
+              }
               header={
                 showHome ? undefined : (
                   <PeerSubTabs

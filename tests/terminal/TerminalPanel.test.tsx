@@ -44,9 +44,7 @@ vi.mock("@xterm/addon-fit", () => ({
   },
 }));
 
-import TerminalPanel, {
-  detailBox,
-} from "../../src/renderer/terminal/TerminalPanel";
+import TerminalPanel from "../../src/renderer/terminal/TerminalPanel";
 import type { Workspace, WorkspaceStatus } from "../../src/shared/types";
 import SessionScreen from "../../src/renderer/session-screen/SessionScreen";
 import Composer from "../../src/renderer/session-screen/Composer";
@@ -282,34 +280,26 @@ describe("TerminalPanel inbox", () => {
     );
     expect(body.props.dangerouslySetInnerHTML).toBeDefined();
   });
-});
 
-describe("detailBox", () => {
-  const panel = (left: number, top: number, w = 400) => ({
-    left,
-    right: left + w,
-    top,
+  it("labels the message Last reply", () => {
+    find(open(), (n) => typeof n.props?.onSelect === "function").props.onSelect(
+      workspace,
+    );
+    const shown = text(detail(open()).props.children);
+    expect(shown).toContain("Last reply");
+    expect(shown).not.toContain("Claude said");
   });
 
-  it("sits to the panel's left, level with its top edge", () => {
-    expect(detailBox(panel(900, 60), 340, 1000)).toEqual({
-      left: 540,
-      top: 60,
-      maxHeight: 920,
-    });
-  });
-
-  it("flips to the right when the left edge has no room", () => {
-    expect(detailBox(panel(120, 60), 340, 1000).left).toBe(540);
-  });
-
-  // a collapsed terminal is a short strip that can sit low on the screen; the
-  // message still needs a readable box, so the top lifts rather than squeezing
-  it("lifts the box up when the panel sits too low to fit one", () => {
-    expect(detailBox(panel(900, 900), 340, 1000)).toMatchObject({
-      top: 660,
-      maxHeight: 320,
-    });
+  it("offers a resize grip button", () => {
+    find(open(), (n) => typeof n.props?.onSelect === "function").props.onSelect(
+      workspace,
+    );
+    expect(
+      find(
+        detail(open()),
+        (n) => n.props?.["aria-label"] === "Resize message box",
+      ),
+    ).toBeDefined();
   });
 });
 
