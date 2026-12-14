@@ -62,7 +62,12 @@ vi.mock("../src/renderer/voice/speak", async () => {
 });
 
 import App from "../src/renderer/App";
-import { TITLE_BAR_H } from "../src/renderer/ui/panel-layout";
+import {
+  ASK_Z,
+  PREVIEW_Z,
+  SETTINGS_Z,
+  TITLE_BAR_H,
+} from "../src/renderer/ui/panel-layout";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 (HTMLCanvasElement.prototype as any).getContext = () => null;
@@ -500,6 +505,61 @@ describe("App: the release note gate", () => {
     expect(container.querySelector('[data-testid="ask-doc"]')).not.toBeNull();
     await send(gate("Approve the release note?"));
     expect(container.querySelector('[data-testid="ask-doc"]')).toBeNull();
+  });
+
+  const openNote = async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+      ).click();
+    });
+  };
+  const zOf = (id: string) =>
+    Number(
+      (container.querySelector(`[data-testid="panel-${id}"]`) as HTMLElement)
+        .style.zIndex,
+    );
+  const click = (testId: string) =>
+    act(async () => {
+      (
+        container.querySelector(`[data-testid="${testId}"]`) as HTMLElement
+      ).click();
+    });
+
+  it("the previewed note draws above the question", async () => {
+    await openNote();
+    expect(zOf("preview")).toBe(PREVIEW_Z);
+    expect(zOf("preview")).toBeGreaterThan(zOf("ask"));
+  });
+
+  it("a new question drops the preview below it", async () => {
+    await openNote();
+    await send({ ...gate("Second gate?"), ts: 2 });
+    expect(zOf("preview")).toBeLessThan(ASK_Z);
+  });
+
+  it("a minimised preview opens expanded", async () => {
+    await openNote();
+    await click("panel-collapse-preview");
+    await click("panel-close-preview");
+    expect(previewed()).toBeUndefined();
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+      ).click();
+    });
+    expect(previewed()).toBe(NOTE);
+  });
+
+  it("a panel change keeps the stored z", async () => {
+    const setSettings = vi.fn(() => Promise.resolve());
+    (window as any).jarvis.setSettings = setSettings;
+    await openNote();
+    await click("panel-collapse-preview");
+    await advance(400);
+    const saved = (setSettings.mock.calls.at(-1) as any[])[0];
+    expect(saved.panels.home.preview.z).toBeLessThan(SETTINGS_Z);
   });
 });
 

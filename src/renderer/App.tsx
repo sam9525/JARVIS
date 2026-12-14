@@ -93,6 +93,7 @@ import {
   ASK_Z,
   SETTINGS_Z,
   besideTodos,
+  previewZ,
   fittedView,
   fitHeight,
   VIEW_W,
@@ -809,12 +810,25 @@ export default function App() {
   );
 
   // opens over whatever screen is showing, reading the question's own workspace
+  // and draws above the question until another panel takes focus
   const openDoc = (workspaceId: string, id: string, kind: DocKind) => {
-    setPreview(kind === "release" ? { path: id } : { workspaceId, nodeId: id });
+    onPreviewEvent.cancel();
+    setPreview(
+      kind === "release"
+        ? { path: id, pinned: true }
+        : { workspaceId, nodeId: id, pinned: true },
+    );
+    setFocusedPanel("preview");
+    // one write: a second one would overwrite the raised z
+    const stored = panelState("preview");
+    const expanded = stored.collapsed
+      ? clampToViewport({ ...stored, collapsed: false }, viewport)
+      : stored;
+    setPanels(raise({ ...panels, preview: expanded }, "preview"));
   };
+  // (end of openDoc)
 
   // leaving home and going home both close a preview
-  // (end of openDoc)
   useEffect(() => {
     setPreview(null);
   }, [showHome]);
@@ -1612,12 +1626,19 @@ export default function App() {
   // drags an invisible panel, and refuses to pan the graph for the rest of
   // the gesture (I1).
 
+  // the stored z stays low; only the drawn (and hit-tested) z is lifted
+  const previewOnTopZ = previewZ(
+    preview?.pinned === true,
+    focusedPanel === "preview",
+    panelState("preview").z,
+  );
+
   const liveWorkspacePanels = useCallback((): PanelMap => {
     if (deckCleared) return {};
     const live: PanelMap = {};
     if (active) live.terminal = panelState("terminal");
     if (preview && (previewWs || isPathTarget(preview)))
-      live.preview = panelState("preview");
+      live.preview = { ...panelState("preview"), z: previewOnTopZ };
     // SETTINGS_Z here as well as at render, so a pinch hit-tests the stack the
     // way it looks rather than the way it is stored
     if (showSettings)
@@ -1634,6 +1655,7 @@ export default function App() {
     active,
     preview,
     previewWs,
+    previewOnTopZ,
     showSettings,
     showMouthPicker,
     showTodos,
@@ -1644,6 +1666,23 @@ export default function App() {
     progressProject,
     panels,
   ]);
+
+  const floatingAsk = useMemo(() => {
+    const ownKey = showHome
+      ? orchestrator && shownTabs(orchestrator, true).tab.key
+      : activeKey;
+    const askable = new Map(
+      [...shownAsks].filter(([key]) => !isOtherAgentSession(key)),
+    );
+    return pickAsk(askable, ownKey ?? undefined);
+  }, [showHome, orchestrator, activeKey, shownAsks]);
+  const floatingAskId = floatingAsk
+    ? `${floatingAsk.sessionKey}:${floatingAsk.ts}`
+    : null;
+  // a new question takes focus from a pinned preview so it is not buried
+  useEffect(() => {
+    if (floatingAskId) setFocusedPanel((f) => (f === "preview" ? "ask" : f));
+  }, [floatingAskId]);
 
   const onHandDrag = useCallback(
     (dx: number, dy: number, fallback: (dx: number, dy: number) => void) => {
@@ -1929,7 +1968,10 @@ export default function App() {
       <button
         className={BTN_IDLE + " text-[13px]"}
         title="Graph settings"
-        onClick={() => setShowSettings((v) => !v)}
+        onClick={() => {
+          if (!showSettings) setFocusedPanel("settings");
+          setShowSettings((v) => !v);
+        }}
       >
         ⚙
       </button>
@@ -2166,11 +2208,13 @@ export default function App() {
             ? (preview.path.split(/[\\/]/).pop() ?? preview.path)
             : preview.nodeId
           ).toUpperCase()}`}
-          state={panelState("preview")}
+          state={{ ...panelState("preview"), z: previewOnTopZ }}
           focused={focusedPanel === "preview"}
           hidden={deckCleared}
           foldTo="left"
-          onChange={(next) => setPanel("preview", next)}
+          onChange={(next) =>
+            setPanel("preview", { ...next, z: panelState("preview").z })
+          }
           onFocus={() => focusPanel("preview")}
           onClose={() => setPreview(null)}
         >
@@ -2187,7 +2231,11 @@ export default function App() {
               workspace={previewWs!}
               resolveLink={resolveLink}
               onNavigate={(nodeId) =>
-                setPreview({ workspaceId: preview.workspaceId, nodeId })
+                setPreview({
+                  workspaceId: preview.workspaceId,
+                  nodeId,
+                  ...(preview.pinned && { pinned: true as const }),
+                })
               }
               onClose={() => setPreview(null)}
             />
@@ -2336,7 +2384,10 @@ export default function App() {
           mouthOn={mouthOn(settings)}
           headError={headError}
           headColoured={headColoured}
-          onPickMouth={() => setShowMouthPicker(true)}
+          onPickMouth={() => {
+            setShowMouthPicker(true);
+            setFocusedPanel("mouth");
+          }}
         />
       </Panel>
 
@@ -2507,13 +2558,7 @@ export default function App() {
       </Panel>
 
       {(() => {
-        const ownKey = showHome
-          ? orchestrator && shownTabs(orchestrator, true).tab.key
-          : activeKey;
-        const askable = new Map(
-          [...shownAsks].filter(([key]) => !isOtherAgentSession(key)),
-        );
-        const prompt = pickAsk(askable, ownKey ?? undefined);
+        const prompt = floatingAsk;
         const ws =
           prompt && workspaces.find((w) => w.id === prompt.workspaceId);
         if (!ws || !prompt) return null;

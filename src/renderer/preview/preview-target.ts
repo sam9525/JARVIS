@@ -1,13 +1,18 @@
 import type { ToolEvent, VaultGraph, Workspace } from "../../shared/types";
 import { isEditOf } from "./preview-opener";
 
-export type NodeTarget = { workspaceId: string; nodeId: string };
+// `pinned` marks a preview opened from a question: it draws above every panel
+export type NodeTarget = {
+  workspaceId: string;
+  nodeId: string;
+  pinned?: true;
+};
 // a file shown by absolute path, outside any workspace
-export type PreviewTarget = NodeTarget | { path: string };
+export type PreviewTarget = NodeTarget | { path: string; pinned?: true };
 
 export function isPathTarget(
   target: PreviewTarget | null,
-): target is { path: string } {
+): target is { path: string; pinned?: true } {
   return target !== null && "path" in target;
 }
 
