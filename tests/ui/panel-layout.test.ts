@@ -5,6 +5,7 @@ import {
   BEZEL_INSET,
   MIN_H,
   MIN_W,
+  PREVIEW_Z,
   SETTINGS_Z,
   SNAP_PX,
   TITLE_BAR_H,
@@ -20,6 +21,7 @@ import {
   grabTarget,
   movePanel,
   panelAt,
+  previewZ,
   raise,
   rescaleAll,
   resizePanel,
@@ -588,5 +590,20 @@ describe("fitHeight", () => {
   it("returns the same object when nothing changes", () => {
     const p = at(300, 200, 400, 150 + TITLE_BAR_H);
     expect(fitHeight(p, 150, VP)).toBe(p);
+  });
+});
+
+describe("previewZ", () => {
+  it("puts a pinned, focused preview above the question and settings", () => {
+    expect(previewZ(true, true, 22)).toBe(PREVIEW_Z);
+    expect(PREVIEW_Z).toBeGreaterThan(ASK_Z);
+    expect(ASK_Z).toBeGreaterThan(SETTINGS_Z);
+    expect(PREVIEW_Z).toBeLessThan(48);
+  });
+  it("pinned but unfocused keeps the stored z", () => {
+    expect(previewZ(true, false, 22)).toBe(22);
+  });
+  it("unpinned keeps the stored z even when focused", () => {
+    expect(previewZ(false, true, 25)).toBe(25);
   });
 });

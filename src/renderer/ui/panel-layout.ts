@@ -34,6 +34,19 @@ export const SETTINGS_Z = Z_BASE + 10;
  * never demote it. You cannot configure your way out of being asked.
  */
 export const ASK_Z = SETTINGS_Z + 10;
+/**
+ * A preview the user opened from a question outranks that question, but only
+ * while focused, so clicking the question hands the top back.
+ */
+export const PREVIEW_Z = ASK_Z + 1;
+
+export function previewZ(
+  pinned: boolean,
+  focused: boolean,
+  storedZ: number,
+): number {
+  return pinned && focused ? PREVIEW_Z : storedZ;
+}
 
 /** the ask panel is a fixed box; a question reads the same at any window size */
 const ASK_W = 560;
