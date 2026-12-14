@@ -1469,6 +1469,10 @@ export default function App() {
   // so it runs first within the same commit and the armed flag is what that
   // effect sees.
   const swallowNextRef = useRef(false);
+  // messageAt of the last turn looked at; a status push that still carries it
+  // is mid-turn and must not reach nextUtterance, or the old reply is re-read
+  // once a jarvis_say line has replaced spokenRef.
+  const coveredAtRef = useRef<number | null>(null);
   const prevMicOnRef = useRef(false);
   useEffect(() => {
     if (micOn && !prevMicOnRef.current) swallowNextRef.current = true;
@@ -1487,9 +1491,15 @@ export default function App() {
         text: status.message ?? "",
         at: status.messageAt ?? null,
       };
+      coveredAtRef.current = status.messageAt ?? null;
       swallowNextRef.current = false;
       return;
     }
+    if (
+      status?.messageAt !== undefined &&
+      status.messageAt === coveredAtRef.current
+    )
+      return;
     const say = nextUtterance(status, spokenRef.current, voice.capturing);
     // A turn is covered once it has been looked at, spoken or not: the
     // turn-end copy of a jarvis_say line is skipped, and the next turn's
@@ -1499,6 +1509,7 @@ export default function App() {
         text: status.message,
         at: status.messageAt ?? null,
       };
+      coveredAtRef.current = status.messageAt ?? null;
     }
     if (say) void speak(say);
   }, [statuses, micOn, orchestrator, voice.capturing]);

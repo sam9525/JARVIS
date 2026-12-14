@@ -402,6 +402,27 @@ describe("App: voice restored-message race", () => {
     expect(speakSpy).toHaveBeenCalledWith("build is green");
   });
 
+  it("does not re-speak the last reply after a jarvis_say line", async () => {
+    settingsOnDisk = { ...defaultSettings(), voiceControl: true };
+    await mount();
+    await act(async () => {
+      resolveWorkspaces!([ORCHESTRATOR]);
+    });
+    await flush();
+    await push(""); // spend the restore swallow
+    await flush();
+    await push("old reply", 1000);
+    await flush();
+    speakSpy.mockClear();
+    await act(async () => sayListener?.("build is green"));
+    await push("old reply", 1000); // a mid-turn push still carries the old message
+    await flush();
+    expect(speakSpy).not.toHaveBeenCalledWith("old reply");
+    await push("build is green", 2000); // its turn-end copy
+    await flush();
+    expect(speakSpy).toHaveBeenCalledTimes(1); // only the jarvis_say line
+  });
+
   // "audio check" twice gets "all good" twice; each turn is heard
   it("speaks an identical reply once per turn", async () => {
     settingsOnDisk = { ...defaultSettings(), voiceControl: true };
