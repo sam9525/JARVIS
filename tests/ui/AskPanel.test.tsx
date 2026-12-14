@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 // values handed to the next useState calls in order: index, sent, typed,
-// refused, ticked
+// refused, ticked, answeredBy
 const seeded = vi.hoisted(() => [] as any[]);
 
 vi.mock("react", async () => {
@@ -365,9 +365,9 @@ describe("AskPanel", () => {
 
     it("follows the current question", () => {
       // rowOf renders twice, each render reads index, sent, typed, refused,
-      // ticked
+      // ticked, answeredBy
       const none = new Set<number>();
-      seeded.push(1, false, "", false, none, 1, false, "", false, none);
+      seeded.push(1, false, "", false, none, [], 1, false, "", false, none, []);
       const { html } = rowOf(
         docPrompt(["Spec", "Plan"], {
           spec: path,

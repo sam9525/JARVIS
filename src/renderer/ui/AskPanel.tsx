@@ -66,6 +66,32 @@ export function multiSelectKeys(
   return keys;
 }
 
+/**
+ * The PTY writes that move a single-select picker of several questions back
+ * one question, verified on Claude Code 2.1.346. Up wraps there, so no count
+ * of Ups finds the top; Down clamps on the "Type something else" row, so
+ * `rows` Downs reach it from anywhere. One Up leaves it for the last option,
+ * because Left on that row moves the text cursor instead of the question.
+ * Left then shows the previous question with its cursor on the option it was
+ * answered with, and the same bottom walk homes it to option 0, where
+ * `answerKeys` counts from. Each key is its own write, and none is Enter.
+ */
+export function backKeys(rows: number, prevRows: number): string[] {
+  const up = "\x1b[A";
+  const down = "\x1b[B";
+  return [
+    ...Array<string>(rows).fill(down),
+    up,
+    "\x1b[D",
+    ...Array<string>(prevRows).fill(down),
+    ...Array<string>(prevRows - 1).fill(up),
+  ];
+}
+
+/** How a page was answered; only a page answered by an option can be
+ *  returned to, because only then is the TUI's cursor on an option row. */
+type AnsweredBy = "option" | "typed" | "multi";
+
 /** The question to show, from questions keyed by session key: this screen's
  *  own session first, else the newest open one in the fleet — a question must
  *  not hide behind the current view. `exclude` names a session whose question
@@ -130,6 +156,7 @@ export default function AskPanel({
   const [refused, setRefused] = useState<ReplyResult | null>(null);
   // the current question's ticked options; nothing is written until Send
   const [ticked, setTicked] = useState<Set<number>>(() => new Set());
+  const [answeredBy, setAnsweredBy] = useState<AnsweredBy[]>([]);
   // a second click or Enter while the draft check is pending must not type
   // the reply twice
   const replying = useRef(false);
@@ -171,6 +198,12 @@ export default function AskPanel({
     setSent(true);
   };
 
+  const record = (how: AnsweredBy) =>
+    setAnsweredBy((prev) => {
+      const next = [...prev];
+      next[index] = how;
+      return next;
+    });
   const advance = () => {
     setSent(true);
     if (!last) {
@@ -188,6 +221,7 @@ export default function AskPanel({
   // of several opens the review screen that needs the extra Enter
   const sendTicked = () => {
     const text = typed.replace(/[\r\n]+/g, " ").trim() || undefined;
+    record("multi");
     onAnswer([
       ...multiSelectKeys([...ticked], q.options.length, text),
       ...submit,
@@ -208,13 +242,36 @@ export default function AskPanel({
     else if (keys !== undefined) {
       onAnswer([keys]);
       setSent(true);
-    } else send([answerKeys(i, rows)]);
+    } else {
+      record("option");
+      send([answerKeys(i, rows)]);
+    }
   };
   const answerTyped = () => {
     const text = typed.replace(/[\r\n]+/g, " ").trim();
     if (!text) return;
     if (textMode) void sendReply(text);
-    else send([answerKeys(q.options.length, rows), text]);
+    else {
+      record("typed");
+      send([answerKeys(q.options.length, rows), text]);
+    }
+  };
+
+  const canGoBack =
+    prompt.source === undefined &&
+    prompt.questions.length > 1 &&
+    index > 0 &&
+    !(last && sent) &&
+    !multi &&
+    !readOnly &&
+    answeredBy[index - 1] === "option";
+  const goBack = () => {
+    const prev = prompt.questions[index - 1];
+    onAnswer(backKeys(rows, prev.options.length + 1));
+    setIndex(index - 1);
+    setSent(false);
+    setTicked(new Set());
+    setTyped("");
   };
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -376,7 +433,17 @@ export default function AskPanel({
           " mt-auto flex justify-between gap-3 border-t border-edge pt-2"
         }
       >
-        <span>
+        <span className="flex items-center gap-2">
+          {canGoBack && (
+            <button
+              type="button"
+              data-testid="ask-back"
+              onClick={goBack}
+              className="cursor-pointer rounded border border-accent px-2.5 py-0.5 text-[11.5px] text-accent disabled:cursor-default disabled:opacity-40"
+            >
+              Back
+            </button>
+          )}
           {prompt.questions.length > 1
             ? `Question ${index + 1} of ${prompt.questions.length}`
             : ""}
