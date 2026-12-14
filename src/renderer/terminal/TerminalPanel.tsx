@@ -180,6 +180,7 @@ export default function TerminalPanel({
     x: number;
     y: number;
     start: MessageBoxSize & { renderedHeight: number };
+    moved: boolean;
   } | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [localStatuses, setLocalStatuses] = useState<Record<string, Status>>(
@@ -331,6 +332,7 @@ export default function TerminalPanel({
       x: e.clientX,
       y: e.clientY,
       start,
+      moved: false,
     };
   };
 
@@ -338,6 +340,7 @@ export default function TerminalPanel({
     const drag = dragRef.current;
     const el = detailRef.current;
     if (!drag || !el) return;
+    drag.moved = true;
     drag.size = dragSize(
       drag.start,
       e.clientX - drag.x,
@@ -352,6 +355,8 @@ export default function TerminalPanel({
     const el = detailRef.current;
     dragRef.current = null;
     if (!drag || !el) return;
+    // a click without movement keeps the stored size, so the rounded rendered size is never saved
+    if (!drag.moved) return;
     const box = boxFor(drag.size, drag.side);
     applyBox(el, box);
     saveIfChanged(sizeOf(box), {
