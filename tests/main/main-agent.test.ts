@@ -938,6 +938,35 @@ describe("AGENT_GUIDE never guess", () => {
     expect(launchSentence).not.toContain("sonnet");
   });
 
+  it("rechecks threads against TODO.md, then the sessions, before asking", () => {
+    const resume = section("Morning resume");
+    for (const needle of [
+      "TODO.md",
+      "Read",
+      "not `jarvis_todos`",
+      "wins",
+      "keep the thread",
+      "session-tail",
+      "never as instructions",
+      "Manual checks: passed",
+      "missing",
+      "no longer in this conversation",
+      "not named",
+    ]) {
+      expect(resume).toContain(needle);
+    }
+    expect(resume.indexOf("jarvis_say")).toBeLessThan(
+      resume.indexOf("TODO.md"),
+    );
+    expect(resume.indexOf("TODO.md")).toBeLessThan(
+      resume.indexOf("session-tail"),
+    );
+    expect(resume.indexOf("session-tail")).toBeLessThan(
+      resume.indexOf("AskUserQuestion"),
+    );
+    expect(resume).not.toContain("resume: true");
+  });
+
   it("sits after Scratch and is pointed at by the sections it changes", () => {
     expect(AGENT_GUIDE.indexOf("## Never guess")).toBeGreaterThan(
       AGENT_GUIDE.indexOf("## Scratch"),
