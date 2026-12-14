@@ -416,6 +416,48 @@ describe("settings", () => {
     }
   });
 
+  it("keeps a valid message box size", async () => {
+    const f1 = await tmpFile();
+    await saveSettings(f1, {
+      ...defaultSettings(),
+      messageBoxSize: { width: 500, height: 400 },
+    });
+    expect((await loadSettings(f1)).messageBoxSize).toEqual({
+      width: 500,
+      height: 400,
+    });
+
+    const f2 = await tmpFile();
+    await saveSettings(f2, {
+      ...defaultSettings(),
+      messageBoxSize: { width: 500 },
+    });
+    const loaded = (await loadSettings(f2)).messageBoxSize;
+    expect(loaded).toEqual({ width: 500 });
+    expect("height" in loaded!).toBe(false);
+  });
+
+  it("drops a junk message box width", async () => {
+    for (const messageBoxSize of [
+      { width: "500" },
+      { width: 0, height: 300 },
+      null,
+      "x",
+    ]) {
+      const f = await writeSettings({ messageBoxSize });
+      expect((await loadSettings(f)).messageBoxSize).toBeUndefined();
+    }
+  });
+
+  it("drops only a junk message box height", async () => {
+    const f = await writeSettings({
+      messageBoxSize: { width: 500, height: -1 },
+    });
+    const loaded = (await loadSettings(f)).messageBoxSize;
+    expect(loaded).toEqual({ width: 500 });
+    expect("height" in loaded!).toBe(false);
+  });
+
   it("drops a panel with a non-finite coordinate", async () => {
     const f = await writeSettings({
       panels: {

@@ -109,6 +109,12 @@ export async function loadSettings(file: string): Promise<Settings> {
     if (isSize(vp.width) && isSize(vp.height))
       s.panelViewport = { width: vp.width, height: vp.height };
     if (isSize(p.viewWidth)) s.viewWidth = p.viewWidth;
+    const mb = asRecord(p.messageBoxSize);
+    if (isSize(mb.width)) {
+      s.messageBoxSize = isSize(mb.height)
+        ? { width: mb.width, height: mb.height }
+        : { width: mb.width };
+    }
     // per-view display/forces (new format). A legacy flat display/forces from
     // an older settings file seeds BOTH modes first, then any per-view values
     // present in the file win.
