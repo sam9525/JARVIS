@@ -593,3 +593,13 @@ describe("App: the question readout speaks the summary and the last paragraph", 
     );
   });
 });
+
+describe("App: question summary", () => {
+  it("shows a summary from the ask message", async () => {
+    await send({ ...ask("Which?"), summary: "Did X." });
+    expect(shown("Did X.")).toBe(true);
+    expect(
+      container.querySelector('[data-testid="ask-summary"]')?.textContent,
+    ).toBe("Did X.");
+  });
+});

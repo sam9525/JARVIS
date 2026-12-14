@@ -536,3 +536,127 @@ describe("AskPanel Skip", () => {
     expect(skipNode(textPrompt(), vi.fn(), vi.fn())).toBeUndefined();
   });
 });
+
+describe("AskPanel summary", () => {
+  const render = (p: AskPrompt) => {
+    const tree = (
+      <AskPanel prompt={p} workspaceName="jarvis" onAnswer={() => {}} />
+    ) as any;
+    return {
+      nodes: walk(tree.type(tree.props)),
+      html: renderToStaticMarkup(
+        <AskPanel prompt={p} workspaceName="jarvis" onAnswer={() => {}} />,
+      ),
+    };
+  };
+
+  it("shows the summary between the header and the question", () => {
+    const { nodes, html } = render({
+      ...prompt(),
+      summary: "Ran `tsc` and fixed two errors.",
+    });
+    const summaryIdx = nodes.findIndex(
+      (n: any) => n?.props?.["data-testid"] === "ask-summary",
+    );
+    const questionIdx = nodes.findIndex(
+      (n: any) => n?.props?.["data-testid"] === "ask-question",
+    );
+    const headerIdx = nodes.findIndex(
+      (n: any) => n?.props?.children === "Close signal",
+    );
+    expect(summaryIdx).toBeGreaterThan(headerIdx);
+    expect(summaryIdx).toBeLessThan(questionIdx);
+    expect(html).toContain("Ran <code>tsc</code> and fixed two errors.");
+    expect(html.indexOf("Close signal")).toBeLessThan(
+      html.indexOf('data-testid="ask-summary"'),
+    );
+    expect(html.indexOf('data-testid="ask-summary"')).toBeLessThan(
+      html.indexOf('data-testid="ask-question"'),
+    );
+  });
+
+  it("no summary element without a summary", () => {
+    const { nodes, html } = render(prompt());
+    expect(
+      nodes.find((n: any) => n?.props?.["data-testid"] === "ask-summary"),
+    ).toBeUndefined();
+    expect(html).not.toContain('data-testid="ask-summary"');
+  });
+});
+
+describe("AskPanel answer box", () => {
+  const boxOf = (p: AskPrompt, onAnswer: any) => {
+    const tree = (
+      <AskPanel prompt={p} workspaceName="jarvis" onAnswer={onAnswer} />
+    ) as any;
+    return walk(tree.type(tree.props)).find(
+      (n: any) => n?.props?.["data-testid"] === "ask-typed",
+    );
+  };
+
+  it("the answer box is a textarea", () => {
+    const box = boxOf(prompt(), vi.fn());
+    expect(box.type).toBe("textarea");
+    expect(box.props.rows).toBe(1);
+  });
+
+  it("Enter sends and leaves no newline", () => {
+    const onAnswer = vi.fn();
+    const preventDefault = vi.fn();
+    seeded.push(0, false, "a");
+    boxOf(prompt(), onAnswer).props.onKeyDown({
+      key: "Enter",
+      preventDefault,
+    });
+    expect(onAnswer).toHaveBeenCalledWith([answerKeys(2, 3), "a", "\r"]);
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+  });
+
+  it("Shift+Enter also sends", () => {
+    const onAnswer = vi.fn();
+    const preventDefault = vi.fn();
+    seeded.push(0, false, "a");
+    boxOf(prompt(), onAnswer).props.onKeyDown({
+      key: "Enter",
+      shiftKey: true,
+      preventDefault,
+    });
+    expect(onAnswer).toHaveBeenCalledWith([answerKeys(2, 3), "a", "\r"]);
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+  });
+
+  it("Enter while composing sends nothing", () => {
+    const onAnswer = vi.fn();
+    const preventDefault = vi.fn();
+    seeded.push(0, false, "a");
+    boxOf(prompt(), onAnswer).props.onKeyDown({
+      key: "Enter",
+      nativeEvent: { isComposing: true },
+      preventDefault,
+    });
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("a pasted multi-line answer sends as one line", () => {
+    const onTextAnswer = vi.fn();
+    const preventText = vi.fn();
+    seeded.push(0, false, "a\nb");
+    boxOf({ ...prompt(), source: "text" }, onTextAnswer).props.onKeyDown({
+      key: "Enter",
+      preventDefault: preventText,
+    });
+    expect(onTextAnswer).toHaveBeenCalledWith(["a b", "\r"]);
+    expect(preventText).toHaveBeenCalledTimes(1);
+
+    const onKeyAnswer = vi.fn();
+    const preventKey = vi.fn();
+    seeded.push(0, false, "a\nb");
+    boxOf(prompt(), onKeyAnswer).props.onKeyDown({
+      key: "Enter",
+      preventDefault: preventKey,
+    });
+    expect(onKeyAnswer).toHaveBeenCalledWith([answerKeys(2, 3), "a b", "\r"]);
+    expect(preventKey).toHaveBeenCalledTimes(1);
+  });
+});

@@ -223,7 +223,7 @@ export default function AskPanel({
     index,
     sent,
     refused,
-    typed === "",
+    typed,
     ticked,
   ]);
 
@@ -233,6 +233,13 @@ export default function AskPanel({
       className="flex h-full flex-col gap-3 overflow-y-auto p-4"
     >
       <div className={LBL_DIM}>{q.header || workspaceName}</div>
+      {prompt.summary && (
+        <div
+          data-testid="ask-summary"
+          className="text-[11px] text-ink-dim [&_code]:text-accent-soft"
+          dangerouslySetInnerHTML={{ __html: inlineHtml(prompt.summary) }}
+        />
+      )}
       <div
         data-testid="ask-question"
         className={
@@ -345,18 +352,21 @@ export default function AskPanel({
         </button>
       )}
       {!readOnly && !confirm && (
-        <input
+        <textarea
+          rows={1}
           data-testid="ask-typed"
           value={typed}
           placeholder="Type something."
           onChange={(e) => setTyped(e.target.value)}
           disabled={inert}
           onKeyDown={(e) => {
-            if (e.key !== "Enter" || inert) return;
+            if (e.key !== "Enter" || e.nativeEvent?.isComposing) return;
+            e.preventDefault?.();
+            if (inert) return;
             if (multi) sendTicked();
             else answerTyped();
           }}
-          className="border border-edge bg-transparent px-3 py-2 text-[13px] text-ink outline-none focus:border-accent"
+          className="w-full shrink-0 [field-sizing:content] resize-none max-h-40 border border-edge bg-transparent px-3 py-2 text-[13px] text-ink outline-none focus:border-accent"
         />
       )}
       <div

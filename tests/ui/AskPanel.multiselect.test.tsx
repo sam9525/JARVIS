@@ -44,9 +44,9 @@ describe("AskPanel multi-select", () => {
     });
   const type = (value: string) =>
     act(async () => {
-      const input = el("ask-typed") as HTMLInputElement;
+      const input = el("ask-typed") as HTMLTextAreaElement;
       Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
+        HTMLTextAreaElement.prototype,
         "value",
       )!.set!.call(input, value);
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -248,9 +248,9 @@ describe("AskPanel multi-select", () => {
     await click("ask-option-1");
     await type("hi");
     await click("ask-send");
-    expect((el("ask-typed") as HTMLInputElement).value).toBe("");
+    expect((el("ask-typed") as HTMLTextAreaElement).value).toBe("");
     expect(el("ask-option-1").getAttribute("aria-checked")).toBe("false");
     await click("ask-send");
-    expect((el("ask-typed") as HTMLInputElement).disabled).toBe(true);
+    expect((el("ask-typed") as HTMLTextAreaElement).disabled).toBe(true);
   });
 });
