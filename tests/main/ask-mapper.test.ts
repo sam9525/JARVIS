@@ -205,3 +205,27 @@ describe("mapAskEvent session key", () => {
     expect(out?.sessionKey).toBe(`${ws.id}#2`);
   });
 });
+
+describe("mapAskEvent fromApp", () => {
+  const ws = workspaces[1];
+  const pre = (jarvis_session?: string) => ({
+    session_id: "s1",
+    cwd: "D:\\proj",
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_input: {
+      questions: [{ question: "Which?", header: "H", options: [] }],
+    },
+    ...(jarvis_session ? { jarvis_session } : {}),
+  });
+
+  it("is set when jarvis_session is the session key", () => {
+    const out = mapAskEvent(pre(`${ws.id}#2`), workspaces);
+    expect(out?.fromApp).toBe(true);
+  });
+
+  it("is unset for a session the app did not start", () => {
+    expect(mapAskEvent(pre(), workspaces)?.fromApp).toBeUndefined();
+    expect(mapAskEvent(pre("other"), workspaces)?.fromApp).toBeUndefined();
+  });
+});

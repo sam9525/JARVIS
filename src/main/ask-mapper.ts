@@ -43,9 +43,8 @@ export interface AskPrompt {
   // "text" marks a question read from a plain reply, not an AskUserQuestion
   // call; "confirm" marks a TUI confirm that lists only its own options
   source?: "text" | "confirm";
-  // main's Haiku rewrite of a text question: same sessionKey, ts and replies,
-  // shorter question and labels
-  refined?: true;
+  // the question came from a session this app started
+  fromApp?: true;
   // the renderer fills this from the session's writes; main never sets it
   docs?: Partial<Record<DocKind, string>>;
   // Haiku's short account of the output that led to the question
@@ -144,11 +143,13 @@ export function mapAskEvent(
   const questions = toQuestions((raw.tool_input ?? {}).questions);
   // an empty panel is worse than no panel
   if (questions.length === 0) return undefined;
+  const sessionKey = resolveSessionKey(raw, ws);
   return {
     workspaceId: ws.id,
-    sessionKey: resolveSessionKey(raw, ws),
+    sessionKey,
     sessionId: raw.session_id,
     questions,
+    ...(raw.jarvis_session === sessionKey ? { fromApp: true as const } : {}),
     ts: Date.now(),
   };
 }

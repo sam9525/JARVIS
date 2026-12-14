@@ -1394,6 +1394,61 @@ describe("the auto-answer reply", () => {
     expect((seen[0] as { source: string }).source).toBe("text");
   });
 
+  async function startTextSink() {
+    const asks: Array<{ questions: unknown[] }> = [];
+    const texts: Array<{ p: unknown; reply: string }> = [];
+    const server = startListener(
+      0,
+      () => {
+        /* no-op */
+      },
+      () => {
+        /* no-op */
+      },
+      () => workspaces,
+      stubOrchestrator(),
+      (p) => asks.push(p),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (p, reply) => texts.push({ p, reply }),
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    return { port, asks, texts, close: () => server.close() };
+  }
+
+  it("hands a plain-text question to onTextQuestion and not onAsk", async () => {
+    const s = await startTextSink();
+    await post(s.port, {
+      session_id: "s1",
+      cwd: "D:\\vault",
+      hook_event_name: "Stop",
+      last_assistant_message: "Which one?\n\n1. Fast\n2. Safe",
+    });
+    s.close();
+    expect(s.asks).toHaveLength(0);
+    expect(s.texts).toHaveLength(1);
+    expect(s.texts[0].reply).toBe("Which one?\n\n1. Fast\n2. Safe");
+    expect((s.texts[0].p as { source: string }).source).toBe("text");
+  });
+
+  it("still sends a text clear to onAsk when onTextQuestion exists", async () => {
+    const s = await startTextSink();
+    await post(s.port, {
+      session_id: "s1",
+      cwd: "D:\\vault",
+      hook_event_name: "Stop",
+      last_assistant_message: "Done.",
+    });
+    s.close();
+    expect(s.texts).toHaveLength(0);
+    expect(s.asks).toHaveLength(1);
+    expect(s.asks[0]).toMatchObject({ source: "text", questions: [] });
+  });
+
   it("still reports status when the text mapper throws", async () => {
     const spy = vi
       .spyOn(textQuestion, "mapTextQuestion")
@@ -1465,7 +1520,8 @@ describe("the Haiku rewrite hand-off", () => {
     await post(port, stop(question));
     await vi.waitFor(() => expect(textQuestions).toHaveLength(1));
     server.close();
-    expect(textQuestions[0][0]).toBe(asks[0]);
+    expect(asks).toHaveLength(0);
+    expect(textQuestions[0][0]).toMatchObject({ source: "text" });
     expect(textQuestions[0][1]).toBe(question);
   });
 

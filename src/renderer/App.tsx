@@ -953,18 +953,6 @@ export default function App() {
     offs.push(onTerminalExit(dropAsk));
     offs.push(
       window.jarvis.onAsk?.((p) => {
-        // a rewrite lands only on the text question it was made from; once that
-        // one is answered, cleared or replaced, the rewrite is dropped
-        if (p.refined) {
-          setAsks((prev) => {
-            const open = prev.get(p.sessionKey);
-            if (open?.source !== "text" || open.ts !== p.ts) return prev;
-            const next = new Map(prev);
-            next.set(p.sessionKey, { ...p, docs: open.docs });
-            return next;
-          });
-          return;
-        }
         // a text clear closes only a text question: an AskUserQuestion panel
         // and its offered hold belong to the hook that raised them
         if (p.source === "text" && p.questions.length === 0) {

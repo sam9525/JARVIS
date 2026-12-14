@@ -179,7 +179,13 @@ import { createTodoStore, fileTodoIO, parseTodos } from "./todos";
 import { createProposalStore, proposalsPath } from "./todo-proposals";
 import { lineChanges } from "./git-diff";
 import { readTextFile } from "./read-file";
-import { haikuRunner, summarizeQuestion } from "./question-summary";
+import {
+  haikuRunner,
+  summarizeQuestion,
+  textQuestionPrompt,
+} from "./question-summary";
+import { askPromptWithSummary } from "./ask-summary";
+import { createAskHold } from "./ask-hold";
 import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
 import { transcriptStart } from "./transcript-start";
@@ -644,6 +650,10 @@ app.whenReady().then(async () => {
     win.webContents.send(channel, payload, ...rest);
   };
 
+  // every "ask" send goes through the hold, so a summary can finish before
+  // the panel opens and a stale hold never sends
+  const askHold = createAskHold((p) => send("ask", p));
+
   // the daily MCP update's line, kept for a renderer that loads after it was sent
   let mcpNote: string | null = null;
   ipcMain.handle("get-mcp-update", () => mcpNote);
@@ -808,7 +818,7 @@ app.whenReady().then(async () => {
     noteDelivered: (key) => {
       if (hooksHeardFrom.has(key)) commandWait.delivered(key);
     },
-    ask: (p) => send("ask", p),
+    ask: (p) => askHold.pass(p),
     resumeMenuLikely: async (key, resumeId) => {
       const cwd = sessions.get(key)?.cwd;
       if (!cwd) return false;
@@ -1045,6 +1055,7 @@ app.whenReady().then(async () => {
         antigravityTerminal.output(id, data);
       },
       onExit: (id, code) => {
+        askHold.drop(id);
         send("pty-exit", id, code);
         pendingInput.clear(id);
         antigravityTerminal.forget(id);
@@ -1168,6 +1179,9 @@ app.whenReady().then(async () => {
       pushStatus(status.countTool(e));
     },
     onStatus: (s) => {
+      // a prompt, a later tool call or a failure means the question is moot
+      if (s.kind === "working" || s.ended === "failed")
+        askHold.drop(s.sessionKey);
       hooksHeardFrom.add(s.sessionKey);
       if (s.prompt !== undefined) submitWait.seen(s.sessionKey);
       if (s.prompt !== undefined || s.ended !== undefined)
@@ -1197,37 +1211,55 @@ app.whenReady().then(async () => {
     },
     onAsk: (p) => {
       if (p.trustRoot) trustAnswers.note(p.sessionKey, p.trustRoot);
-      send("ask", p);
+      // a hand-run claude shares the workspace key, so the feed may hold
+      // another session's transcript: only an app session's question is summarized
+      if (
+        p.questions.length === 0 ||
+        p.offered ||
+        p.source === "confirm" ||
+        !p.fromApp
+      ) {
+        askHold.pass(p);
+        return;
+      }
+      askHold.hold(
+        p,
+        feed
+          .poke(p.sessionKey)
+          .then(() =>
+            askPromptWithSummary(
+              p,
+              feed.snapshot(p.sessionKey),
+              haikuRunner(path.join(userData, "question-summary")),
+            ),
+          ),
+      );
     },
-    // the panel shows the parsed question at once; a Haiku rewrite, when it
-    // comes back, replaces its wording and labels and keeps each reply
+    // the panel opens once Haiku's summary and rewrite are back
     onTextQuestion: (p, reply) => {
       const asked = p.questions[0];
-      void summarizeQuestion(
-        reply,
-        { question: asked.question, options: asked.options },
-        haikuRunner(path.join(userData, "question-summary")),
-      ).then(({ result, raw }) => {
-        void appendCapped(
-          path.join(userData, "question-summary.log"),
-          JSON.stringify({
-            sessionKey: p.sessionKey,
-            parsed: asked.question,
-            raw,
-          }),
-        );
-        if (!result) return;
-        send("ask", {
-          ...p,
-          refined: true,
-          questions: [
-            { ...asked, question: result.question, options: result.options },
-          ],
-        });
-      });
+      askHold.hold(
+        p,
+        summarizeQuestion(
+          reply,
+          { question: asked.question, options: asked.options },
+          haikuRunner(path.join(userData, "question-summary")),
+        ).then((s) => {
+          void appendCapped(
+            path.join(userData, "question-summary.log"),
+            JSON.stringify({
+              sessionKey: p.sessionKey,
+              parsed: asked.question,
+              raw: s.raw,
+            }),
+          );
+          return textQuestionPrompt(p, s);
+        }),
+      );
     },
     // a /resume or /clear switches files before the session's next hook
     onSessionStart: (s) => {
+      askHold.drop(s.sessionKey);
       hooksHeardFrom.add(s.sessionKey);
       feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
     },
@@ -1649,6 +1681,7 @@ app.whenReady().then(async () => {
     // comes here and is still reported
     orchestrator.forgetSend(key);
     hookReply.forget(key);
+    askHold.drop(key);
     const info = sessions.remove(key);
     resumedWith.delete(key);
     readyGate.forget(key);
@@ -1819,6 +1852,9 @@ app.whenReady().then(async () => {
       antigravityTerminal.keyed(id, data, keyed);
       orchestrator.resumeMenuKeyed(id, data);
     }
+    // typed text or Esc answers or abandons the question; an escape sequence
+    // (arrows) only moves the picker
+    if (data === "\x1b" || !data.startsWith("\x1b")) askHold.drop(id);
     return written;
   });
   ipcMain.on("voice-on", (_e, on: boolean) => {

@@ -77,7 +77,7 @@ export interface MapperSinks {
   onEvent(e: ToolEvent): void;
   onStatus(e: StatusEvent): void;
   onAsk?(p: AskPrompt): void;
-  // a text question just sent to onAsk, with the reply it was read from
+  // a text question, with the reply it was read from; when absent it goes to onAsk
   onTextQuestion?(p: AskPrompt, reply: string): void;
   onSessionStart?(s: SessionStart): void;
   onPipeline?(s: PipelineSignal): void;
@@ -123,14 +123,14 @@ export function runMappers(
     try {
       const t = mapTextQuestion(raw, ws);
       if (t) {
-        sinks.onAsk?.(t);
-        if (t.questions.length)
-          sinks.onTextQuestion?.(
+        if (t.questions.length > 0 && sinks.onTextQuestion)
+          sinks.onTextQuestion(
             t,
             typeof raw.last_assistant_message === "string"
               ? raw.last_assistant_message
               : "",
           );
+        else sinks.onAsk?.(t);
       }
     } catch {
       /* text question mapping failed — the other mappers already ran */
