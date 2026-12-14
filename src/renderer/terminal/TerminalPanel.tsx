@@ -315,12 +315,12 @@ export default function TerminalPanel({
     () => () => {
       dragRef.current = null;
     },
-    [detailId],
+    [detailId, detail === null],
   );
 
   const onGripDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     const el = detailRef.current;
-    if (!el) return;
+    if (!el || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus();
     const rendered = renderedSize(el);
