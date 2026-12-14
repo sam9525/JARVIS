@@ -1,11 +1,22 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
-import type { AskOption } from "./ask-mapper";
+import type { AskOption, AskPrompt } from "./ask-mapper";
 
 export type RunClaude = (stdin: string, timeoutMs: number) => Promise<string>;
 
 type ParsedQuestion = { question: string; options: AskOption[] };
-export type Summary = { result: ParsedQuestion | null; raw: string };
+export type Summary = {
+  result: ParsedQuestion | null;
+  summary: string | null;
+  raw: string;
+};
+
+export const SUMMARY_RULES: string[] = [
+  "- Write 1 to 3 sentences, about 50 words at most.",
+  "- Say what the session was doing and why it asks.",
+  "- Use only facts from the given text.",
+  "- Plain text; inline code is allowed, no headings or lists.",
+];
 
 const TIMEOUT_MS = 20_000;
 const MAX_REPLY_CHARS = 20_000;
@@ -97,11 +108,14 @@ function buildPrompt(reply: string, parsed: ParsedQuestion): string {
     "Rules:",
     "- Ask one question.",
     "- Name every option the reader can pick and what each does.",
-    "- Include the facts needed to choose.",
+    "- Ask only the question; the context goes in summary.",
     '- Never write "A or B" without saying what A and B are.',
     "- Use at most about 60 words.",
     "",
-    'Return only JSON of the form {"question": string, "options": [{"label": string, "reply": string}]}, with no other text.',
+    "Summary rules:",
+    ...SUMMARY_RULES,
+    "",
+    'Return only JSON of the form {"question": string, "summary": string, "options": [{"label": string, "reply": string}]}, with no other text.',
     "reply is the exact word or letter the reply tells the reader to type, copied from the reply.",
     "",
     "Question the parser picked:",
@@ -139,8 +153,50 @@ function lastParagraph(reply: string): string {
 const escapeRegExp = (text: string): string =>
   text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** Extracts the `claude -p --output-format json` envelope's `result` string
+ * (with any code fence stripped) and `is_error` flag. Throws on bad JSON. */
+export function cliResult(out: string): {
+  text: string | null;
+  isError: boolean;
+} {
+  const env = JSON.parse(out) as {
+    result?: unknown;
+    is_error?: unknown;
+  } | null;
+  const isObj = env !== null && typeof env === "object";
+  return {
+    text:
+      isObj && typeof env.result === "string" ? stripFence(env.result) : null,
+    isError: isObj && env.is_error === true,
+  };
+}
+
 const nonEmpty = (v: unknown): v is string =>
   typeof v === "string" && v.trim() !== "";
+
+/** Returns a trimmed non-empty summary string, or null. */
+export function readSummary(v: unknown): string | null {
+  return nonEmpty(v) ? v.trim() : null;
+}
+
+/** Applies a Haiku summary and rewrite to a parsed text question, keeping the
+ * parser's replies when options were already parsed. */
+export function textQuestionPrompt(p: AskPrompt, s: Summary): AskPrompt {
+  const summary = s.summary !== null ? { summary: s.summary } : {};
+  const { result } = s;
+  if (!result || p.questions.length === 0)
+    return s.summary !== null ? { ...p, ...summary } : p;
+  const [asked, ...rest] = p.questions;
+  const options =
+    asked.options.length > 0 && result.options.length === asked.options.length
+      ? asked.options.map((o, i) => ({ ...o, label: result.options[i].label }))
+      : result.options;
+  return {
+    ...p,
+    ...summary,
+    questions: [{ ...asked, question: result.question, options }, ...rest],
+  };
+}
 
 /** Haiku's options for a reply the parser found none in, or [] when any one
  * fails the check. */
@@ -173,9 +229,9 @@ function checkedOptions(raw: unknown, reply: string): AskOption[] {
   return out;
 }
 
-/** A short, self-contained question and its final options for a plain-text
- * question, with the raw text for the log. `result` is null on any failure;
- * it never rejects. */
+/** A short, self-contained question, its final options, and a summary of the
+ * output that led to it, with the raw text for the log. `result` is null on
+ * any failure; it never rejects. */
 export async function summarizeQuestion(
   reply: string,
   parsed: ParsedQuestion,
@@ -185,22 +241,22 @@ export async function summarizeQuestion(
   try {
     const out = await run(buildPrompt(reply, parsed), TIMEOUT_MS);
     raw = out;
-    const { result, is_error } = JSON.parse(out) as {
-      result?: unknown;
-      is_error?: unknown;
-    };
-    if (typeof result !== "string") return { result: null, raw };
-    raw = result;
-    if (is_error === true) return { result: null, raw };
-    const body = JSON.parse(stripFence(result)) as {
+    const { text, isError } = cliResult(out);
+    if (text === null) return { result: null, summary: null, raw };
+    raw = text;
+    if (isError) return { result: null, summary: null, raw };
+    const body = JSON.parse(text) as {
       question?: unknown;
+      summary?: unknown;
       options?: unknown;
     };
-    if (!nonEmpty(body.question)) return { result: null, raw };
+    const summary = readSummary(body.summary);
+    if (!nonEmpty(body.question)) return { result: null, summary, raw };
     const question = body.question.trim();
     if (parsed.options.length === 0)
       return {
         result: { question, options: checkedOptions(body.options, reply) },
+        summary,
         raw,
       };
     const rewritten = body.options;
@@ -209,7 +265,7 @@ export async function summarizeQuestion(
       rewritten.length !== parsed.options.length ||
       !rewritten.every((o) => nonEmpty((o as { label?: unknown })?.label))
     )
-      return { result: null, raw };
+      return { result: null, summary, raw };
     return {
       result: {
         question,
@@ -218,11 +274,13 @@ export async function summarizeQuestion(
           label: (rewritten[i] as { label: string }).label.trim(),
         })),
       },
+      summary,
       raw,
     };
   } catch (err) {
     return {
       result: null,
+      summary: null,
       raw: raw || (err instanceof Error ? err.message : String(err)),
     };
   }

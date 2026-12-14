@@ -48,6 +48,8 @@ export interface AskPrompt {
   refined?: true;
   // the renderer fills this from the session's writes; main never sets it
   docs?: Partial<Record<DocKind, string>>;
+  // Haiku's short account of the output that led to the question
+  summary?: string;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
