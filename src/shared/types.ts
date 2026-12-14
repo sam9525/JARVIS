@@ -351,6 +351,8 @@ export interface ViewSettings {
   forces: ForceSettings;
 }
 
+export type MessageBoxSize = { width: number; height?: number };
+
 export interface Settings {
   dimensions: Dimensions; // 2d canvas vs 3d WebGL graph
   codeGraphLevel: CodeGraphLevel; // code workspaces: File graph vs symbol graph
@@ -391,6 +393,8 @@ export interface Settings {
   panelViewport?: { width: number; height: number };
   /** the width the user last gave the task view; its height and place are never stored */
   viewWidth?: number;
+  /** Stored width and optional height of the inbox detail box; its side and place derive from the panel. */
+  messageBoxSize?: MessageBoxSize;
   /**
    * A workspace's main colour, keyed by workspace id: its biggest folder's hue
    * (ties going to the alphabetically first). Fleet paints the project's whole
