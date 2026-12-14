@@ -1514,7 +1514,8 @@ export default function App() {
   // A fixed template over the question's own words, not composed text. Only
   // the current question, and only for the session we listen to. The panel is
   // released when the mouth is quiet; the line also waits out dictation and is
-  // marked spoken only when it plays, so the effect re-runs when dictation ends.
+  // marked spoken only when it is handed to the mouth, so the effect re-runs
+  // when dictation ends.
   useEffect(() => {
     const ws = workspaces.find((w) => w.isSelf) ?? workspaces[0];
     const prompt = ws ? asks.get(ws.id) : undefined;
@@ -1533,7 +1534,8 @@ export default function App() {
       q.options.map((o) => o.label),
       spokenRef.current.at === null && spokenRef.current.text !== "",
     );
-    // marked only on release: a re-run that cancels the hold must start a new one
+    // marked only when spoken: a re-run that cancels the hold, or finds
+    // dictation open, starts a new one
     return whenQuiet(isSpeaking, () => {
       setReleasedAskId(askId);
       if (voice.capturing) return; // the effect re-runs when dictation ends
