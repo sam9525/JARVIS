@@ -904,3 +904,53 @@ describe("AGENT_GUIDE morning resume", () => {
     }
   });
 });
+
+describe("AGENT_GUIDE never guess", () => {
+  const section = (title: string) => {
+    const from = AGENT_GUIDE.indexOf(`## ${title}`);
+    const next = AGENT_GUIDE.indexOf("\n## ", from + 1);
+    return AGENT_GUIDE.slice(from, next).replace(/\s+/g, " ");
+  };
+
+  it("routes a project question to a session that reads and changes nothing", () => {
+    const never = section("Never guess");
+    for (const needle of [
+      "followUp: true",
+      'session: "main"',
+      'label: "main"',
+      "fresh: true",
+      "Scratch",
+      "change nothing",
+      "full answer in your final message",
+      "what you did not check",
+      "how old",
+      "jarvis_list",
+      "trustPrompt",
+      "worktree",
+      "not a task",
+    ]) {
+      expect(never).toContain(needle);
+    }
+    const launchSentence = never
+      .split(/(?<=\.)\s/)
+      .find((s) => s.includes("jarvis_launch"));
+    expect(launchSentence).toBeDefined();
+    expect(launchSentence).not.toContain("sonnet");
+  });
+
+  it("sits after Scratch and is pointed at by the sections it changes", () => {
+    expect(AGENT_GUIDE.indexOf("## Never guess")).toBeGreaterThan(
+      AGENT_GUIDE.indexOf("## Scratch"),
+    );
+    for (const title of [
+      "Working a to-do task",
+      "Choosing a model",
+      "Scratch",
+      "Note lookup",
+      "Finish summary",
+    ]) {
+      expect(section(title)).toContain("Never guess");
+    }
+    expect(section("Finish summary")).toContain("four sentences");
+  });
+});

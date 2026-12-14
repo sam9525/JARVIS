@@ -96,6 +96,8 @@ const TOOLS = [
       "only when the task continues the same to-do task that tab is working on, or\n" +
       "follows up on that tab's last result. Anything else — including a task that\n" +
       "relates only to the tab's last step — is unrelated: leave followUp out.\n" +
+      "A question sent under Never guess in your CLAUDE.md is the exception: to\n" +
+      "an idle main tab it always carries followUp: true.\n" +
       "Never send /clear yourself. If a send says the prompt was typed but not\n" +
       "submitted, check the tab before sending more.\n\n" +
       "To-do task: <task text, verbatim from TODO.md>\n\n" +
@@ -124,9 +126,12 @@ const TOOLS = [
       "Scratch: a short answer you can give from what you already know stays\n" +
       "with you. Anything that needs files, the web, code, or more than a short\n" +
       "spoken answer goes to the Scratch workspace with fresh: true, one fresh\n" +
-      "session per unrelated job. Scratch jobs get no note lookup.\n\n" +
+      "session per unrelated job. Scratch jobs get no note lookup.\n" +
+      "A question about a project's code, config or behaviour is not Scratch:\n" +
+      "see Never guess in your CLAUDE.md.\n\n" +
       "Note lookup: before every project task, to-do or not, ask the vault\n" +
-      "workspace first. Find it in jarvis_list as the workspace with kind vault,\n" +
+      "workspace first. A question is not a task: it follows Never guess in your\n" +
+      "CLAUDE.md and gets no lookup. Find it in jarvis_list as the workspace with kind vault,\n" +
       "never by name. Send to its session labelled with the project name\n" +
       "(jarvis_launch with label: <project> and the prompt below as prompt if\n" +
       "there is none yet). One lookup covers a whole batch for one project. The\n" +

@@ -469,6 +469,7 @@ describe("mcp.mjs", () => {
       "never by name",
       "trustPrompt",
       "nothing relevant",
+      "Never guess",
     ]) {
       expect(send).toContain(needle);
     }
