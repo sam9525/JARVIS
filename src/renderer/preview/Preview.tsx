@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { renderNote } from "./markdown";
+import { renderMermaidBlocks } from "./mermaid-blocks";
 import { highlightCode, previewsAsCode } from "./code-highlight";
 import Segmented from "../ui/Segmented";
 import type { Workspace } from "../../shared/types";
@@ -40,6 +41,7 @@ export default function Preview(props: PreviewProps) {
   const [html, setHtml] = useState("");
   const panelRef = useRef<HTMLDivElement>(null);
   const shownRef = useRef<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   // a note can also show its markdown source, coloured and numbered like code
   const [noteView, setNoteView] = useState<NoteView>(lastNoteView);
   const isCode = previewsAsCode(
@@ -101,6 +103,15 @@ export default function Preview(props: PreviewProps) {
   }, [path, nodeId, shownId, revision, workspace, resolveLink, asSource]);
 
   useEffect(() => {
+    if (asSource || !html || !bodyRef.current) return;
+    let stale = false;
+    renderMermaidBlocks(bodyRef.current, () => stale);
+    return () => {
+      stale = true;
+    };
+  }, [html, asSource]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -146,6 +157,7 @@ export default function Preview(props: PreviewProps) {
         />
       ) : (
         <div
+          ref={bodyRef}
           className="preview-body"
           onClick={onBodyClick}
           dangerouslySetInnerHTML={{ __html: html }}

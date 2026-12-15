@@ -299,6 +299,23 @@
     padding: 0;
   }
 
+  /* mermaid diagrams: wide charts scroll sideways instead of shrinking */
+  .preview-body .mermaid-diagram {
+    overflow-x: auto;
+    overflow-wrap: normal;
+    margin-block: 0.6em;
+  }
+  .preview-body .mermaid-diagram svg {
+    max-width: none;
+    margin-inline: auto;
+  }
+  /* the margins above would grow mermaid's HTML labels inside their fixed boxes */
+  .preview-body
+    .mermaid-diagram
+    :is(p, ul, ol, h1, h2, h3, h4, pre, blockquote, table) {
+    margin: 0;
+  }
+
   /* blockquotes, task lists, images */
   .preview-body blockquote {
     border-left: 3px solid var(--color-edge);

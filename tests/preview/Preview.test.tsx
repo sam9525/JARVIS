@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import Preview from "../../src/renderer/preview/Preview";
+import { renderMermaidBlocks } from "../../src/renderer/preview/mermaid-blocks";
 import type { Workspace } from "../../src/shared/types";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,6 +13,10 @@ vi.mock("../../src/renderer/preview/code-highlight", async (orig) => ({
   ...(await orig<typeof import("../../src/renderer/preview/code-highlight")>()),
   highlightCode: async (code: string, path: string, changes: any) =>
     `<pre data-path="${path}" data-added="${changes.added.join(",")}">${code}</pre>`,
+}));
+
+vi.mock("../../src/renderer/preview/mermaid-blocks", () => ({
+  renderMermaidBlocks: vi.fn(async () => undefined),
 }));
 
 const ws: Workspace = {
@@ -52,6 +57,7 @@ const show = (nodeId: string, revision: number) =>
   });
 
 beforeEach(() => {
+  vi.mocked(renderMermaidBlocks).mockClear();
   files = { "a.ts": "old text", "b.ts": "other file" };
   added = [];
   (window as any).jarvis = {
@@ -102,11 +108,11 @@ describe("Preview refresh", () => {
 describe("Preview note source view", () => {
   const vault: Workspace = { ...ws, kind: "vault", sourceId: "vault" };
 
-  const showNote = () =>
+  const showNote = (nodeId = "notes/a") =>
     act(() => {
       root.render(
         <Preview
-          nodeId="notes/a"
+          nodeId={nodeId}
           revision={0}
           workspace={vault}
           resolveLink={resolveLink}
@@ -147,6 +153,39 @@ describe("Preview note source view", () => {
     // leaves the session default at Rendered for any later test
     clickView("Rendered");
     await flush();
+  });
+
+  it("runs the mermaid pass on the rendered note", async () => {
+    files["notes/a"] = "# Title";
+    showNote();
+    await flush();
+    expect(renderMermaidBlocks).toHaveBeenCalledTimes(1);
+    const [el, isStale] = vi.mocked(renderMermaidBlocks).mock.calls[0];
+    expect(el).toBe(container.querySelector(".preview-body"));
+    expect(typeof isStale).toBe("function");
+  });
+
+  it("skips the mermaid pass in the Source view", async () => {
+    files["notes/a"] = "# Title";
+    showNote();
+    await flush();
+    const calls = vi.mocked(renderMermaidBlocks).mock.calls.length;
+    clickView("Source");
+    await flush();
+    expect(vi.mocked(renderMermaidBlocks).mock.calls.length).toBe(calls);
+    clickView("Rendered");
+  });
+
+  it("marks the pass stale when the note changes", async () => {
+    files["notes/a"] = "# Title";
+    files["notes/b"] = "# Other";
+    showNote();
+    await flush();
+    const isStale = vi.mocked(renderMermaidBlocks).mock.calls[0][1];
+    expect(isStale()).toBe(false);
+    showNote("notes/b");
+    await flush();
+    expect(isStale()).toBe(true);
   });
 });
 
