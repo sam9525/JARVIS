@@ -301,6 +301,58 @@ describe("TerminalPanel inbox", () => {
       ),
     ).toBeDefined();
   });
+
+  const openDetail = () => {
+    find(open(), (n) => typeof n.props?.onSelect === "function").props.onSelect(
+      workspace,
+    );
+    return detail(open());
+  };
+
+  it("draws the HUD frame on the detail", () => {
+    const frame = find(
+      openDetail(),
+      (n) =>
+        typeof n.props?.className === "string" &&
+        n.props.className.includes("hud-frame"),
+    );
+    const kids = walk(frame.props.children).map((n: any) => n.props?.className);
+    expect(kids).toContain("hud-c3");
+    expect(kids).toContain("hud-c4");
+  });
+
+  it("offers a resize strip on every edge", () => {
+    const nodes = walk(openDetail());
+    for (const edge of ["n", "s", "e", "w", "nw", "ne", "sw", "se"])
+      expect(
+        nodes.some(
+          (n: any) =>
+            n.props?.["data-testid"] === `inbox-detail-resize-${edge}`,
+        ),
+      ).toBe(true);
+  });
+
+  it("the grip button draws no arrow", () => {
+    const grip = find(
+      openDetail(),
+      (n) => n.props?.["aria-label"] === "Resize message box",
+    );
+    expect(walk(grip.props.children).some((n: any) => n.type === "svg")).toBe(
+      false,
+    );
+  });
+
+  it("the detail root does not clip", () => {
+    const root = detail(openDetail());
+    expect(root.props.className).not.toContain("overflow-hidden");
+    const body = find(
+      root,
+      (n) =>
+        typeof n.props?.className === "string" &&
+        n.props.className.includes("overflow-y-auto"),
+    );
+    expect(body.props.className).not.toContain("overflow-hidden");
+  });
 });
 
 describe("TerminalPanel panel shell", () => {

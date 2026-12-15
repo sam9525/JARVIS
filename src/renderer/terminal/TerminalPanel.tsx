@@ -3,14 +3,17 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Inbox from "./Inbox";
 import { renderNote } from "../preview/markdown";
 import { relativeTime } from "../home/relative-time";
-import { AGENT_MARK, GLASS, LBL_AM } from "../ui/hud";
-import { TITLE_BAR_H } from "../ui/panel-layout";
+import { AGENT_MARK, FRAME, GLASS, LBL_AM } from "../ui/hud";
+import { TITLE_BAR_H, type ResizeEdge } from "../ui/panel-layout";
 import {
   DETAIL_W,
+  GAP,
   detailBox,
   dragSize,
   stepSize,
   type DetailSide,
+  type DragLimits,
+  type DragStart,
 } from "./detail-box";
 import { AGENT_LABELS } from "../../shared/agent-labels";
 import { PILL } from "./status-colours";
@@ -100,6 +103,18 @@ export {
   terminalSize,
 } from "./terminal-registry";
 
+// Panel's seven handles plus the outer-bottom corners the grip button covers
+const DETAIL_HANDLES: Array<[ResizeEdge, string]> = [
+  ["n", "inset-x-2 top-0 h-1.5 cursor-ns-resize"],
+  ["s", "inset-x-2 bottom-0 h-1.5 cursor-ns-resize"],
+  ["w", "inset-y-2 left-0 w-1.5 cursor-ew-resize"],
+  ["e", "inset-y-2 right-0 w-1.5 cursor-ew-resize"],
+  ["nw", "top-0 left-0 h-2.5 w-2.5 cursor-nwse-resize"],
+  ["ne", "top-0 right-0 h-2.5 w-2.5 cursor-nesw-resize"],
+  ["sw", "bottom-0 left-0 h-2.5 w-2.5 cursor-nesw-resize"],
+  ["se", "bottom-0 right-0 h-2.5 w-2.5 cursor-nwse-resize"],
+];
+
 export default function TerminalPanel({
   workspace,
   sessionKey,
@@ -179,9 +194,12 @@ export default function TerminalPanel({
     side: DetailSide;
     x: number;
     y: number;
-    start: MessageBoxSize & { renderedHeight: number };
+    edge: ResizeEdge;
+    limits: DragLimits;
+    start: DragStart;
     moved: boolean;
   } | null>(null);
+  const boxRef = useRef<ReturnType<typeof detailBox> | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [localStatuses, setLocalStatuses] = useState<Record<string, Status>>(
     {},
@@ -265,6 +283,7 @@ export default function TerminalPanel({
     el.style.maxHeight = `${box.maxHeight}px`;
     if (box.height === undefined) el.style.removeProperty("height");
     else el.style.height = `${box.height}px`;
+    boxRef.current = box;
     sideRef.current = box.side;
     el.dataset.side = box.side;
   };
@@ -277,20 +296,34 @@ export default function TerminalPanel({
       lockedSide,
     );
 
-  const sizeOf = (box: ReturnType<typeof detailBox>): MessageBoxSize =>
-    box.height === undefined
-      ? { width: box.width }
-      : { width: box.width, height: box.height };
+  // offsets come from the last drawn box, which holds the clamped values; the
+  // saved ones can be stale, and a stale start would make the box jump
+  const offsetsOf = (box: ReturnType<typeof detailBox> | null) => ({
+    ...(box?.offsetX ? { offsetX: box.offsetX } : {}),
+    ...(box?.offsetY ? { offsetY: box.offsetY } : {}),
+  });
+
+  const sizeOf = (box: ReturnType<typeof detailBox>): MessageBoxSize => ({
+    width: box.width,
+    ...(box.height === undefined ? {} : { height: box.height }),
+    ...offsetsOf(box),
+  });
 
   const renderedSize = (el: HTMLElement): MessageBoxSize => ({
     width: el.offsetWidth,
     ...(messageBoxSize?.height !== undefined
       ? { height: el.offsetHeight }
       : {}),
+    ...offsetsOf(boxRef.current),
   });
 
   const saveIfChanged = (next: MessageBoxSize, from: MessageBoxSize) => {
-    if (next.width !== from.width || next.height !== from.height)
+    if (
+      next.width !== from.width ||
+      next.height !== from.height ||
+      next.offsetX !== from.offsetX ||
+      next.offsetY !== from.offsetY
+    )
       onMessageBoxResize?.(next);
   };
 
@@ -319,9 +352,10 @@ export default function TerminalPanel({
     [detailId, detail === null],
   );
 
-  const onGripDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const onGripDown = (e: React.PointerEvent<HTMLElement>, edge: ResizeEdge) => {
     const el = detailRef.current;
     if (!el || e.button !== 0) return;
+    const box = boxRef.current ?? boxFor(messageBoxSize ?? { width: DETAIL_W });
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus();
     const rendered = renderedSize(el);
@@ -331,12 +365,14 @@ export default function TerminalPanel({
       side: sideRef.current,
       x: e.clientX,
       y: e.clientY,
+      edge,
+      limits: { room: box.room, topRoom: box.top - GAP },
       start,
       moved: false,
     };
   };
 
-  const onGripMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const onGripMove = (e: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     const el = detailRef.current;
     if (!drag || !el) return;
@@ -346,6 +382,8 @@ export default function TerminalPanel({
       e.clientX - drag.x,
       e.clientY - drag.y,
       drag.side,
+      drag.edge,
+      drag.limits,
     );
     applyBox(el, boxFor(drag.size, drag.side));
   };
@@ -359,10 +397,7 @@ export default function TerminalPanel({
     if (!drag.moved) return;
     const box = boxFor(drag.size, drag.side);
     applyBox(el, box);
-    saveIfChanged(sizeOf(box), {
-      width: drag.start.width,
-      height: drag.start.height,
-    });
+    saveIfChanged(sizeOf(box), drag.start);
   };
 
   const onGripCancel = () => {
@@ -522,9 +557,13 @@ export default function TerminalPanel({
         // transform) and the layout effect above puts it back alongside.
         <div
           ref={detailRef}
-          className={`group fixed z-30 flex flex-col overflow-hidden shadow-[0_18px_50px_-20px_rgba(0,0,0,0.8),0_0_0_1px_rgba(34,211,238,0.06)] backdrop-blur-[2px] ${GLASS}`}
+          className={`group fixed z-30 flex flex-col shadow-[0_18px_50px_-20px_rgba(0,0,0,0.8),0_0_0_1px_rgba(34,211,238,0.06)] backdrop-blur-[2px] ${GLASS}`}
           data-testid="inbox-detail"
         >
+          <div className={FRAME + " -inset-1.5"}>
+            <span className="hud-c3" />
+            <span className="hud-c4" />
+          </div>
           {/* state bar: the panel says which state it is before you read it */}
           <span
             className={`absolute top-3.5 bottom-3.5 -left-px w-0.5 rounded-full bg-gradient-to-b to-transparent ${BAR[displayKind(detail.status)]}`}
@@ -564,27 +603,29 @@ export default function TerminalPanel({
               </div>
             )}
           </div>
+          {DETAIL_HANDLES.map(([edge, cls]) => (
+            <div
+              key={edge}
+              data-testid={`inbox-detail-resize-${edge}`}
+              className={"absolute z-[1] touch-none select-none " + cls}
+              onPointerDown={(e) => onGripDown(e, edge)}
+              onPointerMove={onGripMove}
+              onPointerUp={onGripUp}
+              onPointerCancel={onGripCancel}
+            />
+          ))}
           <button
             type="button"
             aria-label="Resize message box"
             className="absolute bottom-0 z-[1] h-5 w-5 touch-none select-none group-data-[side=left]:left-0 group-data-[side=left]:cursor-nesw-resize group-data-[side=right]:right-0 group-data-[side=right]:cursor-nwse-resize"
-            onPointerDown={onGripDown}
+            onPointerDown={(e) =>
+              onGripDown(e, sideRef.current === "left" ? "sw" : "se")
+            }
             onPointerMove={onGripMove}
             onPointerUp={onGripUp}
             onPointerCancel={onGripCancel}
             onKeyDown={onGripKey}
-          >
-            <svg
-              aria-hidden
-              viewBox="0 0 14 14"
-              className="h-3.5 w-3.5 text-accent group-data-[side=right]:-scale-x-100"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            >
-              <path d="M2 4 V12 H10" />
-            </svg>
-          </button>
+          />
         </div>
       )}
       {(notice || composerError) && !inboxOnly && (

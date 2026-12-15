@@ -11,7 +11,7 @@ export const DETAIL_MIN_W = 280;
 export const DETAIL_MIN_H = 200;
 export const DRAG_DEADZONE_PX = 8;
 
-const GAP = 20;
+export const GAP = 20;
 const MIN_ROOM_H = 340;
 
 const clamp = (v: number, lo: number, hi: number) =>
