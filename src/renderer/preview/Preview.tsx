@@ -12,7 +12,7 @@ const NOTE_VIEW_OPTIONS: { value: NoteView; label: string }[] = [
 ];
 
 // ponytail: module-level, so the last choice lasts for the app session only
-let lastNoteView: NoteView = "source";
+let lastNoteView: NoteView = "rendered";
 
 type PreviewProps = {
   /** Bumped each time Claude edits this file; a change re-reads it in place. */

@@ -123,31 +123,30 @@ describe("Preview note source view", () => {
     act(() => button?.click());
   };
 
-  it("shows a note's source by default and remembers the toggle across opens", async () => {
+  it("shows a note rendered by default and remembers the toggle across opens", async () => {
     files["notes/a"] = "# Title";
     added = [1];
     showNote();
+    await flush();
+    expect(container.querySelector("h1")?.textContent).toBe("Title");
+    expect(container.querySelector(".code-preview")).toBeNull();
+
+    clickView("Source");
     await flush();
     const pre = container.querySelector(".code-preview pre");
     expect(pre?.textContent).toBe("# Title");
     expect((pre as HTMLElement).dataset.added).toBe("1");
     expect((pre as HTMLElement).dataset.path).toBe("notes/a.md");
 
-    clickView("Rendered");
-    await flush();
-    expect(container.querySelector("h1")?.textContent).toBe("Title");
-    expect(container.querySelector(".code-preview")).toBeNull();
-
     act(() => root.unmount());
     root = createRoot(container);
     showNote();
     await flush();
-    expect(container.querySelector("h1")?.textContent).toBe("Title");
-
-    // leaves the session default at Source for any later test
-    clickView("Source");
-    await flush();
     expect(container.querySelector(".code-preview pre")).not.toBeNull();
+
+    // leaves the session default at Rendered for any later test
+    clickView("Rendered");
+    await flush();
   });
 });
 
@@ -172,11 +171,11 @@ describe("Preview of a path", () => {
     );
     expect((window as any).jarvis.readNote).not.toHaveBeenCalled();
     expect((window as any).jarvis.lineChanges).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("# Merge");
-    clickView("Rendered");
-    await flush();
     expect(container.querySelector("h1")?.textContent).toBe("Merge");
     clickView("Source");
+    await flush();
+    expect(container.textContent).toContain("# Merge");
+    clickView("Rendered");
     await flush();
   });
 
