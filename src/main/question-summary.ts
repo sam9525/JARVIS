@@ -18,8 +18,8 @@ export const SUMMARY_RULES: string[] = [
   "- Plain text; inline code is allowed, no headings or lists.",
 ];
 
-const TIMEOUT_MS = 20_000;
-const MAX_REPLY_CHARS = 20_000;
+export const TIMEOUT_MS = 20_000;
+export const MAX_REPLY_CHARS = 20_000;
 const MAX_OPTIONS = 8;
 const MAX_REPLY_WORD_CHARS = 40;
 const MAX_OUTPUT_CHARS = 4 * 1024 * 1024;

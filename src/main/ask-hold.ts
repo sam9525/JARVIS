@@ -1,4 +1,5 @@
 import type { AskPrompt } from "./ask-mapper";
+import type { StatusEvent } from "../shared/types";
 
 export interface AskHold {
   /** sends at once; drops the session's hold first (a text clear drops only a text hold) */
@@ -9,6 +10,12 @@ export interface AskHold {
   /** drops the session's hold without sending */
   drop(sessionKey: string): void;
 }
+
+/** A held question is moot once the user submits a prompt or the turn fails.
+ *  A tool call alone does not end it: a background subagent of the same
+ *  session reports `working` while the question is still open. */
+export const dropsHeldAsk = (s: StatusEvent): boolean =>
+  s.prompt !== undefined || s.ended === "failed";
 
 const isTextClear = (p: AskPrompt): boolean =>
   p.source === "text" && p.questions.length === 0;
@@ -30,11 +37,11 @@ export function createAskHold(send: (p: AskPrompt) => void): AskHold {
     },
 
     hold(p, finished) {
-      const { sessionKey, ts } = p;
+      const { sessionKey } = p;
       open.set(sessionKey, p);
       const deliver = (out: AskPrompt): void => {
         const current = open.get(sessionKey);
-        if (current !== p || current.ts !== ts) return;
+        if (current !== p) return;
         open.delete(sessionKey);
         send(out);
       };

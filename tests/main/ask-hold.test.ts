@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAskHold } from "../../src/main/ask-hold";
+import { createAskHold, dropsHeldAsk } from "../../src/main/ask-hold";
+import type { StatusEvent } from "../../src/shared/types";
 import type { AskPrompt } from "../../src/main/ask-mapper";
 
 interface Deferred<T> {
@@ -197,5 +198,27 @@ describe("createAskHold", () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenNthCalledWith(1, confirmB);
     expect(send).toHaveBeenNthCalledWith(2, outA);
+  });
+});
+
+describe("dropsHeldAsk", () => {
+  const status = (extra: Partial<StatusEvent>): StatusEvent => ({
+    workspaceId: "w",
+    sessionKey: "k",
+    sessionId: "s",
+    kind: "working",
+    call: "Bash",
+    ts: 0,
+    ...extra,
+  });
+
+  it("keeps a hold through a plain tool call", () => {
+    expect(dropsHeldAsk(status({}))).toBe(false);
+  });
+  it("drops on a submitted prompt", () => {
+    expect(dropsHeldAsk(status({ prompt: "go" }))).toBe(true);
+  });
+  it("drops on a failed turn", () => {
+    expect(dropsHeldAsk(status({ ended: "failed" }))).toBe(true);
   });
 });

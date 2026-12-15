@@ -185,7 +185,7 @@ import {
   textQuestionPrompt,
 } from "./question-summary";
 import { askPromptWithSummary } from "./ask-summary";
-import { createAskHold } from "./ask-hold";
+import { createAskHold, dropsHeldAsk } from "./ask-hold";
 import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
 import { transcriptStart } from "./transcript-start";
@@ -1179,9 +1179,7 @@ app.whenReady().then(async () => {
       pushStatus(status.countTool(e));
     },
     onStatus: (s) => {
-      // a prompt, a later tool call or a failure means the question is moot
-      if (s.kind === "working" || s.ended === "failed")
-        askHold.drop(s.sessionKey);
+      if (dropsHeldAsk(s)) askHold.drop(s.sessionKey);
       hooksHeardFrom.add(s.sessionKey);
       if (s.prompt !== undefined) submitWait.seen(s.sessionKey);
       if (s.prompt !== undefined || s.ended !== undefined)

@@ -1,14 +1,13 @@
 import type { AskPrompt, AskQuestion } from "./ask-mapper";
 import {
   cliResult,
+  MAX_REPLY_CHARS,
   readSummary,
   SUMMARY_RULES,
+  TIMEOUT_MS,
   type RunClaude,
 } from "./question-summary";
 import type { ScreenEntry } from "../shared/screen-types";
-
-const TIMEOUT_MS = 20_000;
-const MAX_REPLY_CHARS = 20_000;
 
 /** Assistant markdown after the last user prompt, joined with blank lines,
  * trimmed, and truncated to the last 20000 characters. */

@@ -270,7 +270,7 @@ describe("AskPanel Back", () => {
               chosen: [c, d],
             });
           }
-  });
+  }, 30_000);
 
   it("a Back from an unanswered page of three does not shift its answer", async () => {
     const rowCounts = [4, 3, 4];

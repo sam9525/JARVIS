@@ -24,11 +24,9 @@ type AskPanelProps = {
 };
 
 /**
- * Up to the top, then down to the option. The ups are what make the sequence
- * safe: the panel cannot see where the TUI's cursor sits, and a picker the
- * user already arrowed around in is not on option 0. A list that clamps at
- * the top lands on it; a list that wraps returns to where it was, which is
- * the position the downs alone would have assumed anyway.
+ * Ups, then downs to the option. It counts from option 0, so the TUI's cursor
+ * must start there: Up wraps on Claude Code 2.1.346, so the ups do not find
+ * the top. A page the panel revisits is homed first (see the homing branch).
  */
 export function answerKeys(index: number, options: number): string {
   return "\x1b[A".repeat(options) + "\x1b[B".repeat(index);
@@ -36,7 +34,7 @@ export function answerKeys(index: number, options: number): string {
 
 /**
  * The PTY writes for one multi-select answer, one key per entry, for the
- * Claude Code 2.1.341 picker. Rows are the options, then "Type something
+ * Claude Code picker, verified on 2.1.341. Rows are the options, then "Type something
  * else", then "Next" (or "Submit" on a lone question). Down clamps on the
  * last row and Up on the first wraps to "Type something else", so the walk
  * homes by going to the bottom and exactly back up to the first option.
@@ -68,7 +66,7 @@ export function multiSelectKeys(
 
 /**
  * The PTY writes that move a single-select picker of several questions back
- * one question, verified on Claude Code 2.1.346. Up wraps there, so no count
+ * one question, verified on Claude Code 2.1.346; Up wraps there, so no count
  * of Ups finds the top; Down clamps on the "Type something else" row, so
  * `rows` Downs reach it from anywhere. One Up leaves it for the last option,
  * because Left on that row moves the text cursor instead of the question.
