@@ -458,6 +458,49 @@ describe("settings", () => {
     expect("height" in loaded!).toBe(false);
   });
 
+  it("keeps message box offsets", async () => {
+    const f = await tmpFile();
+    await saveSettings(f, {
+      ...defaultSettings(),
+      messageBoxSize: { width: 500, height: 400, offsetX: 30, offsetY: -40 },
+    });
+    expect((await loadSettings(f)).messageBoxSize).toEqual({
+      width: 500,
+      height: 400,
+      offsetX: 30,
+      offsetY: -40,
+    });
+  });
+
+  it("drops only a junk offset", async () => {
+    const f = await writeSettings({
+      messageBoxSize: { width: 500, offsetX: -5, offsetY: "x" },
+    });
+    const loaded = (await loadSettings(f)).messageBoxSize;
+    expect(loaded).toEqual({ width: 500 });
+    expect("offsetX" in loaded!).toBe(false);
+    expect("offsetY" in loaded!).toBe(false);
+  });
+
+  it("omits zero offsets", async () => {
+    const f = await writeSettings({
+      messageBoxSize: { width: 500, offsetX: 0, offsetY: 0 },
+    });
+    const loaded = (await loadSettings(f)).messageBoxSize;
+    expect(loaded).toEqual({ width: 500 });
+    expect("offsetX" in loaded!).toBe(false);
+    expect("offsetY" in loaded!).toBe(false);
+  });
+
+  it("keeps an offset with a junk height", async () => {
+    const f = await writeSettings({
+      messageBoxSize: { width: 500, height: -1, offsetY: 12 },
+    });
+    const loaded = (await loadSettings(f)).messageBoxSize;
+    expect(loaded).toEqual({ width: 500, offsetY: 12 });
+    expect("height" in loaded!).toBe(false);
+  });
+
   it("drops a panel with a non-finite coordinate", async () => {
     const f = await writeSettings({
       panels: {

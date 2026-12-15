@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import { defaultSettings } from "../shared/types";
 import type {
   GraphGroup,
+  MessageBoxSize,
   PanelId,
   PanelMap,
   PanelState,
@@ -111,9 +112,24 @@ export async function loadSettings(file: string): Promise<Settings> {
     if (isSize(p.viewWidth)) s.viewWidth = p.viewWidth;
     const mb = asRecord(p.messageBoxSize);
     if (isSize(mb.width)) {
-      s.messageBoxSize = isSize(mb.height)
+      const box: MessageBoxSize = isSize(mb.height)
         ? { width: mb.width, height: mb.height }
         : { width: mb.width };
+      if (
+        typeof mb.offsetX === "number" &&
+        Number.isFinite(mb.offsetX) &&
+        mb.offsetX > 0
+      ) {
+        box.offsetX = mb.offsetX;
+      }
+      if (
+        typeof mb.offsetY === "number" &&
+        Number.isFinite(mb.offsetY) &&
+        mb.offsetY !== 0
+      ) {
+        box.offsetY = mb.offsetY;
+      }
+      s.messageBoxSize = box;
     }
     // per-view display/forces (new format). A legacy flat display/forces from
     // an older settings file seeds BOTH modes first, then any per-view values

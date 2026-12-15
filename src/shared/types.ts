@@ -351,7 +351,12 @@ export interface ViewSettings {
   forces: ForceSettings;
 }
 
-export type MessageBoxSize = { width: number; height?: number };
+export type MessageBoxSize = {
+  width: number;
+  height?: number;
+  offsetX?: number;
+  offsetY?: number;
+};
 
 export interface Settings {
   dimensions: Dimensions; // 2d canvas vs 3d WebGL graph
