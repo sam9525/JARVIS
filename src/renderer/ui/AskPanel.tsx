@@ -212,8 +212,18 @@ export default function AskPanel({
       setTicked(new Set());
     }
   };
+  // a page answered before and returned to by Back keeps the TUI's cursor on
+  // its old answer, and Up wraps, so the walk home goes down to "Type
+  // something else" (where Down clamps) and back up to option 0
+  const homing =
+    answeredBy[index] === undefined
+      ? []
+      : [
+          ...Array<string>(rows).fill("\x1b[B"),
+          ...Array<string>(rows - 1).fill("\x1b[A"),
+        ];
   const send = (writes: string[]) => {
-    onAnswer([...writes, "\r", ...submit]);
+    onAnswer([...homing, ...writes, "\r", ...submit]);
     setTyped("");
     advance();
   };
@@ -272,6 +282,7 @@ export default function AskPanel({
     setSent(false);
     setTicked(new Set());
     setTyped("");
+    setRefused(null);
   };
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -439,7 +450,7 @@ export default function AskPanel({
               type="button"
               data-testid="ask-back"
               onClick={goBack}
-              className="cursor-pointer rounded border border-accent px-2.5 py-0.5 text-[11.5px] text-accent disabled:cursor-default disabled:opacity-40"
+              className="cursor-pointer rounded border border-accent px-2.5 py-0.5 text-[11.5px] text-accent"
             >
               Back
             </button>

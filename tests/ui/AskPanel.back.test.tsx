@@ -57,6 +57,37 @@ function replay(
   return { page, cursor: cursor[page] };
 }
 
+// Plays a whole session's PTY writes on the same picker model, from every
+// question's cursor on option 0. Enter answers the current question with the
+// option under the cursor and moves on to the next question; a write holding
+// several keys (as `answerKeys` returns) is split into them.
+function drive(rowCounts: number[], writes: string[]) {
+  let page = 0;
+  const cursor = rowCounts.map(() => 0);
+  const chosen: number[] = [];
+  const keys = writes.flatMap((w) =>
+    w === "\r"
+      ? [w]
+      : w
+          .split("\x1b")
+          .filter(Boolean)
+          .map((k) => "\x1b" + k),
+  );
+  for (const k of keys) {
+    const rows = rowCounts[page];
+    if (k === "\r") {
+      if (cursor[page] === rows - 1) throw new Error("Enter on the typed row");
+      chosen[page] = cursor[page];
+      page += 1;
+    } else if (k === UP) cursor[page] = (cursor[page] - 1 + rows) % rows;
+    else if (k === DOWN) cursor[page] = Math.min(cursor[page] + 1, rows - 1);
+    else if (k === LEFT) {
+      if (page > 0 && cursor[page] !== rows - 1) page -= 1;
+    } else throw new Error(`unexpected key ${JSON.stringify(k)}`);
+  }
+  return { page, chosen };
+}
+
 describe("backKeys", () => {
   it("leaves the current question at the bottom, steps back, and homes the previous one", () => {
     expect(backKeys(4, 4)).toEqual([
@@ -187,10 +218,52 @@ describe("AskPanel Back", () => {
     await click("ask-back");
     onAnswer.mockClear();
     await click("ask-option-2");
-    expect(onAnswer).toHaveBeenCalledWith([answerKeys(2, 4), "\r"]);
+    // the page was answered before, so the walk home comes first
+    expect(onAnswer).toHaveBeenCalledWith([
+      ...Array<string>(4).fill(DOWN),
+      ...Array<string>(3).fill(UP),
+      answerKeys(2, 4),
+      "\r",
+    ]);
     expect(el("ask-question").textContent).toBe("Pick a color");
     expect(el("ask-foot").textContent).toContain("Question 2 of 2");
     expect(el("ask-back")).not.toBeNull();
+  });
+
+  it("a first-time answer's keys are unchanged", async () => {
+    const onAnswer = vi.fn();
+    await mount(prompt([fruit(), color(), fruit()]), onAnswer);
+    await click("ask-option-1");
+    await click("ask-option-0");
+    expect(onAnswer.mock.calls).toEqual([
+      [[answerKeys(1, 4), "\r"]],
+      [[answerKeys(0, 3), "\r"]],
+    ]);
+  });
+
+  it("two Backs then answering Q1 and Q2 again pick the intended options", async () => {
+    // Q1 and Q3 have three options, Q2 has two; each also has its typed row
+    const rowCounts = [4, 3, 4];
+    for (let a = 0; a < 3; a++)
+      for (let b = 0; b < 2; b++)
+        for (let c = 0; c < 3; c++)
+          for (let d = 0; d < 2; d++) {
+            const onAnswer = vi.fn();
+            await mount(prompt([fruit(), color(), fruit()]), onAnswer);
+            await click(`ask-option-${a}`);
+            await click(`ask-option-${b}`);
+            await click("ask-back");
+            await click("ask-back");
+            expect(el("ask-question").textContent).toBe("Pick a fruit");
+            await click(`ask-option-${c}`);
+            await click(`ask-option-${d}`);
+            expect(el("ask-foot").textContent).toContain("Question 3 of 3");
+            const writes = onAnswer.mock.calls.flatMap(([w]) => w as string[]);
+            expect(drive(rowCounts, writes)).toEqual({
+              page: 2,
+              chosen: [c, d],
+            });
+          }
   });
 
   it("no Back on page 1", async () => {
