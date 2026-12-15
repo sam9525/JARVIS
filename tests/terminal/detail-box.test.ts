@@ -21,6 +21,9 @@ describe("detailBox", () => {
       top: 60,
       width: 340,
       maxHeight: 920,
+      offsetX: 0,
+      offsetY: 0,
+      room: 860,
     });
   });
 
@@ -97,6 +100,63 @@ describe("detailBox", () => {
     expect(auto.height).toBeUndefined();
     expect("height" in auto).toBe(false);
   });
+
+  it("applies offsets", () => {
+    expect(
+      detailBox(panel(900, 60), { width: 340, offsetX: 100, offsetY: 50 }, vp),
+    ).toMatchObject({
+      left: 440,
+      top: 110,
+      offsetX: 100,
+      offsetY: 50,
+      maxHeight: 870,
+    });
+  });
+
+  it("chooses the side with the offset counted", () => {
+    expect(
+      detailBox(panel(400, 60), { width: 340, offsetX: 30 }, vp).side,
+    ).toBe("right");
+  });
+
+  it("clamps a stale offset on screen", () => {
+    expect(
+      detailBox(panel(900, 60), { width: 340, offsetY: -100 }, vp),
+    ).toMatchObject({
+      top: 20,
+      offsetY: -40,
+    });
+    expect(
+      detailBox(panel(900, 60), { width: 340, height: 300, offsetY: 900 }, vp),
+    ).toMatchObject({
+      top: 680,
+      offsetY: 620,
+    });
+  });
+
+  it("clamps a stale offsetX", () => {
+    expect(
+      detailBox(panel(400, 60), { width: 340, offsetX: 500 }, vp, "left"),
+    ).toMatchObject({
+      width: 280,
+      offsetX: 80,
+    });
+  });
+
+  it("keeps a huge or tiny box at the top gap", () => {
+    const huge = detailBox(panel(900, 60), { width: 340, height: 5000 }, vp);
+    expect(huge.top).toBe(20);
+    expect(huge.height).toBe(huge.maxHeight);
+
+    const tiny = detailBox(
+      panel(900, 60),
+      { width: 340, height: 300 },
+      { width: 1600, height: 30 },
+    );
+    expect(tiny.top).toBe(20);
+    expect(tiny.maxHeight).toBe(0);
+    expect(tiny.height).toBe(0);
+  });
 });
 
 describe("stepSize", () => {
@@ -124,24 +184,125 @@ describe("stepSize", () => {
       height: 200,
     });
   });
+
+  it("keeps offsets", () => {
+    expect(
+      stepSize(
+        { width: 340, offsetX: 30, offsetY: -10 },
+        "ArrowLeft",
+        "left",
+        300,
+      ),
+    ).toEqual({
+      width: 360,
+      offsetX: 30,
+      offsetY: -10,
+    });
+    expect(
+      stepSize(
+        { width: 340, height: 300, offsetY: -10 },
+        "ArrowDown",
+        "left",
+        300,
+      ),
+    ).toEqual({
+      width: 340,
+      height: 320,
+      offsetY: -10,
+    });
+  });
 });
 
 describe("dragSize", () => {
-  it("widens toward the outer side, resizes vertically, floors width, and applies vertical deadzone only while auto", () => {
+  const s = { width: 340, height: 300, renderedHeight: 300 };
+  const L = { room: 860, topRoom: 40 };
+
+  it("widens from the outer edge only", () => {
+    expect(dragSize(s, -50, 30, "left", "w", L)).toEqual({
+      width: 390,
+      height: 300,
+    });
+    expect(dragSize(s, 50, 0, "right", "e", L)).toEqual({
+      width: 390,
+      height: 300,
+    });
+  });
+
+  it("moves the inner edge with the offset", () => {
+    expect(dragSize(s, -30, 0, "left", "e", L)).toEqual({
+      width: 310,
+      height: 300,
+      offsetX: 30,
+    });
+    expect(dragSize({ ...s, offsetX: 50 }, 30, 0, "left", "e", L)).toEqual({
+      width: 370,
+      height: 300,
+      offsetX: 20,
+    });
+    expect(dragSize(s, 30, 0, "right", "w", L)).toEqual({
+      width: 310,
+      height: 300,
+      offsetX: 30,
+    });
+  });
+
+  it("moves the top with the offset", () => {
+    expect(dragSize(s, 0, -30, "left", "n", L)).toEqual({
+      width: 340,
+      height: 330,
+      offsetY: -30,
+    });
+  });
+
+  it("holds the opposite edge at the limits", () => {
+    expect(dragSize(s, 30, 0, "left", "e", L)).toEqual({
+      width: 340,
+      height: 300,
+    });
+    expect(dragSize(s, -100, 0, "left", "e", L)).toEqual({
+      width: 280,
+      height: 300,
+      offsetX: 60,
+    });
+    expect(dragSize(s, 0, -100, "left", "n", L)).toEqual({
+      width: 340,
+      height: 340,
+      offsetY: -40,
+    });
+    expect(dragSize(s, 0, 200, "left", "n", L)).toEqual({
+      width: 340,
+      height: 200,
+      offsetY: 100,
+    });
+    expect(dragSize(s, -900, 0, "left", "w", L).width).toBe(860);
+  });
+
+  it("masks the other axis", () => {
     expect(
-      dragSize({ width: 340, renderedHeight: 300 }, -50, 0, "left"),
-    ).toEqual({ width: 390 });
+      dragSize({ width: 340, renderedHeight: 250 }, 0, 20, "left", "e", L),
+    ).toEqual({ width: 340 });
+    expect(dragSize(s, 40, 10, "left", "s", L)).toEqual({
+      width: 340,
+      height: 310,
+    });
+  });
+
+  it("fixes height on any north drag", () => {
     expect(
-      dragSize({ width: 340, renderedHeight: 300 }, 0, 40, "right"),
-    ).toEqual({ width: 340, height: 340 });
+      dragSize({ width: 340, renderedHeight: 250 }, 0, 3, "left", "n", L),
+    ).toEqual({
+      width: 340,
+      height: 247,
+      offsetY: 3,
+    });
+  });
+
+  it("keeps the south deadzone", () => {
     expect(
-      dragSize({ width: 300, renderedHeight: 300 }, 100, 0, "left").width,
-    ).toBe(280);
+      dragSize({ width: 340, renderedHeight: 250 }, 0, 5, "left", "s", L),
+    ).toEqual({ width: 340 });
     expect(
-      dragSize({ width: 340, renderedHeight: 300 }, -50, 5, "left"),
-    ).toEqual({ width: 390 });
-    expect(
-      dragSize({ width: 340, height: 300, renderedHeight: 300 }, 0, 5, "left"),
-    ).toEqual({ width: 340, height: 305 });
+      dragSize({ width: 340, renderedHeight: 250 }, -20, 5, "left", "sw", L),
+    ).toEqual({ width: 360 });
   });
 });
