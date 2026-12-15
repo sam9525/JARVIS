@@ -155,7 +155,7 @@ function setup(
     commandFinishes?: boolean | Promise<boolean>; // waitCommand's result
     outputAgoMs?: number; // msSinceOutput's answer; Infinity = no output seen
     outputAgo?: () => number; // overrides outputAgoMs
-    started?: "now" | "never" | "gone" | "closed"; // waitStarted's answer; unset = "now"
+    started?: "now" | "never" | "gone" | "closed" | (() => Promise<boolean>); // waitStarted's answer; unset = "now"
     kept?: string; // the folder close leaves on disk
     damaged?: string; // the link target the removal emptied
     workspaces?: Workspace[]; // the registry; defaults to the module's list
@@ -343,6 +343,7 @@ function setup(
     msSinceOutput: () => over.outputAgo?.() ?? over.outputAgoMs ?? Infinity,
     waitStarted: (key: string) => {
       startWaits.push(key);
+      if (typeof over.started === "function") return over.started();
       if (over.started === "never")
         return new Promise<boolean>(() => undefined);
       if (over.started === "gone") return Promise.resolve(false);
@@ -1264,6 +1265,94 @@ describe("orchestrate.send with fresh", () => {
     expect((await orch.send("AeroGraph", " ", { fresh: true })).ok).toBe(false);
     expect(launched).toEqual([]);
   });
+
+  const typed = (writes: Array<[string, string]>) =>
+    writes
+      .filter(([k, d]) => k === "d:/aero#1" && !d.startsWith("<"))
+      .map(([, d]) => d);
+
+  it("fails with did not start when no hook comes in 20 s", async () => {
+    const { orch, writes, closed } = setup({ started: "never" });
+    const out = orch.send("AeroGraph", "do x", { fresh: true });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await out).toEqual({
+      ok: false,
+      error:
+        'AeroGraph\'s new session "1" did not start: the tab ended or no hook was heard within 20 s — prompt not sent',
+    });
+    expect(typed(writes)).toEqual([]);
+    expect(closed).toEqual([]);
+  });
+
+  it.each(["gone", "closed"] as const)(
+    "fails at once when the tab ends before its hook (%s)",
+    async (started) => {
+      const { orch, writes, closed } = setup({ started });
+      const res = await orch.send("AeroGraph", "do x", { fresh: true });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toContain("did not start");
+      expect(typed(writes)).toEqual([]);
+      expect(closed).toEqual([]);
+    },
+  );
+
+  it("types only after SETTLE_MS of quiet after the hook", async () => {
+    let ago = 0;
+    const { orch, writes } = setup({ outputAgo: () => ago });
+    const out = orch.send("AeroGraph", "do x", { fresh: true });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(typed(writes)).toEqual([]);
+    ago = 1_000;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(typed(writes)).toEqual([sendPayload("do x")]);
+    await vi.runAllTimersAsync();
+    expect((await out).ok).toBe(true);
+  });
+
+  it("types at the cap when output never stops after the hook", async () => {
+    const { orch, writes } = setup({ outputAgo: () => 0 });
+    const out = orch.send("AeroGraph", "do x", { fresh: true });
+    await vi.advanceTimersByTimeAsync(19_900);
+    expect(typed(writes)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(typed(writes)).toContain(sendPayload("do x"));
+    expect((await out).ok).toBe(true);
+  });
+
+  it("reports submitted after the hook", async () => {
+    const { orch } = setup({ submits: "now" });
+    const out = orch.send("AeroGraph", "do x", { fresh: true });
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: true });
+  });
+
+  it("registers one start wait", async () => {
+    const { orch, startWaits } = setup();
+    const out = orch.send("AeroGraph", "do x", { fresh: true });
+    await vi.runAllTimersAsync();
+    await out;
+    expect(startWaits).toEqual(["d:/aero#1"]);
+  });
+
+  it("never waits for a Codex or Antigravity tab", async () => {
+    const codex = setup({ started: "never" });
+    const a = codex.orch.send("AeroGraph", "do x", {
+      fresh: true,
+      agent: "codex",
+    });
+    await vi.runAllTimersAsync();
+    expect((await a).ok).toBe(true);
+    expect(codex.startWaits).toEqual([]);
+
+    const agy = setup({ started: "never", agentTrusted: true });
+    const b = agy.orch.send("AeroGraph", "do x", {
+      fresh: true,
+      agent: "antigravity",
+    });
+    await vi.runAllTimersAsync();
+    expect((await b).ok).toBe(true);
+    expect(agy.startWaits).toEqual([]);
+  });
 });
 
 describe("orchestrate finish queue persistence", () => {
@@ -2180,6 +2269,135 @@ describe("launch with prompt", () => {
     });
     await vi.runAllTimersAsync();
     expect(typed(writes)).toEqual([]);
+  });
+
+  it("fails with did not start when no hook comes in 20 s", async () => {
+    const { orch, writes, closed } = setup({ sessions: [], started: "never" });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "do x");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await out).toEqual({
+      ok: false,
+      error:
+        'FinPulse\'s session "main" did not start: the tab ended or no hook was heard within 20 s — prompt not sent',
+    });
+    expect(typed(writes)).toEqual([]);
+    expect(closed).toEqual([]);
+  });
+
+  it.each(["gone", "closed"] as const)(
+    "fails at once when the tab ends before its hook (%s)",
+    async (started) => {
+      const { orch, writes, closed } = setup({ sessions: [], started });
+      const res = await orch.launch(
+        "FinPulse",
+        undefined,
+        false,
+        undefined,
+        "do x",
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toContain("did not start");
+      expect(typed(writes)).toEqual([]);
+      expect(closed).toEqual([]);
+    },
+  );
+
+  it("types only after SETTLE_MS of quiet after the hook", async () => {
+    let ago = 0;
+    const { orch, writes } = setup({ sessions: [], outputAgo: () => ago });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "do x");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(typed(writes)).toEqual([]);
+    ago = 1_000;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(typed(writes)).toEqual([sendPayload("do x")]);
+    await vi.runAllTimersAsync();
+    expect((await out).ok).toBe(true);
+  });
+
+  it("types at the cap when output never stops after the hook", async () => {
+    const { orch, writes } = setup({ sessions: [], outputAgo: () => 0 });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "do x");
+    await vi.advanceTimersByTimeAsync(19_900);
+    expect(typed(writes)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(typed(writes)).toContain(sendPayload("do x"));
+    expect((await out).ok).toBe(true);
+  });
+
+  it("reports submitted after the hook", async () => {
+    const { orch } = setup({ sessions: [], submits: "now" });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "do x");
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: true });
+  });
+
+  it("registers one start wait", async () => {
+    const { orch, startWaits } = setup({ sessions: [] });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "do x");
+    await vi.runAllTimersAsync();
+    await out;
+    expect(startWaits).toEqual(["d:/fin"]);
+  });
+
+  it("waits for the hook on a resume without a menu", async () => {
+    const { orch } = setup({
+      sessions: [],
+      closedSessions: [closedMain],
+      resumeMenu: false,
+      started: "never",
+    });
+    const out = orch.launch("FinPulse", "main", true, undefined, "do x");
+    await vi.advanceTimersByTimeAsync(20_000);
+    const res = await out;
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toContain("did not start");
+  });
+
+  it("no task: no start wait", async () => {
+    const { orch, startWaits } = setup({ sessions: [], started: "never" });
+    expect(await orch.launch("FinPulse")).toEqual({
+      ok: true,
+      session: "main",
+    });
+    expect(startWaits).toEqual([]);
+  });
+
+  it("returns at once when nothing will be typed", async () => {
+    const untrusted = setup({
+      sessions: [],
+      trusted: false,
+      started: "never",
+    });
+    const a = await untrusted.orch.launch(
+      "FinPulse",
+      undefined,
+      false,
+      undefined,
+      "do x",
+    );
+    expect(a).toMatchObject({
+      ok: true,
+      trustPrompt: "D:\\fin",
+      sent: false,
+    });
+
+    const unsettled = setup({
+      sessions: [],
+      settles: false,
+      started: "never",
+    });
+    const b = await unsettled.orch.launch(
+      "FinPulse",
+      undefined,
+      false,
+      undefined,
+      "do x",
+    );
+    expect(b.ok).toBe(false);
+    if (!b.ok) expect(b.error).toContain("did not settle");
+
+    await held({ started: "never" });
   });
 });
 
@@ -3472,6 +3690,31 @@ describe("openPeer", () => {
       model: undefined,
     });
     expect(agy.startWaits).toEqual([]);
+  });
+
+  it("a hook heard late still gets up to 3 s to go quiet", async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      const { orch } = setup({
+        started: () =>
+          new Promise<boolean>((r) => setTimeout(() => r(true), 19_500)),
+        outputAgo: () => (Date.now() - start < 21_000 ? 0 : 1_000),
+      });
+      let done = false;
+      const out = orch
+        .openPeer(aero, "first-review-claude", "claude", tab)
+        .then((r) => ((done = true), r));
+      await vi.advanceTimersByTimeAsync(20_900);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(await out).toEqual({
+        ok: true,
+        key: "d:/aero#first-review-claude",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

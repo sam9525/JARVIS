@@ -754,7 +754,7 @@ app.whenReady().then(async () => {
   };
   const commandWait = createCommandWait();
   const submitWait = createSubmitWait();
-  // a Claude peer's first hook, waited on before its prompt
+  // a new Claude tab's first hook, waited on before its first prompt
   const startWait = createSubmitWait();
   const orchestrator = createOrchestrator({
     initialQueue: readFinishes(userData),

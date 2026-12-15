@@ -421,8 +421,10 @@ async function callTool(name, args) {
     }
     if (name === "jarvis_send") {
       const fresh = args?.fresh === true;
-      // a send waits for /clear, up to 20s for the TUI to settle, and the
-      // submit confirmation; a slash command waits up to 30s for its transcript
+      // a send waits for /clear, up to 20s for the TUI to settle and a new
+      // Claude tab's first hook (plus up to 3s for quiet after a late hook),
+      // and the submit confirmation; a slash command waits up to 30s for its
+      // transcript
       const out = await post(
         "/orchestrate/send",
         {
@@ -466,8 +468,9 @@ async function callTool(name, args) {
     if (name === "jarvis_launch") {
       // installs run before the spawn and the answer waits for the new TUI to
       // go quiet (up to 20s in main), so allow well past 1.5s; a prompt adds
-      // the send's own wait (up to 20s settle, 30s for a slash command, and
-      // about 9s for the submit confirmation)
+      // a new Claude tab's first-hook wait inside the same 20s settle budget
+      // (plus up to 3s for quiet after a late hook), 30s for a slash command,
+      // and about 9s for the submit confirmation
       const prompt = typeof args?.prompt === "string" ? args.prompt : undefined;
       const out = await post(
         "/orchestrate/launch",

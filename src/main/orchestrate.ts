@@ -651,6 +651,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     tab?: TabOptions,
     model?: string,
     unique?: boolean,
+    awaitHook = false,
   ) {
     const out = await deps.launch(
       ws,
@@ -669,11 +670,13 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     // cannot run before this continuation: the waiter exists before the first
     // chunk, as the settle needs.
     const quiet = deps.waitQuiet(out.key);
-    const claudePeer = agentById(agent).id === "claude" && Boolean(tab?.peerOf);
-    const started = claudePeer ? deps.waitStarted(out.key) : undefined;
-    const deadline = claudePeer
-      ? Date.now() + LAUNCH_SETTLE_DEADLINE_MS
-      : undefined;
+    const start =
+      awaitHook && agentById(agent).id === "claude"
+        ? {
+            wait: deps.waitStarted(out.key),
+            deadline: Date.now() + LAUNCH_SETTLE_DEADLINE_MS,
+          }
+        : undefined;
     const folder = out.worktree ?? ws.rootPath;
     const trusted = agentById(agent).features.trustCheck
       ? await deps.isTrusted(folder)
@@ -699,9 +702,34 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       worktree: out.worktree,
       trustPrompt: trusted === false ? folder : undefined,
       settled,
-      started,
-      deadline,
+      start,
     };
+  }
+
+  // Waits for a new Claude tab's first hook within its launch budget, then
+  // polls until the TUI is quiet for SETTLE_MS (or past the budget, allowing
+  // up to 3 s after a late hook). Never closes the tab.
+  async function awaitStart(
+    key: string,
+    start: { wait: Promise<boolean>; deadline: number },
+  ): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timed = new Promise<false>((resolve) => {
+      timer = setTimeout(
+        () => resolve(false),
+        Math.max(0, start.deadline - Date.now()),
+      );
+    });
+    const heard = await Promise.race([start.wait, timed]);
+    clearTimeout(timer);
+    if (!heard) return false;
+    const limit = Math.max(start.deadline, Date.now() + 3000);
+    while (deps.msSinceOutput(key) < SETTLE_MS && Date.now() < limit) {
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, Math.min(100, Math.max(0, limit - Date.now()))),
+      );
+    }
+    return true;
   }
 
   // A fresh session has no history, so only a send to a live one can hit the
@@ -1036,6 +1064,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           undefined,
           opts.model,
           Boolean(word),
+          true,
         );
         if (!opened.ok) return opened;
         const where = {
@@ -1049,6 +1078,12 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           return {
             ok: false,
             error: `${ws.name}'s new session "${opened.session}" did not settle — prompt not sent`,
+          };
+        }
+        if (opened.start && !(await awaitStart(opened.key, opened.start))) {
+          return {
+            ok: false,
+            error: `${ws.name}'s new session "${opened.session}" did not start: the tab ended or no hook was heard within 20 s — prompt not sent`,
           };
         }
         const sent = await deliverOpened(opened.key, prompt);
@@ -1238,6 +1273,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           error: `${ws.name} already has a live session "${wanted}" — jarvis_send to it`,
         };
       }
+      const task = String(prompt ?? "").trim() ? String(prompt) : "";
       // a resume reopens a Claude conversation, so it ignores agent
       const opened = await open(
         ws,
@@ -1247,13 +1283,14 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         resume ? undefined : agent,
         undefined,
         model,
+        undefined,
+        Boolean(task),
       );
       if (!opened.ok) return opened;
       const menu = Boolean(
         resumeId && (await deps.resumeMenuLikely(opened.key, resumeId)),
       );
       if (menu) askResumeMenu(ws.id, opened.key);
-      const task = String(prompt ?? "").trim() ? String(prompt) : "";
       const where = {
         ok: true as const,
         session: opened.session,
@@ -1280,6 +1317,12 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         };
       }
       if (!task) return where;
+      if (opened.start && !(await awaitStart(opened.key, opened.start))) {
+        return {
+          ok: false,
+          error: `${ws.name}'s session "${opened.session}" did not start: the tab ended or no hook was heard within 20 s — prompt not sent`,
+        };
+      }
       const sent = await deliverOpened(opened.key, task);
       if (!sent) {
         return {
@@ -1313,7 +1356,17 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           error: peerTrustAsk(name, ws.rootPath, agentName),
         };
       }
-      const opened = await open(ws, label, "", undefined, agent, tab);
+      const opened = await open(
+        ws,
+        label,
+        "",
+        undefined,
+        agent,
+        tab,
+        undefined,
+        undefined,
+        true,
+      );
       if (!opened.ok) {
         // only a trust refusal leaves the tab open
         const left = "session" in opened ? opened.session : undefined;
@@ -1334,39 +1387,15 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         await deps.close(opened.key, tab.startPoint);
         return { ok: false, error: refusal };
       }
-      if (opened.started) {
-        const deadline =
-          opened.deadline ?? Date.now() + LAUNCH_SETTLE_DEADLINE_MS;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const timed = new Promise<false>((resolve) => {
-          timer = setTimeout(
-            () => resolve(false),
-            Math.max(0, deadline - Date.now()),
-          );
-        });
-        const heard = await Promise.race([opened.started, timed]);
-        clearTimeout(timer);
-        if (!heard) {
-          // a tab the user closed is already closing; closing again races worktree removal
-          if (deps.sessionsOf(ws.id).some((s) => s.key === opened.key)) {
-            await deps.close(opened.key, tab.startPoint);
-          }
-          return {
-            ok: false,
-            error: `${name} did not start: the tab ended or no hook was heard within 20 s`,
-          };
+      if (opened.start && !(await awaitStart(opened.key, opened.start))) {
+        // a tab the user closed is already closing; closing again races worktree removal
+        if (deps.sessionsOf(ws.id).some((s) => s.key === opened.key)) {
+          await deps.close(opened.key, tab.startPoint);
         }
-        while (
-          deps.msSinceOutput(opened.key) < SETTLE_MS &&
-          Date.now() < deadline
-        ) {
-          await new Promise<void>((resolve) =>
-            setTimeout(
-              resolve,
-              Math.min(100, Math.max(0, deadline - Date.now())),
-            ),
-          );
-        }
+        return {
+          ok: false,
+          error: `${name} did not start: the tab ended or no hook was heard within 20 s`,
+        };
       }
       return { ok: true, key: opened.key };
     },
