@@ -57,7 +57,9 @@ const show = (nodeId: string, revision: number) =>
   });
 
 beforeEach(() => {
-  vi.mocked(renderMermaidBlocks).mockClear();
+  vi.mocked(renderMermaidBlocks)
+    .mockReset()
+    .mockImplementation(async () => undefined);
   files = { "a.ts": "old text", "b.ts": "other file" };
   added = [];
   (window as any).jarvis = {
@@ -108,7 +110,7 @@ describe("Preview refresh", () => {
 describe("Preview note source view", () => {
   const vault: Workspace = { ...ws, kind: "vault", sourceId: "vault" };
 
-  const showNote = (nodeId = "notes/a") =>
+  const showNote = (nodeId = "notes/a", onClose = noop) =>
     act(() => {
       root.render(
         <Preview
@@ -117,7 +119,7 @@ describe("Preview note source view", () => {
           workspace={vault}
           resolveLink={resolveLink}
           onNavigate={noop}
-          onClose={noop}
+          onClose={onClose}
         />,
       );
     });
@@ -186,6 +188,79 @@ describe("Preview note source view", () => {
     showNote("notes/b");
     await flush();
     expect(isStale()).toBe(true);
+  });
+
+  // mirror the real module: blocks are collected before any await
+  const findBlocks = (el: HTMLElement) => {
+    const blocks = [...el.querySelectorAll("pre > code.language-mermaid")];
+    if (blocks.length === 0) throw new Error("no mermaid block in the note");
+    return blocks;
+  };
+  const drawDiagrams = (blocks: Element[]) =>
+    blocks.forEach((code) => {
+      const diagram = document.createElement("div");
+      diagram.className = "mermaid-diagram";
+      code.parentElement?.replaceWith(diagram);
+    });
+
+  describe("with a mermaid block", () => {
+    beforeEach(() => {
+      files["notes/a"] = "# T\n\n```mermaid\nflowchart TD\n  A-->B\n```\n";
+    });
+
+    it("keeps a drawn diagram when the preview re-renders", async () => {
+      vi.mocked(renderMermaidBlocks).mockImplementation(async (el) =>
+        drawDiagrams(findBlocks(el)),
+      );
+      showNote();
+      await flush();
+      expect(
+        container.querySelector(".preview-body .mermaid-diagram"),
+      ).not.toBeNull();
+      showNote("notes/a", () => undefined);
+      await flush();
+      expect(container.querySelector(".mermaid-diagram")).not.toBeNull();
+      expect(container.querySelector("code.language-mermaid")).toBeNull();
+    });
+
+    it("keeps the block in place while mermaid is still drawing", async () => {
+      let resolve: () => void = noop;
+      const promise = new Promise<void>((r) => (resolve = r));
+      vi.mocked(renderMermaidBlocks).mockImplementation(async (el) => {
+        const blocks = findBlocks(el);
+        await promise;
+        drawDiagrams(blocks);
+      });
+      showNote();
+      await flush();
+      showNote("notes/a", () => undefined);
+      await flush();
+      resolve();
+      await flush();
+      expect(
+        container.querySelector(".preview-body .mermaid-diagram"),
+      ).not.toBeNull();
+    });
+
+    it("draws the diagram again after Source and back", async () => {
+      vi.mocked(renderMermaidBlocks).mockImplementation(async (el) => {
+        if (el.querySelector("pre > code.language-mermaid"))
+          drawDiagrams(findBlocks(el));
+      });
+      showNote();
+      await flush();
+      clickView("Source");
+      await flush();
+      const calls = vi.mocked(renderMermaidBlocks).mock.calls.length;
+      clickView("Rendered");
+      await flush();
+      const all = vi.mocked(renderMermaidBlocks).mock.calls;
+      expect(all.length).toBeGreaterThan(calls);
+      expect(all[all.length - 1][0]).toBe(
+        container.querySelector(".preview-body"),
+      );
+      expect(container.querySelector(".mermaid-diagram")).not.toBeNull();
+    });
   });
 });
 

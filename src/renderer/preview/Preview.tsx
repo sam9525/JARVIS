@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { renderNote } from "./markdown";
 import { renderMermaidBlocks } from "./mermaid-blocks";
 import { highlightCode, previewsAsCode } from "./code-highlight";
@@ -49,6 +49,9 @@ export default function Preview(props: PreviewProps) {
     shownId ?? "",
   );
   const asSource = isCode || noteView === "source";
+  // React 19 rewrites innerHTML whenever this object changes identity, which
+  // would wipe the diagrams drawn into the body
+  const bodyHtml = useMemo(() => ({ __html: html }), [html]);
 
   useEffect(() => {
     let stale = false;
@@ -160,7 +163,7 @@ export default function Preview(props: PreviewProps) {
           ref={bodyRef}
           className="preview-body"
           onClick={onBodyClick}
-          dangerouslySetInnerHTML={{ __html: html }}
+          dangerouslySetInnerHTML={bodyHtml}
         />
       )}
     </div>
