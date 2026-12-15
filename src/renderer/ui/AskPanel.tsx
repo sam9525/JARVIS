@@ -160,6 +160,9 @@ export default function AskPanel({
   // a second click or Enter while the draft check is pending must not type
   // the reply twice
   const replying = useRef(false);
+  // pages a Back stepped away from; backKeys leaves each one's TUI cursor on
+  // its last option, answered or not
+  const leftByBack = useRef<Set<number>>(new Set());
   const q = prompt.questions[Math.min(index, prompt.questions.length - 1)];
   const textMode = prompt.source === "text";
   const multi = !textMode && q.multiSelect;
@@ -212,11 +215,12 @@ export default function AskPanel({
       setTicked(new Set());
     }
   };
-  // a page answered before and returned to by Back keeps the TUI's cursor on
-  // its old answer, and Up wraps, so the walk home goes down to "Type
-  // something else" (where Down clamps) and back up to option 0
+  // a page answered before keeps the TUI's cursor on its old answer, and a
+  // page a Back left keeps it on its last option; Up wraps, so the walk home
+  // goes down to "Type something else" (where Down clamps) and back up to
+  // option 0
   const homing =
-    answeredBy[index] === undefined
+    answeredBy[index] === undefined && !leftByBack.current.has(index)
       ? []
       : [
           ...Array<string>(rows).fill("\x1b[B"),
@@ -278,6 +282,7 @@ export default function AskPanel({
   const goBack = () => {
     const prev = prompt.questions[index - 1];
     onAnswer(backKeys(rows, prev.options.length + 1));
+    leftByBack.current.add(index);
     setIndex(index - 1);
     setSent(false);
     setTicked(new Set());

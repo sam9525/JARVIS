@@ -60,8 +60,15 @@ function replay(
 // Plays a whole session's PTY writes on the same picker model, from every
 // question's cursor on option 0. Enter answers the current question with the
 // option under the cursor and moves on to the next question; a write holding
-// several keys (as `answerKeys` returns) is split into them.
-function drive(rowCounts: number[], writes: string[]) {
+// several keys (as `answerKeys` returns) is split into them. `entry` says
+// what an unanswered question's cursor does when Enter moves onto it again:
+// keeps the row a Back left it on, or resets to option 0. Enter after the
+// last question confirms the review screen and changes nothing.
+function drive(
+  rowCounts: number[],
+  writes: string[],
+  entry: "keep" | "reset" = "keep",
+) {
   let page = 0;
   const cursor = rowCounts.map(() => 0);
   const chosen: number[] = [];
@@ -74,11 +81,16 @@ function drive(rowCounts: number[], writes: string[]) {
           .map((k) => "\x1b" + k),
   );
   for (const k of keys) {
+    if (page >= rowCounts.length) {
+      if (k !== "\r") throw new Error(`key on the review screen`);
+      continue;
+    }
     const rows = rowCounts[page];
     if (k === "\r") {
       if (cursor[page] === rows - 1) throw new Error("Enter on the typed row");
       chosen[page] = cursor[page];
       page += 1;
+      if (entry === "reset" && chosen[page] === undefined) cursor[page] = 0;
     } else if (k === UP) cursor[page] = (cursor[page] - 1 + rows) % rows;
     else if (k === DOWN) cursor[page] = Math.min(cursor[page] + 1, rows - 1);
     else if (k === LEFT) {
@@ -240,6 +252,62 @@ describe("AskPanel Back", () => {
       [[answerKeys(0, 3), "\r"]],
     ]);
   });
+
+  it("a Back from an unanswered Q2 of two does not shift Q2's answer", async () => {
+    for (const entry of ["keep", "reset"] as const)
+      for (let a = 0; a < 3; a++)
+        for (let c = 0; c < 3; c++)
+          for (let d = 0; d < 2; d++) {
+            const onAnswer = vi.fn();
+            await mount(prompt([fruit(), color()]), onAnswer);
+            await click(`ask-option-${a}`);
+            await click("ask-back");
+            await click(`ask-option-${c}`);
+            await click(`ask-option-${d}`);
+            const writes = onAnswer.mock.calls.flatMap(([w]) => w as string[]);
+            expect(drive([4, 3], writes, entry)).toEqual({
+              page: 2,
+              chosen: [c, d],
+            });
+          }
+  });
+
+  it("a Back from an unanswered page of three does not shift its answer", async () => {
+    const rowCounts = [4, 3, 4];
+    for (const entry of ["keep", "reset"] as const)
+      for (let a = 0; a < 3; a++)
+        for (let c = 0; c < 3; c++)
+          for (let d = 0; d < 2; d++)
+            for (let e = 0; e < 3; e++) {
+              // Back from an unanswered Q2
+              let onAnswer = vi.fn();
+              await mount(prompt([fruit(), color(), fruit()]), onAnswer);
+              await click(`ask-option-${a}`);
+              await click("ask-back");
+              await click(`ask-option-${c}`);
+              await click(`ask-option-${d}`);
+              await click(`ask-option-${e}`);
+              let writes = onAnswer.mock.calls.flatMap(([w]) => w as string[]);
+              expect(drive(rowCounts, writes, entry)).toEqual({
+                page: 3,
+                chosen: [c, d, e],
+              });
+              // Back from an unanswered Q3
+              onAnswer = vi.fn();
+              await mount(prompt([fruit(), color(), fruit()]), onAnswer);
+              await click(`ask-option-${a}`);
+              await click(`ask-option-${d}`);
+              await click("ask-back");
+              await click(`ask-option-${1 - d}`);
+              await click(`ask-option-${e}`);
+              writes = onAnswer.mock.calls.flatMap(([w]) => w as string[]);
+              expect(drive(rowCounts, writes, entry)).toEqual({
+                page: 3,
+                chosen: [a, 1 - d, e],
+              });
+            }
+    // 216 mounts
+  }, 30_000);
 
   it("two Backs then answering Q1 and Q2 again pick the intended options", async () => {
     // Q1 and Q3 have three options, Q2 has two; each also has its typed row
