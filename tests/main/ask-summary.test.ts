@@ -101,7 +101,9 @@ describe("askPromptWithSummary", () => {
     const p = makePrompt();
     const run = vi
       .fn()
-      .mockResolvedValue(JSON.stringify({ result: '{"summary":"Wrote the spec."}' }));
+      .mockResolvedValue(
+        JSON.stringify({ result: '{"summary":"Wrote the spec."}' }),
+      );
     const out = await askPromptWithSummary(
       p,
       [textEntry("1", "Drafted the spec.")],
@@ -136,7 +138,9 @@ describe("askPromptWithSummary", () => {
     ]);
     const run = vi
       .fn()
-      .mockResolvedValue(JSON.stringify({ result: '{"summary":"Set up DB."}' }));
+      .mockResolvedValue(
+        JSON.stringify({ result: '{"summary":"Set up DB."}' }),
+      );
     const recent = "Compared local and server database options.";
     await askPromptWithSummary(p, [textEntry("1", recent)], run);
 

@@ -29,16 +29,9 @@ export function detailBox(
   const roomRight = viewport.width - panel.right - GAP * 2;
   const side: DetailSide =
     lockedSide ??
-    (roomLeft >= size.width
-      ? "left"
-      : roomRight > roomLeft
-        ? "right"
-        : "left");
+    (roomLeft >= size.width ? "left" : roomRight > roomLeft ? "right" : "left");
   const room = side === "left" ? roomLeft : roomRight;
-  const width = Math.min(
-    Math.max(size.width, DETAIL_MIN_W),
-    Math.max(0, room),
-  );
+  const width = Math.min(Math.max(size.width, DETAIL_MIN_W), Math.max(0, room));
   const rawLeft =
     side === "left" ? panel.left - width - GAP : panel.right + GAP;
   const left = Math.min(
