@@ -171,6 +171,7 @@ function setup(
     initialQueue?: Finish[]; // finishes saved by the last run
     submits?: "never" | "now" | "afterRetry"; // waitSubmit's answer; unset = null
     statusKind?: StatusKind; // session "2"'s status in `statuses`
+    maxTabs?: number; // the tab limit; unset = 10
   } = {},
 ) {
   const writes: Array<[string, string]> = [];
@@ -378,6 +379,8 @@ function setup(
       asked.push(p);
     },
     resumeMenuLikely: async () => over.resumeMenu ?? false,
+    maxTabs: async () => over.maxTabs ?? 10,
+    worktreeMerged: async () => false,
   });
   return {
     orch,
@@ -4111,5 +4114,99 @@ describe("orchestrate.send confirms the submit", () => {
     const out = orch.send("AeroGraph", "To-do task: x", { fresh: true });
     await vi.runAllTimersAsync();
     expect(await out).toMatchObject({ ok: true, submitted: true });
+  });
+});
+
+describe("tab limit", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const two = () => [mainOf("d:/aero"), worktreeOf("d:/aero", "a")];
+
+  it("fresh send at the limit is refused", async () => {
+    const { orch, launched } = setup({ sessions: two(), maxTabs: 2 });
+    const out = await orch.send("AeroGraph", "x", {
+      fresh: true,
+      label: "c",
+    });
+    expect(out).toMatchObject({
+      ok: false,
+      atLimit: true,
+      limit: 2,
+      labels: ["main", "a"],
+    });
+    expect((out as { error: string }).error).toMatch(/^at the tab limit/);
+    expect(launched).toEqual([]);
+  });
+
+  it("fresh send under the limit opens", async () => {
+    const { orch, launched } = setup({
+      sessions: [mainOf("d:/aero")],
+      maxTabs: 2,
+    });
+    const out = orch.send("AeroGraph", "x", { fresh: true, label: "c" });
+    await vi.runAllTimersAsync();
+    expect((await out).ok).toBe(true);
+    expect(launched).toHaveLength(1);
+  });
+
+  it("send to an existing tab is never refused", async () => {
+    const { orch, launched } = setup({ sessions: two(), maxTabs: 2 });
+    const out = orch.send("AeroGraph", "x", { session: "a" });
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true });
+    expect(launched).toEqual([]);
+  });
+
+  it("new launch at the limit is refused", async () => {
+    const { orch, launched } = setup({ sessions: two(), maxTabs: 2 });
+    const out = await orch.launch("AeroGraph", "c");
+    expect(out).toMatchObject({
+      ok: false,
+      atLimit: true,
+      limit: 2,
+      labels: ["main", "a"],
+    });
+    expect((out as { error: string }).error).toMatch(/^at the tab limit/);
+    expect(launched).toEqual([]);
+  });
+
+  it("resume is never refused", async () => {
+    const { orch, launched } = setup({
+      sessions: two(),
+      maxTabs: 2,
+      closedSessions: [
+        {
+          workspaceId: "d:/aero",
+          label: "b",
+          sessionId: "abc",
+        } as ClosedSession,
+      ],
+    });
+    const out = await orch.launch("AeroGraph", "b", true);
+    expect(out).toMatchObject({ ok: true });
+    expect(launched).toEqual([["d:/aero", "b"]]);
+  });
+
+  it("never counts or refuses peers", async () => {
+    const peers = [
+      { ...worktreeOf("d:/aero", "p1"), peerOf: "a" },
+      { ...worktreeOf("d:/aero", "p2"), peerOf: "a" },
+    ];
+    const { orch, launched } = setup({ sessions: peers, maxTabs: 2 });
+    const out = orch.send("AeroGraph", "x", { fresh: true, label: "c" });
+    await vi.runAllTimersAsync();
+    expect((await out).ok).toBe(true);
+    const aero = workspaces.find((w) => w.id === "d:/aero") as Workspace;
+    const tab: TabOptions = {
+      readOnly: true,
+      dangerous: false,
+      peerOf: "c",
+      branch: "peer/c",
+      startPoint: "a".repeat(40),
+    };
+    const opened = await orch.openPeer(aero, "c-review", "claude", tab);
+    expect(opened.ok).toBe(true);
+    expect(launched).toHaveLength(2);
   });
 });

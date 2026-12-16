@@ -757,6 +757,8 @@ app.whenReady().then(async () => {
   // a new Claude tab's first hook, waited on before its first prompt
   const startWait = createSubmitWait();
   const orchestrator = createOrchestrator({
+    maxTabs: async () => (await loadSettings(settingsPath)).maxTabs,
+    worktreeMerged: (root, cwd) => worktreeMerged(root, cwd),
     initialQueue: readFinishes(userData),
     saveQueue: (list) => writeFinishes(userData, list),
     getWorkspaces: () => workspaces,

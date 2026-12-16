@@ -33,6 +33,7 @@ import { PASTE_END, PASTE_START } from "./pending-input";
 import { readTextFile } from "./read-file";
 import type { SessionInfo } from "./sessions";
 import { confirmSubmit } from "./submit-confirm";
+import { countedTabs } from "./tab-limit";
 import { topicWord } from "./transcript-title";
 
 // The orchestrator feature's logic, pure over injected deps — no HTTP, no
@@ -124,6 +125,10 @@ export interface OrchestrateDeps {
   ask: (prompt: AskPrompt) => void;
   // whether resuming this transcript likely opens Claude Code's resume menu
   resumeMenuLikely: (key: string, resumeId: string) => Promise<boolean>;
+  // the most tabs a workspace may hold before a new one is refused
+  maxTabs: () => Promise<number>;
+  // whether the worktree at cwd holds nothing its repo's start point lacks
+  worktreeMerged: (rootPath: string, cwd: string) => Promise<boolean>;
 }
 
 // An arrow only moves the resume menu's cursor; any other key answers it.
@@ -169,6 +174,12 @@ type Failure = { ok: false; error: string };
 // a new session left open on its agent's trust question, named so the caller
 // can point the user at its tab
 type TrustRefusal = Failure & { session: string; worktree?: string };
+// a new tab refused because the workspace holds its limit of counted tabs
+type TabLimitRefusal = Failure & {
+  atLimit: true;
+  limit: number;
+  labels: string[];
+};
 
 /** `trustPrompt` is the folder a new session is asking the user to trust —
  * a send before jarvis_trust answers it would land on that prompt. */
@@ -184,7 +195,8 @@ export type DeliveredResult =
       submitted?: boolean;
     }
   | Failure
-  | TrustRefusal;
+  | TrustRefusal
+  | TabLimitRefusal;
 
 export type LaunchResult =
   | {
@@ -202,7 +214,8 @@ export type LaunchResult =
       submitted?: boolean;
     }
   | Failure
-  | TrustRefusal;
+  | TrustRefusal
+  | TabLimitRefusal;
 
 export type CloseResult =
   { ok: true; kept?: string; damaged?: string } | Failure;
@@ -361,6 +374,25 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         return topic && topic !== s.label ? `${s.label} (${topic})` : s.label;
       })
       .join(", ");
+
+  async function tabLimitRefusal(
+    ws: Workspace,
+  ): Promise<TabLimitRefusal | null> {
+    const [counted, limit] = await Promise.all([
+      countedTabs(deps.sessionsOf(ws.id), deps.hasPty, (s) =>
+        deps.worktreeMerged(ws.rootPath, s.cwd),
+      ),
+      deps.maxTabs(),
+    ]);
+    if (counted.length < limit) return null;
+    return {
+      ok: false,
+      atLimit: true,
+      limit,
+      labels: counted,
+      error: `at the tab limit (${limit}) in ${ws.name}: ${counted.join(", ")} — queue it and send it after a finish`,
+    };
+  }
 
   // the live non-main sessions a tab name is judged against: the same set the
   // tab strip uses, so a spoken name and a shown name agree
@@ -1051,6 +1083,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         };
       }
       if (opts.fresh) {
+        const atLimit = await tabLimitRefusal(ws);
+        if (atLimit) return atLimit;
         // the word names the session, its worktree folder and its tab; a
         // word already in use gets a number suffix
         const found = ws.isScratch ? "" : topicWord(opts.label ?? "", ws.name);
@@ -1272,6 +1306,10 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           ok: false,
           error: `${ws.name} already has a live session "${wanted}" — jarvis_send to it`,
         };
+      }
+      if (!resume) {
+        const atLimit = await tabLimitRefusal(ws);
+        if (atLimit) return atLimit;
       }
       const task = String(prompt ?? "").trim() ? String(prompt) : "";
       // a resume reopens a Claude conversation, so it ignores agent
