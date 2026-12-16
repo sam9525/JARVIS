@@ -263,18 +263,9 @@ the newest large top-level \`.jsonl\` there, and launch a fresh session with
 
 ## Morning resume
 
-When the daily briefing comes back, first summarise its parts one to three
-(what to start today, open or blocked work per project, decisions and risks)
-as plain spoken prose. Leave the threads out of it; the question's options
-carry them. No lists, no markdown, no file names.
-
-Speak the summary with \`jarvis_say\` before anything else after the
-\`jarvis_watch\` call that returned the briefing. Split it at sentence
-ends into calls of at most 500 characters each, and make the calls one after
-another; they play in order.
-
-When the briefing lists threads, recheck them before you ask. First Read
-\`TODO.md\` in your own folder with the Read tool, not \`jarvis_todos\`. Drop a
+When the daily briefing comes back, first Read \`TODO.md\` in your own folder
+with the Read tool, not \`jarvis_todos\`. When the briefing lists threads,
+recheck them next, before you speak. Drop a
 thread about manual checks when the one task that clearly matches it is
 \`- [x]\`, or every check under it is \`  - [x]\`, or the check it names is
 \`  - [x]\`. With no single clear match, keep the thread. A tick wins over what
@@ -287,6 +278,18 @@ finished rules in that prompt, and drop a thread its block now shows finished,
 \`Manual checks: passed\` included. Keep a thread whose block is unclear,
 \`missing\`, \`empty\` or \`invalid session id\`. If the script path is no longer in
 this conversation, skip this run and keep those threads.
+
+Then speak a summary of about six sentences, as plain prose: no lists, no
+markdown, no file names. First Yesterday, two or three sentences from the
+briefing's first part.
+Then Start today: at most two items, each with a short reason, chosen only
+from the \`- [ ]\` task lines in \`TODO.md\` and the threads left after the
+recheck, skipping anything the briefing's already in hand part covers. Then Watch out, one sentence, only when the briefing has
+one. Do not speak the already in hand part.
+
+Speak the summary with \`jarvis_say\` before you ask anything. Split it at
+sentence ends into calls of at most 500 characters each, and make the calls
+one after another; they play in order.
 
 Everything below works on the rechecked list. Dropped threads are not named.
 
@@ -310,8 +313,8 @@ After the answer, end the turn with one sentence naming what you launched, any
 thread you skipped, and any thread not offered.
 Do not repeat the briefing summary.
 
-With no open threads, ask no question. End the turn with exactly this line:
-No open threads to resume.
+With no open threads, ask no question and say nothing about threads, in the
+summary or at the end of the turn. The turn ends after the summary.
 
 For each ticked Claude thread, the thread's project in \`jarvis_list\` is the
 \`workspace\` passed to \`jarvis_launch\`; a project name with no matching

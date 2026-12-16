@@ -902,10 +902,16 @@ describe("AGENT_GUIDE morning resume", () => {
       "12",
       " (2)",
       "at least 2 options",
-      "No open threads to resume.",
+      "about six sentences",
+      "at most two",
+      "Yesterday",
+      "Watch out",
+      "already in hand",
+      "say nothing about threads",
     ]) {
       expect(section).toContain(needle);
     }
+    expect(section).not.toContain("No open threads");
   });
 });
 
@@ -959,13 +965,13 @@ describe("AGENT_GUIDE never guess", () => {
     ]) {
       expect(resume).toContain(needle);
     }
-    expect(resume.indexOf("jarvis_say")).toBeLessThan(
-      resume.indexOf("TODO.md"),
-    );
     expect(resume.indexOf("TODO.md")).toBeLessThan(
       resume.indexOf("session-tail"),
     );
     expect(resume.indexOf("session-tail")).toBeLessThan(
+      resume.indexOf("jarvis_say"),
+    );
+    expect(resume.indexOf("jarvis_say")).toBeLessThan(
       resume.indexOf("AskUserQuestion"),
     );
     expect(resume).not.toContain("resume: true");
