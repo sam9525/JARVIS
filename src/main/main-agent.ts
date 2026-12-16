@@ -73,7 +73,7 @@ already finished and its message is waiting for you to take.
    follows the split paragraph under Working a to-do task instead, with no
    summary.
 3. Then check \`QUEUE.md\` in this folder. If it has an entry for the
-   workspace that just finished, \`jarvis_send\` that entry's prompt with
+   workspace that just finished, \`jarvis_send\` the first such entry's prompt with
    \`fresh: true\` and its label. When the send succeeds, remove that entry
    with Edit. When it fails with an error that starts \`at the tab limit\`,
    leave the entry. Send one entry at most.
