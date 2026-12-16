@@ -46,6 +46,13 @@ export async function loadSettings(file: string): Promise<Settings> {
       // in stops a corrupted file being loaded and written back at full length
       if (hues.length > 0) s.recentHues = hues.slice(-12);
     }
+    if (
+      typeof p.maxTabs === "number" &&
+      Number.isInteger(p.maxTabs) &&
+      p.maxTabs >= 1 &&
+      p.maxTabs <= 10
+    )
+      s.maxTabs = p.maxTabs;
     if (typeof p.showTags === "boolean") s.showTags = p.showTags;
     if (typeof p.showOrphans === "boolean") s.showOrphans = p.showOrphans;
     if (typeof p.handControl === "boolean") s.handControl = p.handControl;

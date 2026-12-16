@@ -627,3 +627,34 @@ describe("settings", () => {
     expect(Object.keys(s.headMouths ?? {})).toEqual(["ok"]);
   });
 });
+
+describe("maxTabs", () => {
+  it("defaults to 3, including when the file is missing", async () => {
+    expect(defaultSettings().maxTabs).toBe(3);
+    const missing = path.join(
+      await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-settings-")),
+      "none.json",
+    );
+    expect((await loadSettings(missing)).maxTabs).toBe(3);
+  });
+
+  it("loads a valid maxTabs", async () => {
+    for (const n of [1, 5, 10]) {
+      const s = await loadSettings(await writeSettings({ maxTabs: n }));
+      expect(s.maxTabs).toBe(n);
+    }
+  });
+
+  it("rejects an invalid maxTabs", async () => {
+    for (const bad of [0, 11, 3.5, "5", null]) {
+      const s = await loadSettings(await writeSettings({ maxTabs: bad }));
+      expect(s.maxTabs).toBe(3);
+    }
+  });
+
+  it("survives a save and load", async () => {
+    const file = await tmpFile();
+    await saveSettings(file, { ...defaultSettings(), maxTabs: 7 });
+    expect((await loadSettings(file)).maxTabs).toBe(7);
+  });
+});

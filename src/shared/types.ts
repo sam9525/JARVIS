@@ -419,6 +419,8 @@ export interface Settings {
   terminalToggleKey?: string;
   /** The key combo that opens and closes the to-do list, as `comboFromEvent` writes it. Absent = `DEFAULT_TODO_TOGGLE`. */
   todoToggleKey?: string;
+  /** How many spec tabs may run at once in one project, 1 to 10. */
+  maxTabs: number;
 }
 
 // a workspace's groups, or NO_GROUPS if it has never been seeded — a fresh []
@@ -489,6 +491,7 @@ export function defaultSettings(): Settings {
     voiceControl: false,
     ttsModelId: "eleven_multilingual_v2",
     panels: { home: {}, workspace: {} },
+    maxTabs: 3,
   };
 }
 

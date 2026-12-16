@@ -455,6 +455,29 @@ export default function GraphSettingsPanel({
             onChange={(combo) => set({ todoToggleKey: combo })}
           />
 
+          <label className="flex items-center justify-between gap-2 py-2 text-ink-muted">
+            <span>
+              Max tabs
+              <span className="block text-[10px] text-ink-dim">
+                Spec tabs running at once per project
+              </span>
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={10}
+              step={1}
+              data-testid="max-tabs-setting"
+              className="w-11 rounded-md border border-edge bg-abyss py-1 pl-1 pr-1 text-right text-ink focus:border-accent focus:outline-none"
+              value={settings.maxTabs}
+              onChange={(e) => {
+                const maxTabs = e.target.valueAsNumber;
+                if (Number.isInteger(maxTabs) && maxTabs >= 1 && maxTabs <= 10)
+                  set({ maxTabs });
+              }}
+            />
+          </label>
+
           <label className="flex items-center justify-between gap-2 py-1 text-ink-muted">
             Microphone
             <select
