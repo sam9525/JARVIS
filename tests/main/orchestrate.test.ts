@@ -1793,6 +1793,69 @@ describe("orchestrate.watch", () => {
   });
 });
 
+const ask = (
+  sessionKey: string,
+  extra: Partial<AskPrompt> = {},
+): AskPrompt => ({
+  workspaceId: sessionKey.split("#")[0],
+  sessionKey,
+  sessionId: "s1",
+  ts: 1,
+  fromApp: true,
+  questions: [
+    {
+      question: "Approve the spec?",
+      header: "Spec",
+      multiSelect: false,
+      options: [
+        { label: "Approve", description: "" },
+        { label: "Review in browser", description: "" },
+      ],
+    },
+  ],
+  ...extra,
+});
+
+describe("orchestrate.publishQuestion tells the main agent a question is open", () => {
+  it("nudges with a question finish holding summary, question and options", async () => {
+    const { orch, nudges } = setup();
+    orch.publishQuestion(ask("d:/aero#2", { summary: "It wrote the spec." }));
+    expect(nudges).toEqual([["AeroGraph", "2"]]);
+    await expect(orch.watch(1)).resolves.toEqual({
+      workspace: "AeroGraph",
+      session: "2",
+      ended: "question",
+      message:
+        "It wrote the spec.\n\nApprove the spec?\nOptions: Approve, Review in browser.",
+    });
+  });
+
+  it("leaves the summary out when Haiku gave none", async () => {
+    const { orch } = setup();
+    orch.publishQuestion(ask("d:/aero"));
+    await expect(orch.watch(1)).resolves.toMatchObject({
+      message: "Approve the spec?\nOptions: Approve, Review in browser.",
+    });
+  });
+
+  it("publishes nothing for the main agent's own question", () => {
+    const { orch, nudges } = setup();
+    orch.publishQuestion(ask("d:/jarvis"));
+    expect(nudges).toEqual([]);
+  });
+
+  it("still delivers the tab's real finish afterwards", async () => {
+    const { orch } = setup();
+    orch.publishQuestion(ask("d:/aero"));
+    orch.publishFinish("d:/aero", "built it");
+    await expect(orch.watch(1)).resolves.toMatchObject({ ended: "question" });
+    await expect(orch.watch(1)).resolves.toMatchObject({
+      message: "built it",
+      ended: "finished",
+    });
+  });
+});
+
 describe("orchestrate.say", () => {
   it("speaks the text", () => {
     const { orch, said } = setup();

@@ -471,6 +471,28 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     deps.nudgeMain(finish.workspace, finish.topic ?? finish.session);
   }
 
+  // resolves a delegate sessionKey to the workspace/session/topic fields a
+  // Finish carries; null for unknown workspaces or the orchestrator itself
+  function finishTarget(
+    sessionKey: string,
+  ): Pick<Finish, "workspace" | "session" | "topic"> | null {
+    const all = deps.getWorkspaces();
+    const { workspaceId, label } = parseSessionKey(
+      sessionKey,
+      all.map((w) => w.id),
+    );
+    const ws = all.find((w) => w.id === workspaceId);
+    // the orchestrator waking on its own turn ending is a loop with itself
+    if (!ws || ws.isSelf) return null;
+    const siblings = tabSiblings(ws.id);
+    const own = siblings.find((r) => r.key === sessionKey);
+    return {
+      workspace: ws.name,
+      session: label,
+      ...(own?.topic ? { topic: shownName(own, siblings) } : {}),
+    };
+  }
+
   // the workspace a tool names, minus the orchestrator itself: self-send is
   // the one loop the one-orchestrator topology can't rule out
   function delegate(target: string): Workspace | Failure {
@@ -1556,21 +1578,11 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       awaitingFinish.delete(sessionKey);
       const text = String(message ?? "").trim();
       if (!text) return;
-      const all = deps.getWorkspaces();
-      const { workspaceId, label } = parseSessionKey(
-        sessionKey,
-        all.map((w) => w.id),
-      );
-      const ws = all.find((w) => w.id === workspaceId);
-      // the orchestrator waking on its own turn ending is a loop with itself
-      if (!ws || ws.isSelf) return;
-      const siblings = tabSiblings(ws.id);
-      const own = siblings.find((r) => r.key === sessionKey);
+      const target = finishTarget(sessionKey);
+      if (!target) return;
       const gates = autoApproved.get(sessionKey);
       const finish: Finish = {
-        workspace: ws.name,
-        session: label,
-        ...(own?.topic ? { topic: shownName(own, siblings) } : {}),
+        ...target,
         message: text,
         ended,
         ...(error ? { error } : {}),
@@ -1578,6 +1590,23 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       };
       autoApproved.delete(sessionKey);
       deliverFinish(finish);
+    },
+
+    publishQuestion(p: AskPrompt): void {
+      const target = finishTarget(p.sessionKey);
+      if (!target) return;
+      const parts = [
+        p.summary?.trim() ?? "",
+        ...p.questions.map((q) => {
+          const text = q.question.trim();
+          if (!text) return "";
+          const opts = q.options.map((o) => o.label.trim()).filter(Boolean);
+          return opts.length ? `${text}\nOptions: ${opts.join(", ")}.` : text;
+        }),
+      ].filter(Boolean);
+      const message = parts.join("\n\n");
+      if (!message) return;
+      deliverFinish({ ...target, message, ended: "question" });
     },
 
     // Called once a minute: reports a delegate that sent no finish and has sat
