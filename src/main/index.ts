@@ -652,7 +652,19 @@ app.whenReady().then(async () => {
 
   // every "ask" send goes through the hold, so a summary can finish before
   // the panel opens and a stale hold never sends
-  const askHold = createAskHold((p) => send("ask", p));
+  const askHold = createAskHold((p) => {
+    send("ask", p);
+    // a fresh tool question from an app session; text questions reach the
+    // main agent through their Stop, the others are not the agent's question
+    if (
+      p.questions.length > 0 &&
+      p.fromApp &&
+      !p.offered &&
+      !p.source &&
+      !p.trustRoot
+    )
+      orchestrator.publishQuestion(p);
+  });
 
   // the daily MCP update's line, kept for a renderer that loads after it was sent
   let mcpNote: string | null = null;

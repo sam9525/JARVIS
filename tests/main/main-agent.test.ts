@@ -278,6 +278,16 @@ describe("ensureMainAgent", () => {
     expect(finish).toContain("autoApproved");
   });
 
+  it("the Finish summary tells the agent to speak a question finish", () => {
+    const from = AGENT_GUIDE.indexOf("## Finish summary");
+    const finish = AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    );
+    expect(finish).toContain('`ended: "question"`');
+    expect(finish).toContain("waiting on the user in");
+  });
+
   it("tells the agent to re-arm the watch and to keep the summary spoken", () => {
     expect(AGENT_GUIDE).toContain("jarvis_watch");
     expect(AGENT_GUIDE).toContain("jarvis_say");
