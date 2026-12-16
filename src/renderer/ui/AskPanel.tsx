@@ -4,6 +4,12 @@ import type { AskPrompt } from "../../main/ask-mapper";
 import { LBL_CY, LBL_DIM } from "./hud";
 import { docKindOf, type DocKind } from "./ask-doc";
 import { useContentHeight } from "./use-content-height";
+import type { AskQuestion } from "../../main/ask-mapper";
+import {
+  REVIEW_FIX_NONE,
+  isRecommendedLabel,
+  isReviewHeader,
+} from "../../shared/review-header";
 
 /** What became of a plain-text reply: written, refused for a draft in the
  *  composer, or nowhere to write it. */
@@ -84,6 +90,17 @@ export function backKeys(rows: number, prevRows: number): string[] {
     ...Array<string>(prevRows).fill(down),
     ...Array<string>(prevRows - 1).fill(up),
   ];
+}
+
+/** The options a review page ticks for "Fix all recommended": the
+ *  Recommended ones, else "Fix none"; null when neither exists. */
+export function recommendedTicks(q: AskQuestion): number[] | null {
+  const recommended = q.options.flatMap((o, i) =>
+    isRecommendedLabel(o.label) ? [i] : [],
+  );
+  if (recommended.length > 0) return recommended;
+  const none = q.options.findIndex((o) => o.label === REVIEW_FIX_NONE);
+  return none >= 0 ? [none] : null;
 }
 
 /** How a page was answered; only a page answered by an option can be
@@ -241,6 +258,25 @@ export default function AskPanel({
     setTyped("");
     advance();
   };
+  // every remaining page goes in one call: the app spaces writes apart only
+  // inside a call, so separate calls would lose the gap between pages
+  const remaining = prompt.questions.slice(index);
+  const allTicks = remaining.map(recommendedTicks);
+  const canFixAll =
+    !textMode &&
+    !readOnly &&
+    remaining.every((r) => r.multiSelect && isReviewHeader(r.header)) &&
+    allTicks.every((t) => t !== null);
+  const fixAll = () => {
+    onAnswer([
+      ...remaining.flatMap((r, i) =>
+        multiSelectKeys(allTicks[i] as number[], r.options.length),
+      ),
+      ...(prompt.questions.length > 1 ? ["\r"] : []),
+    ]);
+    setSent(true);
+    setIndex(prompt.questions.length - 1);
+  };
   const toggle = (i: number) => {
     const next = new Set(ticked);
     if (!next.delete(i)) next.add(i);
@@ -379,7 +415,17 @@ export default function AskPanel({
         })}
       </div>
       {multi && !readOnly && (
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          {canFixAll && !sent && (
+            <button
+              type="button"
+              data-testid="ask-fix-all"
+              onClick={fixAll}
+              className="cursor-pointer rounded border border-accent px-2.5 py-0.5 text-[11.5px] text-accent"
+            >
+              Fix all recommended
+            </button>
+          )}
           <button
             type="button"
             data-testid="ask-send"
