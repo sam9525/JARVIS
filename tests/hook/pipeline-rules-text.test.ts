@@ -24,6 +24,16 @@ describe("pipeline rules file text", () => {
     expect(rules).not.toContain("Fix none (Recommended)");
   });
 
+  it("groups review findings by consequence in plain words", () => {
+    expect(rules).toContain("Breaks the build or loses data");
+    expect(rules).toContain("Makes the result wrong");
+    expect(rules).toContain("Now:");
+    expect(rules).toContain("Change:");
+    expect(rules).toContain("If skipped:");
+    expect(rules).toContain("See spec line N");
+    expect(rules).toMatch(/nice-to-have findings are not asked/i);
+  });
+
   it("opens review peers without an Open both question", () => {
     expect(rules).toContain('no "Open both" question is needed');
   });
@@ -87,8 +97,8 @@ describe("pipeline rules file text", () => {
     );
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 2,
-      hash: "90558207456365024c915e16fbc649d9f35c1fb76362191ea16b487d63ccf5e3",
+      version: 3,
+      hash: "5dfb69cf803d90687086f499827d43d003fad30f3aeebd1f72f722a73d30ea27",
     });
   });
 });

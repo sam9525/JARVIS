@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 2 -->
+<!-- jarvis-rules-version: 3 -->
 
 # JARVIS pipeline
 
@@ -134,10 +134,19 @@ For the spec, and again for the plan:
    antigravity: Skip when the helpers disagree; then show both and let me
    decide).
 6. Ask me with AskUserQuestion, every question header "Review findings",
-   multiSelect: Fix findings first, each label ending in (Recommended), then
-   Optional ones. Each question has 3 findings at most plus an option
-   "Fix none". At most 4 questions; every question's text is unique, because
-   answers are keyed by question text: "Must fix (1 of 2)", "Must fix (2 of
-   2)", "Worth a look". Findings that do not fit, and every Skip finding, go in your
-   message with their reasons.
-7. Revise the doc only for the findings I choose.
+   multiSelect. Group questions by consequence, in this order, with unique
+   question text (because answers are keyed by question text): "Breaks the
+   build or loses data", then "Makes the result wrong" (with "(1 of 2)"
+   style suffixes when a group needs two questions). Nice-to-have findings
+   are not asked: apply your own verdict (Fix is fixed, Optional and Skip
+   are not) and list them in your message with the verdict and reason. Each
+   option is one finding: label is a short title ending in " (Recommended)"
+   when the verdict is Fix; description is standalone and in plain words:
+   `Now: <what the doc says>. Change: <what the reviewer wants>. If skipped:
+   <what goes wrong>. See spec line N.` (or `plan line N`), where N is the
+   1-based line in the doc the finding points at. At most 3 findings per
+   question plus "Fix none", at most 4 questions. Findings that do not fit
+   take your verdict and go in your message with their reasons, along with
+   every Skip finding.
+7. Revise the doc for the findings I choose, plus the nice-to-have and
+   overflow findings marked Fix.
