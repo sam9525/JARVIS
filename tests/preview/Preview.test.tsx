@@ -330,3 +330,92 @@ describe("Preview of a path", () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe("Preview at a line", () => {
+  const vault: Workspace = { ...ws, kind: "vault", sourceId: "vault" };
+  const scrollIntoView = vi.fn();
+  const lines =
+    '<span class="line">one</span><span class="line">two</span><span class="line">three</span>';
+
+  const showAt = (line: { n: number; seq: number } | undefined, revision = 0) =>
+    act(() => {
+      root.render(
+        <Preview
+          nodeId="notes/spec"
+          revision={revision}
+          workspace={vault}
+          resolveLink={resolveLink}
+          onNavigate={noop}
+          onClose={noop}
+          line={line}
+        />,
+      );
+    });
+  const clickView = (label: string) => {
+    const button = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === label,
+    );
+    act(() => button?.click());
+  };
+  const lineEls = () => [...container.querySelectorAll(".code-preview .line")];
+
+  beforeEach(() => {
+    files["notes/spec"] = lines;
+    Element.prototype.scrollIntoView = scrollIntoView as any;
+    scrollIntoView.mockClear();
+  });
+
+  it("shows the source, scrolls to the line and marks it", async () => {
+    showAt({ n: 3, seq: 1 });
+    await flush();
+    expect(container.querySelector(".code-preview")).not.toBeNull();
+    const third = lineEls()[2];
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(third);
+    expect(third.classList.contains("line-target")).toBe(true);
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    showAt({ n: 2, seq: 2 });
+    await flush();
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(scrollIntoView.mock.contexts[1]).toBe(lineEls()[1]);
+    expect(lineEls()[1].classList.contains("line-target")).toBe(true);
+    expect(lineEls()[2].classList.contains("line-target")).toBe(false);
+  });
+
+  it("keeps the mark across a parent re-render and does not scroll on a re-read", async () => {
+    showAt({ n: 3, seq: 5 });
+    await flush();
+    showAt({ n: 3, seq: 5 });
+    await flush();
+    expect(lineEls()[2].classList.contains("line-target")).toBe(true);
+    showAt({ n: 3, seq: 5 }, 1);
+    await flush();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a line past the end", async () => {
+    showAt({ n: 9, seq: 7 });
+    await flush();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(container.querySelector(".line-target")).toBeNull();
+  });
+
+  it("Rendered drops the line, and a line preview leaves the session default alone", async () => {
+    showAt({ n: 1, seq: 8 });
+    await flush();
+    clickView("Rendered");
+    await flush();
+    expect(container.querySelector(".code-preview")).toBeNull();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    showAt({ n: 1, seq: 9 });
+    await flush();
+    act(() => root.unmount());
+    root = createRoot(container);
+    showAt(undefined);
+    await flush();
+    expect(container.querySelector(".code-preview")).toBeNull();
+  });
+});

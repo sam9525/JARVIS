@@ -176,7 +176,7 @@ type SessionScreenProps = {
   permissionCard?: boolean;
   onAskAnswer: (writes: string[]) => void | Promise<boolean | ReplyResult>;
   onAskSkip?: () => void;
-  onOpenDoc?: (id: string, kind: DocKind) => void;
+  onOpenDoc?: (id: string, kind: DocKind, line?: number) => void;
   onOpenGit?: (target: GitTarget) => void;
   onWrite: (data: string) => void;
   onShowRaw: () => void;

@@ -1,11 +1,13 @@
 import type { ToolEvent, VaultGraph, Workspace } from "../../shared/types";
 import { isEditOf } from "./preview-opener";
 
-// `pinned` marks a preview opened from a question: it draws above every panel
+// `pinned` marks a preview opened from a question: it draws above every panel.
+// `line` opens it at a line; `seq` tells a repeat click on the same line apart.
 export type NodeTarget = {
   workspaceId: string;
   nodeId: string;
   pinned?: true;
+  line?: { n: number; seq: number };
 };
 // a file shown by absolute path, outside any workspace
 export type PreviewTarget = NodeTarget | { path: string; pinned?: true };

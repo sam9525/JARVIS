@@ -24,7 +24,7 @@ type AskPanelProps = {
   /** ends the question without answering it; shown only for an aside */
   onSkip?: () => void;
   /** opens a file node in the preview; never answers the question */
-  onOpenDoc?: (id: string, kind: DocKind) => void;
+  onOpenDoc?: (id: string, kind: DocKind, line?: number) => void;
   /** the height the content takes at its natural size, for a panel that fits it */
   onContentHeight?: (px: number) => void;
 };
@@ -101,6 +101,19 @@ export function recommendedTicks(q: AskQuestion): number[] | null {
   if (recommended.length > 0) return recommended;
   const none = q.options.findIndex((o) => o.label === REVIEW_FIX_NONE);
   return none >= 0 ? [none] : null;
+}
+
+const FINDING_LINE = /See (spec|plan) line (\d+)/g;
+
+/** The spec or plan line a review finding's description points at: the last
+ *  `See spec line N` or `See plan line N` in it. */
+export function findingLine(
+  description: string,
+): { kind: "spec" | "plan"; line: number } | null {
+  const match = [...description.matchAll(FINDING_LINE)].at(-1);
+  if (!match) return null;
+  const line = Number(match[2]);
+  return line > 0 ? { kind: match[1] as "spec" | "plan", line } : null;
 }
 
 /** How a page was answered; only a page answered by an option can be
@@ -375,7 +388,9 @@ export default function AskPanel({
               )}
             </>
           );
-          return (
+          const finding = o.description ? findingLine(o.description) : null;
+          const findingDoc = finding ? prompt.docs?.[finding.kind] : undefined;
+          const row = (
             <div
               key={o.label + i}
               data-testid={`ask-option-${i}`}
@@ -410,6 +425,25 @@ export default function AskPanel({
               ) : (
                 text
               )}
+            </div>
+          );
+          if (!onOpenDoc || !finding || typeof findingDoc !== "string")
+            return row;
+          // beside the row, not in it: a click on the row ticks the option
+          return (
+            <div key={o.label + i} className="flex items-stretch gap-1.5">
+              <div className="min-w-0 flex-1">{row}</div>
+              <button
+                type="button"
+                data-testid={`ask-line-${i}`}
+                title={`${finding.kind} line ${finding.line}`}
+                onClick={() =>
+                  onOpenDoc(findingDoc, finding.kind, finding.line)
+                }
+                className="flex-none cursor-pointer border border-dashed border-accent/45 px-2 text-[11px] text-accent-soft transition-colors hover:border-solid hover:border-accent"
+              >
+                Preview
+              </button>
             </div>
           );
         })}

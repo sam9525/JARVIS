@@ -202,6 +202,9 @@ const SHARED_PANELS = new Set<PanelId>([
   "progress",
 ]);
 
+// a fresh seq per line open, so clicking the same line again scrolls again
+let docLineSeq = 0;
+
 const fold = (m: PanelMap): PanelMap =>
   m.terminal ? { ...m, terminal: { ...m.terminal, collapsed: true } } : m;
 
@@ -813,12 +816,24 @@ export default function App() {
 
   // opens over whatever screen is showing, reading the question's own workspace
   // and draws above the question until another panel takes focus
-  const openDoc = (workspaceId: string, id: string, kind: DocKind) => {
+  const openDoc = (
+    workspaceId: string,
+    id: string,
+    kind: DocKind,
+    line?: number,
+  ) => {
     onPreviewEvent.cancel();
     setPreview(
       kind === "release"
         ? { path: id, pinned: true }
-        : { workspaceId, nodeId: id, pinned: true },
+        : {
+            workspaceId,
+            nodeId: id,
+            pinned: true,
+            ...(line !== undefined && {
+              line: { n: line, seq: ++docLineSeq },
+            }),
+          },
     );
     setFocusedPanel("preview");
     // one write: a second one would overwrite the raised z
@@ -2224,6 +2239,7 @@ export default function App() {
             <Preview
               nodeId={preview.nodeId}
               revision={previewRev}
+              line={preview.line}
               workspace={previewWs!}
               resolveLink={resolveLink}
               onNavigate={(nodeId) =>
@@ -2349,7 +2365,7 @@ export default function App() {
                 const open = shownAsks.get(tab.key);
                 if (open) skipAsk(open);
               }}
-              onOpenDoc={(id, kind) => openDoc(ws.id, id, kind)}
+              onOpenDoc={(id, kind, line) => openDoc(ws.id, id, kind, line)}
               onOpenGit={(target) => openGit(tab.key, ws.name, tab.key, target)}
             />
           </Panel>
@@ -2603,7 +2619,9 @@ export default function App() {
               workspaceName={ws.name}
               onAnswer={(writes) => answerPrompt(prompt.sessionKey, writes)}
               onSkip={() => skipAsk(prompt)}
-              onOpenDoc={(id, kind) => openDoc(prompt.workspaceId, id, kind)}
+              onOpenDoc={(id, kind, line) =>
+                openDoc(prompt.workspaceId, id, kind, line)
+              }
               onContentHeight={(px) => fitAskRef.current(px)}
             />
           </Panel>

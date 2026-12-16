@@ -19,6 +19,8 @@ type PreviewProps = {
   /** Bumped each time Claude edits this file; a change re-reads it in place. */
   revision: number;
   onClose: () => void;
+  /** Opens the source at line `n`; a new `seq` scrolls there again. */
+  line?: { n: number; seq: number };
 } & (
   | {
       nodeId: string;
@@ -30,7 +32,7 @@ type PreviewProps = {
 );
 
 export default function Preview(props: PreviewProps) {
-  const { revision, onClose } = props;
+  const { revision, onClose, line } = props;
   // a path is read straight off disk; a node goes through its workspace
   const path = "path" in props ? props.path : null;
   const nodeId = "nodeId" in props ? props.nodeId : null;
@@ -44,13 +46,24 @@ export default function Preview(props: PreviewProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   // a note can also show its markdown source, coloured and numbered like code
   const [noteView, setNoteView] = useState<NoteView>(lastNoteView);
+  // choosing Rendered drops the line it was opened at, until a new one comes
+  const [droppedSeq, setDroppedSeq] = useState<number | null>(null);
+  const activeLine = line && line.seq !== droppedSeq ? line : undefined;
+  const lineRef = useRef(activeLine);
+  lineRef.current = activeLine;
+  const codeRef = useRef<HTMLDivElement>(null);
+  const handledSeq = useRef<number | null>(null);
   const isCode = previewsAsCode(
     path !== null || workspace?.kind === "code",
     shownId ?? "",
   );
-  const asSource = isCode || noteView === "source";
+  const asSource = isCode || noteView === "source" || activeLine !== undefined;
+  // which file and view `html` holds, so a line is looked for only in its own
+  // file's source
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const currentKey = `${shownId}|${asSource}`;
   // React 19 rewrites innerHTML whenever this object changes identity, which
-  // would wipe the diagrams drawn into the body
+  // would wipe the diagrams drawn into the body and the line mark
   const bodyHtml = useMemo(() => ({ __html: html }), [html]);
 
   useEffect(() => {
@@ -95,9 +108,11 @@ export default function Preview(props: PreviewProps) {
       }
       if (stale) return;
       setHtml(rendered);
+      setLoadedKey(`${shownId}|${asSource}`);
       // a new file (wikilink nav) starts at the top; a re-read after an edit
-      // keeps your place in the same file
-      if (shownRef.current !== shownId) panelRef.current?.scrollTo(0, 0);
+      // keeps your place in the same file; a line scrolls on its own
+      if (shownRef.current !== shownId && !lineRef.current)
+        panelRef.current?.scrollTo(0, 0);
       shownRef.current = shownId;
     });
     return () => {
@@ -113,6 +128,23 @@ export default function Preview(props: PreviewProps) {
       stale = true;
     };
   }, [html, asSource]);
+
+  // the mark is put back after every re-read, but only a new seq scrolls
+  const lineN = activeLine?.n;
+  const lineSeq = activeLine?.seq;
+  useEffect(() => {
+    if (lineN === undefined || loadedKey !== currentKey || !codeRef.current)
+      return;
+    const target = codeRef.current.querySelectorAll(".line")[lineN - 1];
+    if (!target) return;
+    codeRef.current
+      .querySelectorAll(".line-target")
+      .forEach((el) => el.classList.remove("line-target"));
+    target.classList.add("line-target");
+    if (handledSeq.current === lineSeq) return;
+    handledSeq.current = lineSeq ?? null;
+    target.scrollIntoView({ block: "center" });
+  }, [html, loadedKey, currentKey, lineN, lineSeq]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -145,8 +177,14 @@ export default function Preview(props: PreviewProps) {
         <div className="mb-2 flex justify-end">
           <Segmented<NoteView>
             options={NOTE_VIEW_OPTIONS}
-            value={noteView}
+            value={activeLine ? "source" : noteView}
             onChange={(view) => {
+              if (activeLine) {
+                if (view === "source") return;
+                setDroppedSeq(activeLine.seq);
+                setNoteView(view);
+                return;
+              }
               lastNoteView = view;
               setNoteView(view);
             }}
@@ -155,8 +193,9 @@ export default function Preview(props: PreviewProps) {
       )}
       {asSource ? (
         <div
+          ref={codeRef}
           className="code-preview"
-          dangerouslySetInnerHTML={{ __html: html }}
+          dangerouslySetInnerHTML={bodyHtml}
         />
       ) : (
         <div

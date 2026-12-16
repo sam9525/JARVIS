@@ -177,7 +177,7 @@ export default function TerminalPanel({
   // ends a closing "Separately" question without answering it
   onAskSkip?: () => void;
   // opens a spec or plan the question refers to in the preview panel
-  onOpenDoc?: (id: string, kind: DocKind) => void;
+  onOpenDoc?: (id: string, kind: DocKind, line?: number) => void;
   // opens the Git panel on a commit or the working changes of this session
   onOpenGit?: (target: GitTarget) => void;
   // the inbox detail box's saved size; absent means the default width and auto height
