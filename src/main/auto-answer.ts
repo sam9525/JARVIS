@@ -1,7 +1,11 @@
 import { docKindOf, toQuestions, type AskQuestion } from "./ask-mapper";
 import type { RawHookEvent } from "./event-mapper";
 import type { Workspace } from "../shared/types";
-import { isReviewHeader, REVIEW_FIX_NONE } from "../shared/review-header";
+import {
+  isRecommendedLabel,
+  isReviewHeader,
+  REVIEW_FIX_NONE,
+} from "../shared/review-header";
 import { TRUST_HEADER } from "../shared/trust-header";
 import { resolveWorkspace } from "./workspaces";
 
@@ -18,8 +22,14 @@ export interface AutoAnswerOutput {
 const MAX_EVENT_AGE_MS = 1000;
 
 function chooseLabel(q: AskQuestion): string | null {
-  // the one multi-select question auto mode answers, with just its one option
+  // the one multi-select question auto mode answers: pick every Recommended
+  // finding, or fall back to Fix none when none are Recommended
   if (isReviewHeader(q.header)) {
+    if (!q.multiSelect) return null;
+    const picked = q.options
+      .filter((o) => isRecommendedLabel(o.label))
+      .map((o) => o.label);
+    if (picked.length > 0) return picked.join(", ");
     return q.options.some((o) => o.label === REVIEW_FIX_NONE)
       ? REVIEW_FIX_NONE
       : null;
@@ -38,9 +48,7 @@ function chooseLabel(q: AskQuestion): string | null {
     );
     return approve?.label ?? null;
   }
-  const marked = q.options.filter((o) =>
-    o.label.toLowerCase().includes("(recommended)"),
-  );
+  const marked = q.options.filter((o) => isRecommendedLabel(o.label));
   return marked.length === 1 ? marked[0].label : null;
 }
 
