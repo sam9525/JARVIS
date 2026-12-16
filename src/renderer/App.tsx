@@ -42,6 +42,7 @@ import {
   DEFAULT_TODO_TOGGLE,
   matchesCombo,
 } from "./ui/key-combo";
+import { askTabName } from "./terminal/ask-tab-name";
 import {
   cardTab,
   homeTabs,
@@ -2561,11 +2562,19 @@ export default function App() {
         const ws =
           prompt && workspaces.find((w) => w.id === prompt.workspaceId);
         if (!ws || !prompt) return null;
+        const askBadge = `${ws.name} · ${askTabName(ws, statuses, prompt.sessionKey)}`;
         return (
           <Panel
             id="ask"
             title="QUESTION"
-            badge={<span className="text-[10px] text-ink-dim">{ws.name}</span>}
+            badge={
+              <span
+                className="truncate text-[10px] text-ink-dim"
+                title={askBadge}
+              >
+                {askBadge}
+              </span>
+            }
             state={{ ...panelState("ask"), z: ASK_Z }}
             focused={focusedPanel === "ask"}
             hidden={deckCleared}
