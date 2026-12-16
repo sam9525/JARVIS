@@ -601,15 +601,17 @@ export const dailyBriefPrompt = (
   "when its block says `missing`, `empty` or `invalid session id`, or is " +
   "unclear. " +
   "Threads with no session id are kept as written. A thread its " +
-  "session shows finished is left out of every part, even where finished " +
-  "work would change the plan. Then write one short briefing across all of " +
-  "the notes, in four parts. First, the three things most worth starting " +
-  "today, each with one reason. Second, for each project they mention, what " +
-  "is still open or blocked and its next step. Third, any decision, new " +
-  "finding or new risk. Mention other finished work only when it changes the plan. " +
-  "No counts, no commit IDs, no file names. Say nothing about a project they " +
-  "do not mention. Fourth, list every open thread that is still open, each " +
-  "copied with its bold owner prefix word for word, or say that none are open.";
+  "session shows finished is left out of every part but Yesterday. Then " +
+  "write one short briefing across all of the notes, in four parts. First, " +
+  "Yesterday: two or three sentences on what was finished or merged. " +
+  "Second, already in hand: one short line each for work the notes show as " +
+  "decided, queued or done; leave this part out when there is none. Third, " +
+  "watch out: one line on a decision, new finding or new risk, only when it " +
+  "changes the plan; otherwise leave it out. No counts, no commit IDs, no " +
+  "file names. Say nothing about a project they do not mention. Fourth, " +
+  "list every open thread that is still open, each copied with its bold " +
+  "owner prefix word for word; when there is none, leave this part out and " +
+  "say nothing about threads.";
 
 /** Typed into the main agent's session on the first launch of a day. The
  * main agent delegates the note to `workspace` — the vault workspace — rather
