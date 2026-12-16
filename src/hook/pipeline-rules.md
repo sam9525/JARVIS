@@ -142,8 +142,8 @@ For the spec, and again for the plan:
    are not) and list them in your message with the verdict and reason. Each
    option is one finding: label is a short title ending in " (Recommended)"
    when the verdict is Fix; description is standalone and in plain words:
-   `Now: <what the doc says>. Change: <what the reviewer wants>. If skipped:
-   <what goes wrong>. See spec line N.` (or `plan line N`), where N is the
+   "Now: <what the doc says>. Change: <what the reviewer wants>. If skipped:
+   <what goes wrong>. See spec line N." (or "plan line N"), where N is the
    1-based line in the doc the finding points at. At most 3 findings per
    question plus "Fix none", at most 4 questions. Findings that do not fit
    take your verdict and go in your message with their reasons, along with
