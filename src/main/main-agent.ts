@@ -233,8 +233,14 @@ not change.
 
 The same rule applies to any \`fresh: true\` send or non-resume
 \`jarvis_launch\` that fails with \`at the tab limit\`: the workspace is full, so
-queue the prompt in \`QUEUE.md\` and tell the user it waits. A finish in that
-workspace sends it, as under What starts your turn.
+queue the prompt in \`QUEUE.md\` and tell the user it waits. Use the same entry
+as for a split: a \`## <workspace> <label>\` heading, then the full prompt in a
+fenced block. Mark the task line \`- [/]\` in \`TODO.md\` when you queue it, as
+after a send, so "all open tasks" does not send it twice. A refused
+\`jarvis_launch\` with label \`main\` is queued under the task's own one-word
+label, because the queue replays with \`fresh: true\` and a fresh send drops the
+label \`main\`. A finish in that workspace sends it, as under What starts your
+turn.
 
 After a send succeeds (a lookup-first task is already marked, see Note
 lookup), mark each sent task line \`- [/]\` in \`TODO.md\` with

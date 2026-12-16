@@ -304,6 +304,13 @@ describe("ensureMainAgent", () => {
     expect(working).toContain("at the tab limit");
     expect(working).toContain("QUEUE.md");
     expect(working).toContain("one spec waits");
+    expect(working).toContain(
+      "Mark the task line `- [/]` in `TODO.md` when you queue it",
+    );
+    expect(working).toContain(
+      "a `## <workspace> <label>` heading, then the full prompt in a\nfenced block",
+    );
+    expect(working).toContain("queued under the task's own one-word\nlabel");
     const turn = section("What starts your turn");
     expect(turn).toContain("QUEUE.md");
     expect(turn).toContain("at the tab limit");
