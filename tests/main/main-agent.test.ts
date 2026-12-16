@@ -295,6 +295,20 @@ describe("ensureMainAgent", () => {
     expect(AGENT_GUIDE).toContain("A split turn ends with the split");
   });
 
+  it("the guide queues specs that hit the tab limit and sends them after a finish", () => {
+    const section = (title: string) => {
+      const from = AGENT_GUIDE.indexOf(`## ${title}`);
+      return AGENT_GUIDE.slice(from, AGENT_GUIDE.indexOf("\n## ", from + 1));
+    };
+    const working = section("Working a to-do task");
+    expect(working).toContain("at the tab limit");
+    expect(working).toContain("QUEUE.md");
+    expect(working).toContain("one spec waits");
+    const turn = section("What starts your turn");
+    expect(turn).toContain("QUEUE.md");
+    expect(turn).toContain("at the tab limit");
+  });
+
   it("tells a fresh agent where the to-do list lives and how to write it", () => {
     expect(AGENT_GUIDE).toContain("jarvis_todos");
     expect(AGENT_GUIDE).toContain("TODO.md");

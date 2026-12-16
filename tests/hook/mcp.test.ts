@@ -141,6 +141,15 @@ describe("mcp.mjs", () => {
     expect(texts.filter((t) => cap.test(t))).toEqual([]);
   });
 
+  it("jarvis_send and jarvis_launch descriptions name the tab limit error", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 4, method: "tools/list" });
+    for (const name of ["jarvis_send", "jarvis_launch"]) {
+      const tool = res.result.tools.find((t: any) => t.name === name);
+      expect(tool.description).toContain("at the tab limit");
+    }
+  });
+
   it("tools/call jarvis_send POSTs to /orchestrate/send with the header", async () => {
     const listener = await fakeListener({ ok: true });
     const { request } = startMcp(listener.port);

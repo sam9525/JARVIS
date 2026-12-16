@@ -65,7 +65,10 @@ const TOOLS = [
       "(in its own git worktree for a code repo) and sends there, answering " +
       "{ session, worktree? }. If the answer carries a trustPrompt, nothing " +
       "was sent: ask the user, call jarvis_trust with accept: true or false " +
-      "and the session (or agent), then send again with that session.\n\n" +
+      "and the session (or agent), then send again with that session.\n" +
+      "A fresh send over the workspace's Max tabs setting fails with an error " +
+      "starting at the tab limit: queue the prompt in QUEUE.md as your " +
+      "CLAUDE.md says.\n\n" +
       "Working a to-do task: when the user asks you to do an open @project task from\n" +
       "TODO.md, send this prompt, with the task line copied in verbatim, as\n" +
       "routed under Routing a project task below. Pass label with every fresh send: one word that names the task, such as\n" +
@@ -199,7 +202,10 @@ const TOOLS = [
       "jarvis_list) instead of starting empty; a live idle session holding " +
       "that label is closed first, and a busy one refuses. The " +
       "label `main` opens a code project's main-folder session, with no " +
-      "worktree; if it is already live, send to it instead.",
+      "worktree; if it is already live, send to it instead. A new launch " +
+      "(not a resume) over the workspace's Max tabs setting fails with an " +
+      "error starting at the tab limit: queue the prompt in QUEUE.md as " +
+      "your CLAUDE.md says.",
     inputSchema: {
       type: "object",
       properties: {

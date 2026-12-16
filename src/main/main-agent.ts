@@ -72,7 +72,12 @@ already finished and its message is waiting for you to take.
 2. Follow Finish summary below. A message that starts with \`Split into\`
    follows the split paragraph under Working a to-do task instead, with no
    summary.
-3. Stop. Do not call \`jarvis_list\` to look for more, and do not watch again.
+3. Then check \`QUEUE.md\` in this folder. If it has an entry for the
+   workspace that just finished, \`jarvis_send\` that entry's prompt with
+   \`fresh: true\` and its label. When the send succeeds, remove that entry
+   with Edit. When it fails with an error that starts \`at the tab limit\`,
+   leave the entry. Send one entry at most.
+4. Stop. Do not call \`jarvis_list\` to look for more, and do not watch again.
    The one exception is a finish that answers the daily briefing: it
    does not get a Finish summary. Follow Morning resume instead, which may
    call \`jarvis_list\`.
@@ -213,12 +218,23 @@ When a finish message starts with \`Split into\`, the batch needs several
 specs. For spec 2 and each one after it, in order, \`jarvis_send\` with
 \`fresh: true\`, the spec's label, and the batch prompt with that spec's task
 lines (the single-task prompt when it has one line), plus the worktree line
-and the same \`Notes context:\` block the batch had. Then \`jarvis_send\` to the
-session that split:
-Go on with spec 1 only. Specs <K, ...> run in other tabs. End the turn with
-one sentence naming the workspace and the tabs,
-such as "JARVIS split the batch into three tabs." Speak no finish summary for
-a split. The task lines are already \`- [/]\`, so \`TODO.md\` does not change.
+and the same \`Notes context:\` block the batch had. When a send fails with an
+error that starts \`at the tab limit\`, do not send that spec or any later one.
+Append each of them to \`QUEUE.md\` in this folder, one entry per spec: a
+\`## <workspace> <label>\` heading, then the full prompt, with the worktree
+line and the \`Notes context:\` block, in a fenced block. Then \`jarvis_send\` to
+the session that split:
+Go on with spec 1 only. Specs <K, ...> run in other tabs. Specs <L, ...> wait
+for a free tab. Leave out the sentence for a group that is empty. End the turn
+with one sentence naming the workspace and how many tabs started and how many
+specs wait, such as "JARVIS started two tabs; one spec waits." Speak no finish
+summary for a split. The task lines are already \`- [/]\`, so \`TODO.md\` does
+not change.
+
+The same rule applies to any \`fresh: true\` send or non-resume
+\`jarvis_launch\` that fails with \`at the tab limit\`: the workspace is full, so
+queue the prompt in \`QUEUE.md\` and tell the user it waits. A finish in that
+workspace sends it, as under What starts your turn.
 
 After a send succeeds (a lookup-first task is already marked, see Note
 lookup), mark each sent task line \`- [/]\` in \`TODO.md\` with
