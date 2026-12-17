@@ -88,6 +88,22 @@ describe("pipeline rules file text", () => {
     );
   });
 
+  it("hands the worktree's ignored spec and plan back to the main folder", () => {
+    for (const text of [
+      "docs/superpowers/specs",
+      "docs/superpowers/plans",
+      "git check-ignore",
+      "never a path inside the worktree",
+      "nothing is overwritten",
+      "Only after every copy succeeds",
+      "keep all the originals",
+      'header "Handoff"',
+      "before the Manual checks: lines",
+    ]) {
+      expect(rules).toContain(text);
+    }
+  });
+
   // A reminder, not a guarantee: when this hash changes, raise the version line
   // in src/hook/pipeline-rules.md too, or installed copies keep the old rules.
   it("pins the rules version to the rules text", () => {
@@ -97,8 +113,8 @@ describe("pipeline rules file text", () => {
     );
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 3,
-      hash: "d29a3d3a6435fc3549830c1b4e3e551bb3a6c87f749fada5107f2c6dfac3711b",
+      version: 4,
+      hash: "95d0e6aaff99bebd7c219fa0d665cce1be945a8b2d5271e4cb6a6f4911a502ed",
     });
   });
 });

@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 3 -->
+<!-- jarvis-rules-version: 4 -->
 
 # JARVIS pipeline
 
@@ -93,6 +93,23 @@ Stop at each gate and wait for my answer.
    fast-forward still fails after one more rebase. Ask with AskUserQuestion,
    header "Merge", the problem in the question, options "Stop here" and "Fix
    and retry".
+   After develop is fast-forwarded, a worktree session hands back this
+   task's spec and plan: only the ones it wrote or was given for this task,
+   whichever of them its worktree still holds. Other files under docs/ stay.
+   Only files git ignores move (check each with git check-ignore); a file git
+   does not ignore is left alone and is not part of the set. Copy each to the
+   same path under the main folder named in the worktree line, never a path
+   inside the worktree, normally docs/superpowers/specs and
+   docs/superpowers/plans, keeping its name and creating the folder if
+   missing. Check the main folder's file first: the same text (line endings
+   aside) counts as copied; different text fails that copy, and nothing is
+   overwritten. Only after every copy succeeds, delete the originals from the
+   worktree. If any copy fails, keep all the originals (a copy that landed
+   stays; a retry counts it as copied) and ask me with AskUserQuestion,
+   header "Handoff", the failed file and why in the question, options "Retry"
+   and "Stop here". On "Stop here", name the failed file in your last
+   message, before the Manual checks: lines. In a batch, each spec's run
+   hands back only its own spec and plan.
    When the build is merged, end your last message with, for each task line,
    the line Manual checks: passed (I chose "Checked, merge") or Manual
    checks: pending (I chose "Merge, check later"), then that task's list of
