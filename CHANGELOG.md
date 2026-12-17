@@ -2,6 +2,83 @@
 
 All notable changes to JARVIS are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-17
+
+### Added
+
+- Review peers: a project session opens read-only Codex, Antigravity or Claude peers through the `peer` MCP server (`peer_open`, `peer_wait`, `peer_close`), loaded with `--mcp-config`, and each finish goes back to the session that opened it (`c17da06`, `b3ca615`, `25f5ae1`, `2a8953c`, `bd589d8`, `1f1478c`, `b69a349`, `8b24754`, `17029cd`, `be979e9`).
+- The pipeline review step opens Codex, Antigravity and Claude peers on each spec and plan and waits up to 600 s for each (`7a67946`, `1727a8c`, `a07da51`, `1723f72`).
+- Build peers write on their own branch, cut from the opener's commit, and hand it back; the pipeline gives tasks marked `peer: antigravity` to them (`5a170a5`, `6035213`, `61e3e1c`, `eaf9434`, `8aad196`, `4fd7c39`, `dbc7e60`, `d1e254e`, `f5c1507`, `e10de2b`).
+- Settings chooses each review peer's model per company, stored in `jarvis-peer-models.json`, from live model lists cached for a minute (`d3a7c26`, `bd048a2`, `d513e54`, `9604e22`, `32d2db1`, `b797f99`).
+- Peers show as a sub-tab row under the tab that opened them, and their status row names that tab (`ddae924`, `a69ecdd`, `abbff37`, `dc5aebe`, `2bfc90c`, `0af8905`, `8466122`).
+- Read-only Antigravity sessions get a hook decision from a strict read-only shell check, which refuses redirections, subexpressions and program-running git or rg flags (`46ef533`, `3be9dbf`, `9c9b568`, `9124723`, `ab20d9f`, `13188de`).
+- `jarvis_trust` and `peer_trust` write the repo root to Antigravity's and Codex's own trusted folders, and a refused peer asks for trust instead of being skipped (`5167228`, `4009023`, `776ebd4`, `278217f`, `0c81818`, `77eb0b7`, `b6d5b3b`, `6c3cf56`, `b637770`, `f6dd721`, `86d2deb`, `ebc896e`).
+- Worktree tabs stop at "Ready to merge", hand their spec and plan back to the main folder, and the main tab merges the queued branches (`73e370c`, `82957fa`, `4eabe45`, `0ae7ef5`, `7af981c`, `8fee38b`, `a8a8218`, `b91103d`).
+- The pipeline rules ship as `src/hook/pipeline-rules.md` and install into `~/.claude/rules/jarvis-pipeline.md`; only a newer rules version overwrites it, and subagents skip it (`aad855b`, `cb41350`, `5719392`, `dc82795`).
+- A Manual check gate in the pipeline, with check lines under to-do tasks that tick in the panel and close the task on the last one; auto-answer leaves this gate to the user (`d46cadf`, `19da411`, `c3d4310`, `61915d2`, `bb4cc29`, `98bc7ea`).
+- Review findings are asked by consequence in plain words, with "Fix none", a preview at the finding's line, and a "fix all recommended" path that auto mode takes (`e74dfb8`, `9d928ff`, `290714e`, `99693cc`, `82492e5`, `ad01ac0`).
+- The first edit of a code file that no GitNexus `impact` call named is refused through the hook reply (`a17907c`, `3e3b79e`).
+- Gates that auto mode approved are recorded and listed with the finish (`e40bac8`, `3e3b79e`, `424e0f6`).
+- Progress panel shows each tab's pipeline step, build task count, current plan task and live call, and opens from Home with a project picker (`542108e`, `700ef9e`, `1a1fb98`, `28146f6`, `71438b5`, `56e644d`, `b2ce206`, `4d26cd4`, `74a3d64`, `f5370fa`, `ad5cf50`, `08036ba`, `e6833b7`, `ddc336f`, `806d9a3`, `056c986`, `34273eb`).
+- Git panel per project lists the last 50 commits and every local branch with its tip, and shows diffs; a diff fence in the session view opens it (`d223d98`, `9549dd3`, `a176f33`, `578706f`, `8746461`, `a5b109d`, `4c09191`, `72403a6`, `c29dd9d`).
+- Session code blocks show line numbers, wrap long lines and colour diffs (`c3be5ce`, `89b2df7`, `3ec2a5e`, `0f97dac`).
+- Codex and Antigravity tabs get the session view, and open on their terminal while it holds a prompt or before any status arrives (`6985a5f`, `25c706f`, `bf2b1d7`, `64c81da`).
+- Project cards show running subagents and open agents (`e770569`, `e39adc5`, `cc85d83`, `47ed92c`, `7dd9822`, `21406f5`).
+- `jarvis_preview` opens a file by absolute path in the preview panel, and a release note gate previews its note and closes it on approve (`bf34c9e`, `0f6cc99`, `ebbd12a`, `e7e470b`, `a1eafa8`, `8d08b53`).
+- Unread finishes survive a restart in `jarvis-finishes.json`, and the main agent is nudged again while they wait (`8a0a888`, `d44609a`, `d7beedb`).
+- The main agent hears when a delegated session goes quiet without a finish, and about working tasks with no session for three days (`380f493`, `ef1e6e4`, `7b957ec`, `d616e23`, `f751409`, `43b04ed`, `8852c57`).
+- `jarvis_launch` takes the task as `prompt` and delivers it once the session is ready (`30794b1`, `17a72e5`, `b6b4033`, `c2534ed`, `834b818`).
+- The main agent picks a new session's model, and the tab shows it when known (`0273a77`, `9ad7bd4`, `baaf4c7`).
+- A fresh send names the session and its worktree folder after a free task word (`71068b0`, `3e75aba`).
+- Sessions propose to-dos through `jarvis_todo_add`; proposals persist in `jarvis-todo-proposals.json` and are approved or rejected in the to-do panel (`f5e169d`, `e6d6f26`, `556de82`, `a5ebe1c`, `53e25fa`, `ed6b620`).
+- `maxTabs` setting limits open tabs, and the main agent queues specs over the limit, oldest first (`b918a77`, `a5bfb4b`, `ac4dfd7`, `5bc7b07`, `2a4540f`).
+- Plain-text questions are rewritten short by `claude -p --model haiku`, with named options, a summary of the output behind them, and checked buttons (`f9f2910`, `276582a`, `e7d840e`, `a994a38`, `feee570`, `f267f4d`, `27ab800`, `2ffd595`, `7675fe8`, `36feb83`, `ca8158e`, `e24bf29`).
+- Question panel answers multi-select questions, types a free answer, has Back on multi-page questions and Skip on a closing "Separately" question (`5310245`, `73d3f0d`, `866b9d5`, `61b4dea`, `cc71be2`, `2db50ca`, `17b6148`, `ce7a1c9`, `328ce5f`).
+- Question panel names the asking tab and queues later questions with their spoken lines (`20a36d5`, `4c53f4b`, `6669ff8`, `ee43d16`, `a92f737`).
+- The main agent speaks a project session's open question and sends its answer (`4d05c65`, `7eec956`, `373141b`).
+- The main agent's question waits until its spoken summary ends, and `jarvis_say` reports whether it queued or the voice is off (`2b374ef`, `c7cd94f`, `12cfaba`, `4da9674`, `b12aead`, `9ba28e8`).
+- The briefing fills missing notes first, lists yesterday's open threads, rechecks them, and offers them in a morning resume question (`7e7ad7a`, `ab88325`, `32eaeab`, `9d29dd3`, `8b6dd3a`, `31f6b7a`, `3eec403`, `905b453`, `e380d0a`, `ce10e08`, `b1b8e7e`, `f8d4515`).
+- `src/hook/session-tail.mjs` prints a capped tail of a session's messages; the vault workspace and the main agent may run it without a prompt (`826ea37`, `fca9fad`, `d8184c0`, `df87700`).
+- Global npm and uv MCP servers that no process is running are updated on the first start of each day (`69368f9`, `ed77a4f`, `d0e7b37`, `24cfec5`, `c900f94`, `9ba98ae`).
+- Orphan session worktrees are swept at app start (`093562e`, `57b7439`).
+- Repos indexed by GitNexus while the app is open appear in the rail (`be623dc`, `557230d`, `83c8a1c`, `a976575`).
+- Files dropped on the message box attach as paths (`47d9892`, `f20bc80`, `e0aea74`).
+- The message box and the inbox detail resize from their edges and keep their size across restarts (`9835091`, `829a615`, `dc99a42`, `845b8de`, `0f5e3bc`, `3390605`, `58fb80e`, `d7cbd14`).
+- Mermaid code blocks draw as diagrams in notes and the preview panel (`93322fb`, `cad2690`, `5e4dfea`).
+- The task view is centred, sized from its content, and keeps its width across restarts (`3002921`, `948ab47`, `241ae90`, `a115eaa`, `5a72b39`).
+- The session tab strip scrolls by wheel and drag once tabs reach 180 px, and a double-click on the tab heading returns to the tab's own session (`25e7ff6`, `80f5644`, `89624da`).
+- A preview opened from a question draws above every panel (`b45f938`, `3102d4b`, `7cbcf2e`).
+- The session screen shows the main agent's spoken lines as text (`5789cd1`).
+- The window is cross-origin isolated so Whisper runs on several threads; `window.__voice` reports the count (`ce97014`, `ab6002f`).
+
+### Changed
+
+- **Removed:** the per-project session cap; a project opens any number of sessions, up to `maxTabs` (`8d65c2f`, `5515717`, `e3bc704`, `55c5cff`, `a88455f`).
+- `jarvis_send` sends `/clear` to the target tab first unless the prompt is marked `followUp`, and refuses a working tab (`456242d`, `0109e4d`, `7a3cd5f`).
+- The main agent sends task lines, and the pipeline steps come from the installed rules file (`1fa3004`).
+- Codex and Antigravity tabs approve their own commands unless read-only (`6d95ee4`, `4f428f2`).
+- Markdown notes open in the rendered view (`5705f2a`).
+- The main agent asks which project a task is for instead of guessing (`16681f2`).
+
+### Fixed
+
+- Hook bodies keep multi-byte text split across socket chunks, and the 1 MiB cap counts bytes (`603e618`).
+- A finish nudge waits while the user types to the main agent instead of clearing the draft (`9b283db`).
+- `jarvis_send` presses Enter again when a prompt was not submitted (`927def1`, `f4e244c`, `7687fa0`).
+- New Claude tabs wait for their first hook before the prompt is typed (`ba929b1`).
+- `jarvis_trust` without a boolean `accept` is refused instead of declining the folder (`ac0088b`).
+- An Artifact's comment subscription no longer holds back a finish (`9f43830`).
+- Antigravity tabs send their finish to the main agent (`1e78295`).
+- A parked `jarvis_watch` stays parked until a finish or its timeout, and long waits no longer fail at 300 s (`6995537`, `a253486`).
+- A session worktree no longer shows as a project of its own (`1f5e4ea`).
+- The GitNexus counts line in `CLAUDE.md` and cherry-picked commits no longer keep a worktree open, and removal rechecks use before each step (`98f6613`, `0e74e6a`, `65e3638`).
+- Plain-text questions show only their asking sentences and catch follow-up tails, question lists, option colons, Reply choices and "Separately" asides; rhetorical probes no longer open the panel (`8c58726`, `4350a47`, `93e7c12`, `c58bb93`, `8af959a`, `7d095bd`, `bcdda5a`, `edd57d4`).
+- The question panel draws bold, code and line breaks, and stays up while the asking session is open (`36c0a55`, `5d8cca9`).
+- Only Claude sessions read a transcript title at turn end (`084dce6`).
+- The task, to-do and question panels fit their content, stay where dragged, and the new-task button no longer covers the last row (`d7128d3`, `b7f794b`, `d020d34`, `16d1d74`, `ad5d028`).
+- A mid-turn status push no longer speaks the last reply again (`df8c05b`).
+- The main agent no longer appears in the inbox (`51d4d5e`).
+
 ## [0.6.0] - 2026-11-19
 
 ### Added
