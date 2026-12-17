@@ -161,6 +161,9 @@ const api = {
   askSkip: (key: string): void => {
     ipcRenderer.send("ask-skip", key);
   },
+  askShown: (sessionKey: string, ts: number): void => {
+    ipcRenderer.send("ask-shown", sessionKey, ts);
+  },
   hasUnsentInput: (key: string): Promise<boolean> =>
     ipcRenderer.invoke("has-unsent-input", key),
   ptyResize: (key: string, cols: number, rows: number): void => {

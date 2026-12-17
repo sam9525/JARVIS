@@ -222,3 +222,167 @@ describe("dropsHeldAsk", () => {
     expect(dropsHeldAsk(status({ ended: "failed" }))).toBe(true);
   });
 });
+
+describe("pending publish", () => {
+  it("publishes only on a matching shown", () => {
+    const send = vi.fn();
+    const publish = vi.fn();
+    const hold = createAskHold(send, publish);
+    const p = makePrompt({ fromApp: true });
+
+    hold.pass(p);
+    expect(publish).not.toHaveBeenCalled();
+
+    hold.shown(p.sessionKey, p.ts + 1);
+    expect(publish).not.toHaveBeenCalled();
+
+    hold.shown(p.sessionKey, p.ts);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledWith(p);
+
+    hold.shown(p.sessionKey, p.ts);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("a non-publishable prompt is never stored", () => {
+    const cases: AskPrompt[] = [
+      makePrompt({ fromApp: true, offered: true }),
+      makePrompt({ fromApp: true, source: "text" }),
+      makePrompt({ fromApp: true, source: "confirm" }),
+      makePrompt({ fromApp: true, trustRoot: "/repo" }),
+      makePrompt(),
+      makePrompt({ fromApp: true, questions: [] }),
+    ];
+
+    for (const p of cases) {
+      const send = vi.fn();
+      const publish = vi.fn();
+      const hold = createAskHold(send, publish);
+
+      hold.pass(p);
+      hold.shown(p.sessionKey, p.ts);
+      expect(publish).not.toHaveBeenCalled();
+    }
+  });
+
+  it("drop clears the pending publish", () => {
+    const send = vi.fn();
+    const publish = vi.fn();
+    const hold = createAskHold(send, publish);
+    const p = makePrompt({ fromApp: true });
+
+    hold.pass(p);
+    hold.drop(p.sessionKey);
+    hold.shown(p.sessionKey, p.ts);
+
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("a newer ask from the session replaces the pending publish", () => {
+    const send = vi.fn();
+    const publish = vi.fn();
+    const hold = createAskHold(send, publish);
+    const p1 = makePrompt({ fromApp: true, ts: 1000 });
+    const p2 = makePrompt({ fromApp: true, ts: 2000 });
+
+    hold.pass(p1);
+    hold.pass(p2);
+
+    hold.shown(p1.sessionKey, p1.ts);
+    expect(publish).not.toHaveBeenCalled();
+
+    hold.shown(p2.sessionKey, p2.ts);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledWith(p2);
+  });
+
+  it("a held prompt is stored when it is sent", async () => {
+    const send = vi.fn();
+    const publish = vi.fn();
+    const hold = createAskHold(send, publish);
+    const p = makePrompt({ fromApp: true });
+    const d = deferred<AskPrompt>();
+
+    hold.hold(p, d.promise);
+    hold.shown(p.sessionKey, p.ts);
+    expect(publish).not.toHaveBeenCalled();
+
+    const resolved: AskPrompt = { ...p, summary: "Summary ready." };
+    d.resolve(resolved);
+    await flush();
+
+    expect(publish).not.toHaveBeenCalled();
+    hold.shown(resolved.sessionKey, resolved.ts);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledWith(resolved);
+  });
+
+  it("an immediate session publishes at once", () => {
+    const send = vi.fn();
+    const publish = vi.fn();
+    const hold = createAskHold(send, publish, () => true);
+    const p = makePrompt({ fromApp: true });
+
+    hold.pass(p);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledWith(p);
+
+    hold.shown(p.sessionKey, p.ts);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("a text clear keeps a pending tool question", () => {
+    const send = vi.fn();
+    const publish = vi.fn();
+    const hold = createAskHold(send, publish);
+    const p = makePrompt({ fromApp: true });
+
+    hold.pass(p);
+    hold.pass({ ...p, source: "text", questions: [] });
+
+    hold.shown(p.sessionKey, p.ts);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledWith(p);
+  });
+
+  it("a new hold clears the pending publish", () => {
+    const send = vi.fn();
+    const publish = vi.fn();
+    const hold = createAskHold(send, publish);
+    const p1 = makePrompt({ fromApp: true, ts: 1000 });
+    const p2 = makePrompt({ fromApp: true, ts: 2000 });
+
+    hold.pass(p1);
+    hold.hold(p2, new Promise<AskPrompt>(() => {}));
+
+    hold.shown(p1.sessionKey, p1.ts);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("a held prompt dropped before it settles is never stored", async () => {
+    const send = vi.fn();
+    const publish = vi.fn();
+    const hold = createAskHold(send, publish);
+    const p = makePrompt({ fromApp: true });
+    const d = deferred<AskPrompt>();
+
+    hold.hold(p, d.promise);
+    hold.drop(p.sessionKey);
+    d.resolve({ ...p, summary: "Too late." });
+    await flush();
+
+    hold.shown(p.sessionKey, p.ts);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("works without the optional callbacks", () => {
+    const send = vi.fn();
+    const hold = createAskHold(send);
+    const p = makePrompt({ fromApp: true });
+
+    expect(() => {
+      hold.pass(p);
+      hold.shown(p.sessionKey, p.ts);
+    }).not.toThrow();
+  });
+});
