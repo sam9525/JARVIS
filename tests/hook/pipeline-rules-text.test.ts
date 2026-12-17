@@ -117,8 +117,55 @@ describe("pipeline rules file text", () => {
     );
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 5,
-      hash: "a9593b0c46659dbcc6b98c5cf344585d78688dea775dc65009785ceb4f459c93",
+      version: 6,
+      hash: "929d4d98dab8ecb2856872c5d227d22cd29364ef4f85ce532dfc5fffd2b8b176",
     });
+  });
+});
+
+describe("worktree tabs stop at ready to merge", () => {
+  it("ends a worktree build with the ready line last", () => {
+    for (const text of [
+      "git switch --detach",
+      "When the build is ready to merge, end your last message with",
+      "then, as the very last line, Ready to merge: feature/<label>",
+    ]) expect(rules).toContain(text);
+    expect(rules).not.toContain("git -C <main folder> merge");
+    expect(rules.indexOf("hands back this task's spec and plan")).toBeLessThan(
+      rules.indexOf("When the build is ready to merge"),
+    );
+  });
+
+  it("keeps the Merge question for rebase conflicts and failing tests only", () => {
+    expect(rules).toContain('header "Merge"');
+    expect(rules).not.toContain("if the main folder is not on develop, ask");
+    expect(rules).not.toContain("fast-forward still fails after one more rebase");
+  });
+
+  it("retries from the branch, then detaches again", () => {
+    const retry = rules.indexOf("Not merged: feature/<label> (develop moved)");
+    const switchBack = rules.indexOf("git switch feature/<label>", retry);
+    expect(switchBack).toBeGreaterThan(-1);
+    expect(rules.indexOf("git switch --detach", switchBack)).toBeGreaterThan(
+      switchBack,
+    );
+  });
+
+  it("runs no pipeline for a merge prompt", () => {
+    expect(rules).toContain(
+      "A prompt that starts with Merge feature/ runs only",
+    );
+  });
+
+  it("tells the main tab how to merge another tab's branch", () => {
+    for (const text of [
+      "git fetch . feature/<label>:develop",
+      "git merge-base --is-ancestor feature/<label> develop",
+      "git branch -D feature/<label>",
+      "Merged: feature/<label>",
+      "Not merged: feature/<label> (develop moved)",
+      "Not merged: feature/<label> (main folder has edits)",
+      "node .gitnexus/run.cjs analyze",
+    ]) expect(rules).toContain(text);
   });
 });

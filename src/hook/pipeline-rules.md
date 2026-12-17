@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 5 -->
+<!-- jarvis-rules-version: 6 -->
 
 # JARVIS pipeline
 
@@ -19,6 +19,9 @@ file.
   answer turns into a change, ask me before starting the pipeline.
 - `To-do tasks:` with several lines starts with the batch step 1.
 - A resumed or follow-up turn goes on from the step you are on.
+- A prompt that starts with Merge feature/ runs only the main-tab merge
+  paragraph in step 5, with no spec, no gate, and no change to the step you
+  are on.
 - In a git worktree (a `You are in a git worktree of <main folder>.` line, or
   `git worktree list` shows this folder is not the main one) you are a
   worktree session; otherwise you are the main tab.
@@ -75,50 +78,74 @@ Stop at each gate and wait for my answer.
    Build on a branch feature/<label>: the main tab creates it from develop in
    its own folder; a worktree session sits on a detached commit, so it runs
    git switch -c feature/<label> before building. When the build is done,
-   commit, run git rebase develop and run the full tests.
+   commit, run git rebase develop and run the full tests. In a worktree
+   session, ask when the rebase conflicts beyond what you can resolve with
+   confidence or tests fail after the rebase: AskUserQuestion, header
+   "Merge", the problem in the question, options "Stop here" and "Fix and
+   retry".
    When the build is committed and the full tests pass, ask the Manual check
-   gate before you merge: AskUserQuestion, header "Manual check", the list of
-   what I should check by hand in the question, options "Checked, merge" and
-   "Merge, check later". Typed feedback means a check failed: fix it, run the
-   full tests again, then ask this gate again.
-   On either option, fast-forward develop. The main tab runs git checkout
-   develop, then git merge --ff-only <branch>, then deletes the branch. A
-   worktree session runs git -C <main folder> merge --ff-only
-   feature/<label>, then git switch --detach and git branch -d
-   feature/<label>, since a branch checked out in a worktree cannot be
-   deleted. Do not use finishing-a-development-branch.
-   A worktree session: if the main folder is not on develop, ask; you do not
-   check it out yourself. Also ask when the rebase conflicts beyond what you
-   can resolve with confidence, tests fail after the rebase, or the
-   fast-forward still fails after one more rebase. Ask with AskUserQuestion,
-   header "Merge", the problem in the question, options "Stop here" and "Fix
-   and retry".
-   After develop is fast-forwarded, a worktree session hands back this
-   task's spec and plan: only the ones it wrote or was given for this task,
-   whichever of them its worktree still holds. Other files under docs/ stay.
-   Only files git ignores move (check each with git check-ignore); a file git
-   does not ignore is left alone and is not part of the set. Copy each to the
-   same path under the main folder named in the worktree line, never a path
-   inside the worktree, normally docs/superpowers/specs and
-   docs/superpowers/plans, keeping its name and creating the folder if
-   missing. Check the main folder's file first: the same text (line endings
-   aside) counts as copied; different text fails that copy, and nothing is
-   overwritten. Only after every copy succeeds, delete the originals from the
-   worktree. Then, in the worktree, take every folder that held one of them
-   and every parent below the worktree root, and remove each that is empty,
-   all of them deepest first: check it holds nothing, then remove it
-   non-recursive (in PowerShell rmdir is Remove-Item, which offers to delete
-   what a folder holds), because git still lists an empty ignored folder and
-   the tab close refuses it. If any copy fails, keep all the originals (a
-   copy that landed stays; a retry counts it as copied) and ask me with
-   AskUserQuestion, header "Handoff", the failed file and why in the
-   question, options "Retry" and "Stop here". On "Stop here", name the failed
-   file in your last message, before the Manual checks: lines. In a batch,
-   each spec's run hands back only its own spec and plan.
-   When the build is merged, end your last message with, for each task line,
+   gate before you merge or mark the build ready: AskUserQuestion, header
+   "Manual check", the list of what I should check by hand in the question,
+   options "Checked, merge" and "Merge, check later". Typed feedback means a
+   check failed: fix it, run the full tests again, then ask this gate again.
+   On either option, for the main tab, fast-forward develop: run git checkout
+   develop, then git merge --ff-only <branch>, then delete the branch. Do not
+   use finishing-a-development-branch. When the build is merged, end your
+   last message with, for each task line, the line Manual checks: passed (I
+   chose "Checked, merge") or Manual checks: pending (I chose "Merge, check
+   later"), then that task's list of what I should check by hand.
+   On either option, a worktree session never touches the main folder's git
+   state. First, it hands back this task's spec and plan: only the ones it
+   wrote or was given for this task, whichever of them its worktree still
+   holds. Other files under docs/ stay. Only files git ignores move (check
+   each with git check-ignore); a file git does not ignore is left alone and
+   is not part of the set. Copy each to the same path under the main folder
+   named in the worktree line, never a path inside the worktree, normally
+   docs/superpowers/specs and docs/superpowers/plans, keeping its name and
+   creating the folder if missing. Check the main folder's file first: the
+   same text (line endings aside) counts as copied; different text fails that
+   copy, and nothing is overwritten. Only after every copy succeeds, delete
+   the originals from the worktree. Then, in the worktree, take every folder
+   that held one of them and every parent below the worktree root, and remove
+   each that is empty, all of them deepest first: check it holds nothing,
+   then remove it non-recursive (in PowerShell rmdir is Remove-Item, which
+   offers to delete what a folder holds), because git still lists an empty
+   ignored folder and the tab close refuses it. If any copy fails, keep all
+   the originals (a copy that landed stays; a retry counts it as copied) and
+   ask me with AskUserQuestion, header "Handoff", the failed file and why in
+   the question, options "Retry" and "Stop here". On "Stop here", name the
+   failed file in your last message, before the Manual checks: lines. In a
+   batch, each spec's run hands back only its own spec and plan. Then run git
+   switch --detach so the main tab can delete the branch later. When the
+   build is ready to merge, end your last message with, for each task line,
    the line Manual checks: passed (I chose "Checked, merge") or Manual
-   checks: pending (I chose "Merge, check later"), then that task's list of
-   what I should check by hand.
+   checks: pending (I chose "Merge, check later") and that task's list of
+   what I should check by hand, then, as the very last line, Ready to merge:
+   feature/<label>.
+   If a worktree session gets a prompt naming Not merged: feature/<label>
+   (develop moved), run git switch feature/<label>, git rebase develop, and
+   the full tests (ask the "Merge" question above on a rebase conflict beyond
+   what you can resolve with confidence or if tests fail), then run git
+   switch --detach. Do not ask the Manual check gate again; end your last
+   message with the same Manual checks block and, as the very last line,
+   Ready to merge: feature/<label>.
+   Main-tab merge of another tab's branch: when the main tab gets a prompt
+   starting with Merge feature/<label> for a branch it did not build,
+   fast-forward develop without switching branches or stashing. If the main
+   folder is on develop, run git merge --ff-only feature/<label>; if it is on
+   another branch, run git fetch . feature/<label>:develop (git fast-forwards
+   develop without touching working files, and refuses if it is not a
+   fast-forward). Once that succeeds, confirm git merge-base --is-ancestor
+   feature/<label> develop and run git branch -D feature/<label>. If the main
+   folder is on develop and the repo has .gitnexus/, run node
+   .gitnexus/run.cjs analyze (on another branch, skip it). End your message
+   with Merged: feature/<label>, then the task subject and the Manual checks
+   block from the prompt, verbatim. If the fast-forward is refused, do not
+   retry, check out another branch, or stash; end your message with Not
+   merged: feature/<label> (develop moved) when develop has commits the
+   branch lacks, or Not merged: feature/<label> (main folder has edits) when
+   uncommitted edits in the main folder touch the same files, then git's
+   reason in one line.
 
 With several specs from one batch, steps 3 to 5 run for each spec in order.
 
