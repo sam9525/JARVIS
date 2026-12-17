@@ -746,8 +746,10 @@ app.whenReady().then(async () => {
       ? submitWait.expect(key)
       : null;
   };
+  // typeNudge clears the composer first, so text the user is typing to the
+  // main agent holds the nudge too
   const nudgeGate = createNudgeGate(
-    () => promptOpen(mainAgent.id),
+    () => promptOpen(mainAgent.id) || pendingInput.has(mainAgent.id),
     (text) => typeNudge((data) => ptyManager.write(mainAgent.id, data), text),
   );
   // closed project sessions the main agent may choose to resume
@@ -1850,6 +1852,7 @@ app.whenReady().then(async () => {
     const picker = promptOpen(id) || orchestrator.resumeMenuOpen(id);
     if (pendingInput.note(id, data, picker)) send("user-submitted", id);
     const written = ptyManager.write(id, data);
+    if (id === mainAgent.id) nudgeGate.statusChanged();
     if (written) {
       const keyed = status.promptKeyed(id, data, Date.now());
       pushStatus(keyed);
