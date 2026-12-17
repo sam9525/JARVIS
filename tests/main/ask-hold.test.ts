@@ -353,7 +353,7 @@ describe("pending publish", () => {
     const p2 = makePrompt({ fromApp: true, ts: 2000 });
 
     hold.pass(p1);
-    hold.hold(p2, new Promise<AskPrompt>(() => {}));
+    hold.hold(p2, new Promise<AskPrompt>(() => undefined));
 
     hold.shown(p1.sessionKey, p1.ts);
     expect(publish).not.toHaveBeenCalled();

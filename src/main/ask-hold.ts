@@ -36,7 +36,7 @@ const isPublishable = (p: AskPrompt): boolean =>
  * the renderer to show a publishable question before announcing it. */
 export function createAskHold(
   send: (p: AskPrompt) => void,
-  publish: (p: AskPrompt) => void = () => {},
+  publish: (p: AskPrompt) => void = () => undefined,
   isImmediate: (sessionKey: string) => boolean = () => false,
 ): AskHold {
   const open = new Map<string, AskPrompt>();
