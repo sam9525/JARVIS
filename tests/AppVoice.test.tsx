@@ -232,6 +232,7 @@ beforeEach(() => {
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
     onSubagents: () => () => undefined,
+    askShown: vi.fn(),
   };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -735,6 +736,11 @@ describe("App: questions are kept per session", () => {
     expect(speakSpy).not.toHaveBeenCalled();
     await act(async () => askListener!(ask("ws-self", "ws-self", 2)));
     await flush();
+    expect(speakSpy).not.toHaveBeenCalled();
+    await act(async () =>
+      askListener!({ ...ask("d:/r", "d:/r#1", 1), questions: [] }),
+    );
+    await flush();
     expect(speakSpy).toHaveBeenCalledWith(
       "Self asks: Approve?. Options: Approve.",
     );
@@ -817,6 +823,42 @@ describe("App: the main agent's question waits for the voice", () => {
     await advance(250);
     expect(shownQuestion()).toBe("Approve?");
     expect(askLines()).toEqual([[line]]);
+  });
+
+  it("the main agent's held question keeps its place", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1)));
+    await act(async () =>
+      askListener!({
+        ...selfAsk(2, "Repo?"),
+        workspaceId: REPO.id,
+        sessionKey: "d:/r#1",
+        sessionId: "s-r1",
+      }),
+    );
+    await advance(500);
+    expect(shownQuestion()).toBeNull();
+    expect(speakSpy).not.toHaveBeenCalled();
+    isSpeakingSpy.mockReturnValue(false);
+    await advance(250);
+    expect(speakSpy).toHaveBeenCalledWith(line);
+    expect(shownQuestion()).toBe("Approve?");
+    expect(container.textContent).not.toContain("Repo?");
+  });
+
+  it("a main-agent folder tab that is not the main session is not held", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () =>
+      askListener!({ ...selfAsk(1), sessionKey: "ws-self#1", sessionId: "s2" }),
+    );
+    expect(shownQuestion()).toBe("Approve?");
+    isSpeakingSpy.mockReturnValue(false);
+    await advance(500);
+    expect(askLines()).toEqual([]);
   });
 
   it("shows at once with voice off", async () => {

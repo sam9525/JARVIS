@@ -151,6 +151,7 @@ beforeEach(async () => {
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
     onSubagents: () => () => undefined,
+    askShown: vi.fn(),
   };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -260,7 +261,129 @@ describe("App: an offered ask is held before it shows", () => {
     expect(shown("Beta?")).toBe(true);
     expect(shown("Alpha?")).toBe(false);
     await advance(2000);
+    expect(shown("Beta?")).toBe(true);
+    expect(shown("Alpha?")).toBe(false);
+    await act(async () => captured.typed!("ws-self#1"));
     expect(shown("Alpha?")).toBe(true);
+  });
+});
+
+describe("App: questions wait in a queue", () => {
+  const queued = (question: string, sessionKey: string, ts: number) => ({
+    ...ask(question, sessionKey),
+    ts,
+  });
+  const A = queued("Alpha?", "ws-self#1", 1);
+  const B = queued("Beta?", "ws-self#2", 2);
+  const C = queued("Gamma?", "ws-self#3", 3);
+  const type = (key: string) => act(async () => captured.typed!(key));
+
+  it("a second question waits for the first", async () => {
+    await send(A);
+    await send(B);
+    expect(shown("Alpha?")).toBe(true);
+    expect(shown("Beta?")).toBe(false);
+  });
+
+  it("a newer question does not replace the shown one", async () => {
+    await send(B);
+    await send(A);
+    expect(shown("Beta?")).toBe(true);
+    expect(shown("Alpha?")).toBe(false);
+  });
+
+  it("several queued questions open one after another", async () => {
+    await send(A);
+    await send(B);
+    await send(C);
+    await type(A.sessionKey);
+    expect(shown("Beta?")).toBe(true);
+    expect(shown("Gamma?")).toBe(false);
+    await type(B.sessionKey);
+    expect(shown("Gamma?")).toBe(true);
+  });
+
+  it("typing in a waiting session drops only that question", async () => {
+    await send(A);
+    await send(B);
+    await send(C);
+    await type(B.sessionKey);
+    expect(shown("Alpha?")).toBe(true);
+    await type(A.sessionKey);
+    expect(shown("Gamma?")).toBe(true);
+    expect(shown("Beta?")).toBe(false);
+  });
+
+  it("the X opens the next question", async () => {
+    await send(A);
+    await send(B);
+    await act(async () => {
+      (
+        container.querySelector(
+          '[data-testid="panel-close-ask"]',
+        ) as HTMLElement
+      ).click();
+    });
+    await advance(500);
+    expect(shown("Alpha?")).toBe(false);
+    expect(shown("Beta?")).toBe(true);
+  });
+
+  it("the shown session re-asks in place", async () => {
+    await send(A);
+    await send(B);
+    await send(queued("Alpha again?", A.sessionKey, 3));
+    expect(shown("Alpha again?")).toBe(true);
+    expect(shown("Beta?")).toBe(false);
+  });
+
+  it("the session clears the head and the next opens", async () => {
+    await send(A);
+    await send(B);
+    await send(clear(A.sessionKey));
+    expect(shown("Beta?")).toBe(true);
+  });
+
+  it("askShown is sent once per shown question", async () => {
+    const askShown = (window as any).jarvis.askShown as ReturnType<
+      typeof vi.fn
+    >;
+    await send(A);
+    await send(B);
+    expect(askShown.mock.calls).toEqual([[A.sessionKey, 1]]);
+    await type(A.sessionKey);
+    expect(askShown.mock.calls).toEqual([
+      [A.sessionKey, 1],
+      [B.sessionKey, 2],
+    ]);
+  });
+
+  it('"No, go back" on a confirm opens the next', async () => {
+    await send({
+      ...A,
+      source: "confirm" as const,
+      questions: [
+        {
+          question: "Switch model?",
+          header: "",
+          multiSelect: false,
+          options: [
+            { label: "Yes, switch", description: "", keys: "1" },
+            { label: "No, go back", description: "", keys: "2" },
+          ],
+        },
+      ],
+    });
+    await send(B);
+    expect(shown("Switch model?")).toBe(true);
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-option-1"]') as HTMLElement
+      ).click();
+    });
+    await advance(200);
+    expect(shown("Switch model?")).toBe(false);
+    expect(shown("Beta?")).toBe(true);
   });
 });
 

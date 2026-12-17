@@ -291,9 +291,9 @@ export default function App() {
     (workspaceId: string) => subagentsByWorkspace[workspaceId] ?? [],
     [subagentsByWorkspace],
   );
-  // the open question per session key. Not a queue: the panel shows the
-  // selected tab's question, and another session asking shows up as its rail
-  // pip going amber.
+  // the open question per session key. The floating panel shows one of them
+  // at a time: it stays on its session until that question is decided, then
+  // the oldest waiting one opens (`queueHead`).
   const [asks, setAsks] = useState<Map<string, AskPrompt>>(new Map());
   // An answer is two writes 80 ms apart and the panel moves to the next
   // question at once, so a second click would otherwise put its arrows in
@@ -1243,12 +1243,19 @@ export default function App() {
   ): Promise<boolean | ReplyResult> => {
     // the answer makes whatever the main agent is still saying out of date
     const askedBy = asks.get(key)?.workspaceId;
+    const askedTs = asks.get(key)?.ts;
     const stopMainVoice = (): void => {
       if (workspaces.find((w) => w.id === askedBy)?.isSelf) stopSpeaking();
     };
     if (asks.get(key)?.source !== "text") {
       stopMainVoice();
-      return answerAsk(key, writes);
+      const confirm = asks.get(key)?.source === "confirm";
+      const written = await answerAsk(key, writes);
+      // main clears a confirm only when it switches, so the app drops every
+      // answered confirm itself; a newer question from the session stays
+      if (confirm && written && askedTs !== undefined)
+        setAsks((prev) => clearAsk(prev, key, askedTs));
+      return written;
     }
     // a refused reply is no answer, so the voice keeps playing until one is written
     if (await window.jarvis.hasUnsentInput(key)) return "draft";
@@ -1450,6 +1457,27 @@ export default function App() {
   // the main agent's question is shown once its hold ends; every other
   // session's question shows at once
   const [releasedAskId, setReleasedAskId] = useState("");
+  // The panel's queue: the session already shown keeps the panel, else the
+  // oldest question opens. A non-Claude session answers in its terminal, and a
+  // removed workspace's question would never be decided, so neither queues.
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  const queueHead = useMemo(() => {
+    const eligible = new Map(
+      [...asks].filter(
+        ([key, p]) =>
+          !isOtherAgentSession(key) &&
+          workspaces.some((w) => w.id === p.workspaceId),
+      ),
+    );
+    return pickAsk(eligible, shownKey);
+    // statuses: isOtherAgentSession reads it
+  }, [asks, statuses, workspaces, shownKey]);
+  const queueHeadKey = queueHead?.sessionKey ?? null;
+  useEffect(() => setShownKey(queueHeadKey), [queueHeadKey]);
+  const selfAskHead =
+    queueHead && queueHead.sessionKey === workspaces.find((w) => w.isSelf)?.id
+      ? queueHead
+      : undefined;
   const shownAsks = useMemo(() => {
     const self = workspaces.find((w) => w.isSelf);
     const held = self && asks.get(self.id);
@@ -1522,7 +1550,8 @@ export default function App() {
   // when dictation ends.
   useEffect(() => {
     const ws = workspaces.find((w) => w.isSelf) ?? workspaces[0];
-    const prompt = ws ? asks.get(ws.id) : undefined;
+    const prompt =
+      ws && queueHead?.sessionKey === ws.id ? queueHead : undefined;
     if (!ws || !prompt) return;
     // identity, not wording: the same question re-asked is a new panel
     const askId = `${prompt.sessionId}:${prompt.ts}`;
@@ -1546,7 +1575,7 @@ export default function App() {
       spokenAskRef.current = askId;
       void speak(line);
     });
-  }, [asks, micOn, workspaces, voice.capturing]);
+  }, [queueHead, micOn, workspaces, voice.capturing]);
   // A proposal is announced, never shown: the panel stays as the user left it.
   // Held while dictating or while the mouth is busy, so it cuts into neither.
   const micBootedRef = useRef(false);
@@ -1678,21 +1707,29 @@ export default function App() {
     panels,
   ]);
 
-  const floatingAsk = useMemo(() => {
-    const ownKey = showHome
-      ? orchestrator && shownTabs(orchestrator, true).tab.key
-      : activeKey;
-    const askable = new Map(
-      [...shownAsks].filter(([key]) => !isOtherAgentSession(key)),
-    );
-    return pickAsk(askable, ownKey ?? undefined);
-  }, [showHome, orchestrator, activeKey, shownAsks]);
+  // the main agent's question at the head waits for its spoken line, and
+  // nothing behind it opens meanwhile
+  const floatingAsk =
+    micOn &&
+    selfAskHead &&
+    `${selfAskHead.sessionId}:${selfAskHead.ts}` !== releasedAskId
+      ? undefined
+      : queueHead;
   const floatingAskId = floatingAsk
     ? `${floatingAsk.sessionKey}:${floatingAsk.ts}`
     : null;
+  // main announces a workspace question only once it is reported shown
+  const lastShownRef = useRef<string | null>(null);
   // a new question takes focus from a pinned preview so it is not buried
   useEffect(() => {
-    if (floatingAskId) setFocusedPanel((f) => (f === "preview" ? "ask" : f));
+    if (!floatingAsk) {
+      lastShownRef.current = null;
+      return;
+    }
+    setFocusedPanel((f) => (f === "preview" ? "ask" : f));
+    if (lastShownRef.current === floatingAskId) return;
+    lastShownRef.current = floatingAskId;
+    window.jarvis.askShown?.(floatingAsk.sessionKey, floatingAsk.ts);
   }, [floatingAskId]);
 
   const onHandDrag = useCallback(
