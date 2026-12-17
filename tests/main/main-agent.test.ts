@@ -444,8 +444,8 @@ describe("finishNudge", () => {
         "timeout_seconds 1, summarise the finish it returns, and follow " +
         "Finish summary in your CLAUDE.md. Speak about that one workspace " +
         "alone, in as few words as possible. Never say how many tests " +
-        "passed. Do not call jarvis_list. A finish that ends with Ready to " +
-        "merge: may call it once, as Ready branches in your CLAUDE.md says. " +
+        "passed. Do not call jarvis_list, except once to send a merge " +
+        "entry, as Ready branches in your CLAUDE.md says. " +
         "If the finish it returns answers " +
         "the daily briefing, follow Morning resume in your CLAUDE.md " +
         "instead; it overrides the rules above, including the one on " +
