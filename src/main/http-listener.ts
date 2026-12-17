@@ -62,15 +62,20 @@ function readBody(
   req: http.IncomingMessage,
   done: (body: string) => void,
 ): void {
-  let body = "";
-  req.on("data", (chunk) => {
-    body += chunk;
-    if (body.length > MAX_BODY) {
-      body = "";
+  // raw buffers, decoded once at the end, so a UTF-8 character split across
+  // two chunks stays whole and the cap counts bytes
+  const chunks: Buffer[] = [];
+  let size = 0;
+  req.on("data", (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > MAX_BODY) {
+      chunks.length = 0;
       req.destroy();
+      return;
     }
+    chunks.push(chunk);
   });
-  req.on("end", () => done(body));
+  req.on("end", () => done(Buffer.concat(chunks).toString("utf8")));
 }
 
 export interface MapperSinks {

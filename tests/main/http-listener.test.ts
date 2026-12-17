@@ -262,6 +262,46 @@ describe("startListener", () => {
     expect(statuses).toHaveLength(0);
     close();
   });
+
+  it("keeps multi-byte text intact across socket chunks", async () => {
+    const statuses: StatusEvent[] = [];
+    const { port, close } = await start(
+      () => {
+        /* no-op */
+      },
+      (s) => statuses.push(s),
+    );
+    const message = "你好é😀".repeat(40_000); // ~400 KB, many chunks
+    await post(port, {
+      session_id: "s1",
+      cwd: "D:\\vault",
+      hook_event_name: "Stop",
+      last_assistant_message: message,
+    });
+    expect(statuses).toHaveLength(1);
+    expect((statuses[0] as { message?: string }).message).toBe(message);
+    close();
+  });
+
+  it("counts the size cap in bytes, not characters", async () => {
+    const statuses: unknown[] = [];
+    const { port, close } = await start(
+      () => {
+        /* no-op */
+      },
+      (s) => statuses.push(s),
+    );
+    // 600k characters, but 1.8 MB of UTF-8
+    const body = JSON.stringify({
+      session_id: "s1",
+      cwd: "D:\\vault",
+      hook_event_name: "Stop",
+      last_assistant_message: "你".repeat(600_000),
+    });
+    await postRaw(port, body).catch(() => null);
+    expect(statuses).toHaveLength(0);
+    close();
+  });
 });
 
 describe("orchestrate routes", () => {
