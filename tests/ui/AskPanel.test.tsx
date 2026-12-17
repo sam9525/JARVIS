@@ -194,58 +194,67 @@ describe("AskPanel", () => {
     expect(onAnswer).toHaveBeenLastCalledWith([answerKeys(0, 3), "\r", "\r"]);
   });
 
-  it("shows this screen's question first, else the newest in the fleet", () => {
-    const at = (workspaceId: string, ts: number) => ({
-      ...prompt(),
-      workspaceId,
-      sessionKey: workspaceId,
-      ts,
-    });
-    const asks = new Map([
-      ["w1", at("w1", 1)],
-      ["w2", at("w2", 3)],
-      ["w3", at("w3", 2)],
-    ]);
-    expect(pickAsk(asks, "w1")?.workspaceId).toBe("w1");
-    expect(pickAsk(asks, "w9")?.workspaceId).toBe("w2");
-    expect(pickAsk(asks, undefined)?.workspaceId).toBe("w2");
-    expect(pickAsk(new Map(), "w1")).toBeUndefined();
-  });
-
-  it("picks by session key: the own session first, else the newest", () => {
+  it("keeps the shown session over a newer question", () => {
     const at = (sessionKey: string, ts: number) => ({
       ...prompt(),
-      workspaceId: "d:/r",
       sessionKey,
       ts,
     });
     const asks = new Map([
-      ["d:/r", at("d:/r", 1)],
-      ["d:/r#1", at("d:/r#1", 5)],
+      ["a", at("a", 1)],
+      ["b", at("b", 2)],
     ]);
-    expect(pickAsk(asks, "d:/r")?.sessionKey).toBe("d:/r");
-    expect(pickAsk(asks, "d:/r#1")?.sessionKey).toBe("d:/r#1");
-    expect(pickAsk(asks, "d:/r#2")?.sessionKey).toBe("d:/r#1");
+    expect(pickAsk(asks, "b")?.sessionKey).toBe("b");
+    expect(pickAsk(asks, "a")?.sessionKey).toBe("a");
   });
 
-  // the session screen answers its own question inline, so the floating
-  // panel must not show it a second time
-  it("pickAsk skips the excluded session", () => {
+  it("keeps the shown session over a tool question", () => {
+    const tool: AskPrompt = { ...prompt(), sessionKey: "tool", ts: 1 };
+    const text: AskPrompt = {
+      ...prompt(),
+      sessionKey: "shown",
+      ts: 2,
+      source: "text",
+    };
+    const asks = new Map([
+      ["tool", tool],
+      ["shown", text],
+    ]);
+    expect(pickAsk(asks, "shown")?.sessionKey).toBe("shown");
+  });
+
+  it("falls back to the oldest", () => {
     const at = (sessionKey: string, ts: number) => ({
       ...prompt(),
-      workspaceId: "d:/r",
       sessionKey,
       ts,
     });
     const asks = new Map([
-      ["d:/r", at("d:/r", 1)],
-      ["d:/r#1", at("d:/r#1", 5)],
+      ["a", at("a", 3)],
+      ["b", at("b", 1)],
+      ["c", at("c", 2)],
     ]);
-    expect(pickAsk(asks, "d:/r", "d:/r")?.sessionKey).toBe("d:/r#1");
-    expect(pickAsk(asks, "d:/r#2", "d:/r#1")?.sessionKey).toBe("d:/r");
-    expect(
-      pickAsk(new Map([["d:/r", at("d:/r", 1)]]), "d:/r", "d:/r"),
-    ).toBeUndefined();
+    expect(pickAsk(asks, "gone")?.sessionKey).toBe("b");
+    expect(pickAsk(asks, null)?.sessionKey).toBe("b");
+    expect(pickAsk(asks, undefined)?.sessionKey).toBe("b");
+  });
+
+  it("equal ts keep Map order", () => {
+    const at = (sessionKey: string, ts: number) => ({
+      ...prompt(),
+      sessionKey,
+      ts,
+    });
+    const asks = new Map([
+      ["x", at("x", 5)],
+      ["y", at("y", 5)],
+    ]);
+    expect(pickAsk(asks, null)?.sessionKey).toBe("x");
+  });
+
+  it("empty map is undefined", () => {
+    expect(pickAsk(new Map(), "a")).toBeUndefined();
+    expect(pickAsk(new Map(), null)).toBeUndefined();
   });
 
   it("walks a multi-select list to the bottom, up to the top, ticks, then Next", () => {
@@ -457,22 +466,6 @@ describe("AskPanel answering a plain-text question", () => {
     expect(html).toContain("text-warm");
   });
 
-  it("ranks an AskUserQuestion above the viewer's own text question", () => {
-    const own = {
-      ...prompt(),
-      sessionKey: "own",
-      ts: 1,
-      source: "text" as const,
-    };
-    const live = { ...prompt(), sessionKey: "other", ts: 0 };
-    const asks = new Map([
-      ["own", own],
-      ["other", live],
-    ]);
-    expect(pickAsk(asks, "own")?.sessionKey).toBe("other");
-    expect(pickAsk(asks, "own", "other")?.sessionKey).toBe("own");
-  });
-
   it("sends a reply once while the first send is outstanding", () => {
     const onAnswer = vi.fn(() => new Promise<boolean>(() => {}));
     const row = rowsOf(textPrompt(), onAnswer).find(
@@ -481,24 +474,6 @@ describe("AskPanel answering a plain-text question", () => {
     row.props.onClick();
     row.props.onClick();
     expect(onAnswer).toHaveBeenCalledTimes(1);
-  });
-
-  it("ranks an AskUserQuestion above a newer text question", () => {
-    const at = (sessionKey: string, ts: number, text: boolean) => {
-      const p = { ...prompt(), sessionKey, ts };
-      if (text) p.source = "text";
-      return p;
-    };
-    const asks = new Map([
-      ["a", at("a", 1, false)],
-      ["b", at("b", 5, true)],
-    ]);
-    expect(pickAsk(asks, undefined)?.sessionKey).toBe("a");
-    const texts = new Map([
-      ["a", at("a", 1, true)],
-      ["b", at("b", 5, true)],
-    ]);
-    expect(pickAsk(texts, undefined)?.sessionKey).toBe("b");
   });
 });
 

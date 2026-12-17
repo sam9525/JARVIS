@@ -120,22 +120,18 @@ export function findingLine(
  *  returned to, because only then is the TUI's cursor on an option row. */
 type AnsweredBy = "option" | "typed" | "multi";
 
-/** The question to show, from questions keyed by session key: this screen's
- *  own session first, else the newest open one in the fleet — a question must
- *  not hide behind the current view. `exclude` names a session whose question
- *  must not be picked. */
+/** The question to show, from questions keyed by session key: the session
+ *  already shown if it still has one, else the oldest by `ts` (Map order
+ *  breaks ties). */
 export function pickAsk(
   asks: Map<string, AskPrompt>,
-  ownKey: string | undefined,
-  exclude?: string,
+  shownKey: string | null | undefined,
 ): AskPrompt | undefined {
-  // a plain-text question is read off a reply, so any AskUserQuestion
-  // outranks it, even over the viewer's own session
-  const open = [...asks.values()].filter((a) => a.sessionKey !== exclude);
-  const pickFrom = (group: AskPrompt[]) =>
-    group.find((a) => a.sessionKey === ownKey) ??
-    group.sort((a, b) => b.ts - a.ts)[0];
-  return pickFrom(open.filter((a) => a.source !== "text")) ?? pickFrom(open);
+  if (shownKey != null) {
+    const shown = asks.get(shownKey);
+    if (shown) return shown;
+  }
+  return [...asks.values()].sort((a, b) => a.ts - b.ts)[0];
 }
 
 // raw HTML in a question is shown as text, never parsed into the panel
