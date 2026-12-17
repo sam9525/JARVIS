@@ -25,6 +25,7 @@ export interface PipelineSignal {
 
 const MERGE_COMMAND =
   /\bgit\s+(?:-C\s+(?:"[^"]+"|\S+)\s+)?merge\s+--ff-only\s+[\w./-]+/;
+const DETACH_COMMAND = /\bgit\s+switch\s+--detach\b/;
 const PLANS_DIR = "docs/superpowers/plans/";
 
 export function pipelineSignal(
@@ -186,7 +187,7 @@ export function nextPipeline(
       raw.tool_name === "Bash" &&
       p?.step === "manual-check" &&
       typeof input.command === "string" &&
-      MERGE_COMMAND.test(input.command)
+      (MERGE_COMMAND.test(input.command) || DETACH_COMMAND.test(input.command))
     ) {
       result = enterStep(p, "merge", now, s);
     } else if (

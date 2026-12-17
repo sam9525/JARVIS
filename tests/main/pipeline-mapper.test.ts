@@ -334,6 +334,21 @@ describe("nextPipeline", () => {
     ).toBe("merge");
   });
 
+  it("a worktree detaching after its manual check waits at merge", () => {
+    expect(
+      step(nextPipeline(pipe("manual-check"), bash("git switch --detach"), 1)),
+    ).toBe("merge");
+  });
+
+  it.each(["build", "plan-gate"] as const)(
+    "detach at %s changes nothing",
+    (s) => {
+      expect(
+        nextPipeline(pipe(s), bash("git switch --detach"), 1),
+      ).toBeUndefined();
+    },
+  );
+
   it("a non-git merge text does not count", () => {
     expect(
       nextPipeline(
