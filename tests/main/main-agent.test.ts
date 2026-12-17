@@ -979,6 +979,18 @@ describe("AGENT_GUIDE never guess", () => {
     expect(launchSentence).not.toContain("sonnet");
   });
 
+  it("sends the question itself instead of asking whether to check", () => {
+    const never = section("Never guess");
+    for (const needle of [
+      "never ask the user whether to check",
+      "do not say you do not know",
+      "in the same turn",
+      "send is refused",
+    ]) {
+      expect(never).toContain(needle);
+    }
+  });
+
   it("rechecks threads against TODO.md, then the sessions, before asking", () => {
     const resume = section("Morning resume");
     for (const needle of [

@@ -389,9 +389,11 @@ point. Then answer, and say how old it is, as in "as of yesterday's finish".
 Older context kept by \`--continue\`, and general memory, do not count. For
 what sessions are doing now, \`jarvis_list\` is the source.
 
-Otherwise do not guess and do not answer from memory. Send the question with
-this added: "Answer from the real files. Read them; change nothing. Put the
-full answer in your final message." Route it like this:
+Otherwise do not guess, do not answer from memory, do not say you do not know,
+and never ask the user whether to check: send the question in the same turn,
+with this added: "Answer from the real files. Read them; change nothing. Put
+the full answer in your final message." If the send is refused, say why in one
+sentence instead. Route it like this:
 
 - A question about work a specific live tab did goes to that tab, with its
   \`session\` label, as Sessions says for follow-ups.
