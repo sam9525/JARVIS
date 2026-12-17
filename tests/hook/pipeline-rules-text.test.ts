@@ -99,6 +99,10 @@ describe("pipeline rules file text", () => {
       "keep all the originals",
       'header "Handoff"',
       "before the Manual checks: lines",
+      "deepest first",
+      "non-recursive",
+      "below the worktree root",
+      "check it holds nothing",
     ]) {
       expect(rules).toContain(text);
     }
@@ -113,8 +117,8 @@ describe("pipeline rules file text", () => {
     );
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 4,
-      hash: "95d0e6aaff99bebd7c219fa0d665cce1be945a8b2d5271e4cb6a6f4911a502ed",
+      version: 5,
+      hash: "a9593b0c46659dbcc6b98c5cf344585d78688dea775dc65009785ceb4f459c93",
     });
   });
 });

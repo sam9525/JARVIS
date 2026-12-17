@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 4 -->
+<!-- jarvis-rules-version: 5 -->
 
 # JARVIS pipeline
 
@@ -104,12 +104,17 @@ Stop at each gate and wait for my answer.
    missing. Check the main folder's file first: the same text (line endings
    aside) counts as copied; different text fails that copy, and nothing is
    overwritten. Only after every copy succeeds, delete the originals from the
-   worktree. If any copy fails, keep all the originals (a copy that landed
-   stays; a retry counts it as copied) and ask me with AskUserQuestion,
-   header "Handoff", the failed file and why in the question, options "Retry"
-   and "Stop here". On "Stop here", name the failed file in your last
-   message, before the Manual checks: lines. In a batch, each spec's run
-   hands back only its own spec and plan.
+   worktree. Then, in the worktree, take every folder that held one of them
+   and every parent below the worktree root, and remove each that is empty,
+   all of them deepest first: check it holds nothing, then remove it
+   non-recursive (in PowerShell rmdir is Remove-Item, which offers to delete
+   what a folder holds), because git still lists an empty ignored folder and
+   the tab close refuses it. If any copy fails, keep all the originals (a
+   copy that landed stays; a retry counts it as copied) and ask me with
+   AskUserQuestion, header "Handoff", the failed file and why in the
+   question, options "Retry" and "Stop here". On "Stop here", name the failed
+   file in your last message, before the Manual checks: lines. In a batch,
+   each spec's run hands back only its own spec and plan.
    When the build is merged, end your last message with, for each task line,
    the line Manual checks: passed (I chose "Checked, merge") or Manual
    checks: pending (I chose "Merge, check later"), then that task's list of
