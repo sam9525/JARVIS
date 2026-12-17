@@ -116,6 +116,106 @@ describe("mapAskEvent", () => {
       ),
     ).toBeUndefined();
   });
+
+  const findings = (answer: unknown) => {
+    const question = "Which findings should I fix?";
+    return mapAskEvent(
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "AskUserQuestion",
+        tool_response: {
+          questions: [
+            {
+              question,
+              header: "Review findings",
+              multiSelect: true,
+              options: [
+                { label: "A", description: "" },
+                { label: "B", description: "" },
+              ],
+            },
+          ],
+          answers: { [question]: answer },
+        },
+      },
+      workspaces,
+    )!;
+  };
+
+  it("lists the header of a multi-select join that toAnswers drops", () => {
+    const out = findings("A, B");
+    expect(out.answers).toEqual([]);
+    expect(out.answeredHeaders).toEqual(["Review findings"]);
+  });
+
+  it("lists the header of a typed answer", () => {
+    expect(findings("fix A only").answeredHeaders).toEqual(["Review findings"]);
+  });
+
+  it("lists the header of a list answer", () => {
+    expect(findings(["A", "B"]).answeredHeaders).toEqual(["Review findings"]);
+  });
+
+  it.each([[""], ["   "], [undefined], [null], [42], [[]]])(
+    "lists no header for answer %j",
+    (answer) => {
+      expect(Object.keys(findings(answer))).not.toContain("answeredHeaders");
+    },
+  );
+
+  it("reads the answers echoed in tool_input", () => {
+    const question = "Which findings should I fix?";
+    const out = mapAskEvent(
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "AskUserQuestion",
+        tool_input: {
+          questions: [
+            {
+              question,
+              header: "Review findings",
+              multiSelect: true,
+              options: [{ label: "A", description: "" }],
+            },
+          ],
+          answers: { [question]: "A, B" },
+        },
+      },
+      workspaces,
+    )!;
+    expect(out.answeredHeaders).toEqual(["Review findings"]);
+  });
+
+  it("lists only the answered question of a two-question round", () => {
+    const out = mapAskEvent(
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "AskUserQuestion",
+        tool_response: {
+          questions: [
+            {
+              question: "Approve?",
+              header: "Spec",
+              multiSelect: false,
+              options: [{ label: "Approve", description: "" }],
+            },
+            {
+              question: "Fix?",
+              header: "Review findings",
+              multiSelect: true,
+              options: [{ label: "A", description: "" }],
+            },
+          ],
+          answers: { "Fix?": "A, B" },
+        },
+      },
+      workspaces,
+    )!;
+    expect(out.answeredHeaders).toEqual(["Review findings"]);
+  });
 });
 
 describe("mapAskEvent answers on the clear", () => {

@@ -35,6 +35,8 @@ export interface AskPrompt {
   questions: AskQuestion[];
   // set only on a clear: the offered option each question was answered with
   answers?: AskAnswer[];
+  // set only on a clear: every question that got an answer, offered label or not
+  answeredHeaders?: string[];
   // set only on a PostToolUse clear that answered Trust for an Antigravity root
   trustRoot?: string;
   ts: number;
@@ -90,16 +92,42 @@ export function toQuestions(v: unknown): AskQuestion[] {
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 
+function answersSource(raw: RawHookEvent): {
+  questions: AskQuestion[];
+  answers: Record<string, unknown> | null;
+} {
+  const response = isRecord(raw.tool_response) ? raw.tool_response : {};
+  const input = isRecord(raw.tool_input) ? raw.tool_input : {};
+  const questions = toQuestions(response.questions ?? input.questions);
+  const answers = isRecord(response.answers)
+    ? response.answers
+    : isRecord(input.answers)
+      ? input.answers
+      : null;
+  return { questions, answers };
+}
+
+const hasReply = (v: unknown): boolean =>
+  (typeof v === "string" && v.trim().length > 0) ||
+  (Array.isArray(v) && v.length > 0);
+
+function toAnsweredHeaders(raw: RawHookEvent): string[] {
+  const { questions, answers } = answersSource(raw);
+  if (!answers) return [];
+  const out: string[] = [];
+  for (const q of questions) {
+    if (hasReply(answers[q.question])) out.push(q.header);
+  }
+  return out;
+}
+
 // Claude Code reports the answers as { [question text]: chosen label } in
 // tool_response and echoes them in tool_input. A reply that is not exactly one
 // of the question's offered labels (free text, a multi-select join) is dropped,
 // so a caller can trust every label it gets.
 export function toAnswers(raw: RawHookEvent): AskAnswer[] {
-  const response = isRecord(raw.tool_response) ? raw.tool_response : {};
-  const input = isRecord(raw.tool_input) ? raw.tool_input : {};
-  const questions = toQuestions(response.questions ?? input.questions);
-  const answers = isRecord(response.answers) ? response.answers : input.answers;
-  if (!isRecord(answers)) return [];
+  const { questions, answers } = answersSource(raw);
+  if (!answers) return [];
   const out: AskAnswer[] = [];
   for (const q of questions) {
     const label = answers[q.question];
@@ -129,12 +157,14 @@ export function mapAskEvent(
   if (!ws) return undefined;
   if (raw.hook_event_name === "PostToolUse") {
     const trustRoot = trustedRootOf(raw);
+    const answeredHeaders = toAnsweredHeaders(raw);
     return {
       workspaceId: ws.id,
       sessionKey: resolveSessionKey(raw, ws),
       sessionId: raw.session_id,
       questions: [],
       answers: toAnswers(raw),
+      ...(answeredHeaders.length > 0 ? { answeredHeaders } : {}),
       ...(trustRoot !== null ? { trustRoot } : {}),
       ts: Date.now(),
     };
