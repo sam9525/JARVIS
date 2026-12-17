@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   focusedPreviewNode,
+  isPathTarget,
   isPreviewEdit,
   previewNoteIds,
   previewWorkspace,
@@ -86,5 +87,19 @@ describe("previewNoteIds", () => {
         cards,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("a path target", () => {
+  const pathTarget = { path: "C:/a.md" };
+  it("has no workspace, focus or edit match", () => {
+    expect(previewWorkspace(pathTarget, [ws("w1")])).toBeNull();
+    expect(focusedPreviewNode(pathTarget, "w1", false)).toBeNull();
+    expect(isPreviewEdit(ev({}), pathTarget)).toBe(false);
+  });
+  it("is told apart by isPathTarget", () => {
+    expect(isPathTarget(pathTarget)).toBe(true);
+    expect(isPathTarget(target)).toBe(false);
+    expect(isPathTarget(null)).toBe(false);
   });
 });

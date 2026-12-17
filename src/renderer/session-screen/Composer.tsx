@@ -18,7 +18,9 @@ import {
   sendPrompt,
   slashQuery,
 } from "./composer-logic";
+import { LBL } from "../ui/hud";
 import { getDraft, onDraft, setDraft } from "./drafts";
+import { dropInsertion } from "./drop-paths";
 import Picker, { type PickerItem } from "./Picker";
 import {
   NOT_BROWSING,
@@ -38,6 +40,8 @@ type ComposerProps = {
   // a permission prompt or question is open, where Enter picks an option
   awaitingAnswer?: boolean;
   onError: (msg: string | null) => void;
+  // false for an agent whose commands and pickers are not Claude Code's
+  slashList?: boolean;
 };
 
 const IMAGE_EXT: Record<string, "png" | "jpg" | "gif" | "webp"> = {
@@ -68,6 +72,7 @@ export default function Composer({
   history = [],
   awaitingAnswer = false,
   onError,
+  slashList = true,
 }: ComposerProps) {
   const [text, setText] = useState(() => getDraft(sessionKey));
   const [caret, setCaret] = useState(text.length);
@@ -76,6 +81,8 @@ export default function Composer({
   const [sessions, setSessions] = useState<TranscriptSummary[]>([]);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const pendingCaret = useRef<number | null>(null);
   const sending = useRef(false);
   const dragStart = useRef<{ y: number; height: number } | null>(null);
@@ -103,7 +110,7 @@ export default function Composer({
     setCaret(to);
   }, [text]);
 
-  const picker = closedFor === text ? null : pickerFor(text);
+  const picker = !slashList || closedFor === text ? null : pickerFor(text);
   useEffect(() => {
     if (picker !== "resume") return;
     let live = true;
@@ -118,7 +125,7 @@ export default function Composer({
     };
   }, [picker, sessionKey]);
 
-  const slashing = text.startsWith("/");
+  const slashing = slashList && text.startsWith("/");
   useEffect(() => {
     setCommands([]);
     if (!slashing) return;
@@ -348,23 +355,87 @@ export default function Composer({
     e.preventDefault();
     const { selectionStart, selectionEnd } = e.currentTarget;
     try {
-      const path = await window.jarvis.savePastedImage(
-        new Uint8Array(await file.arrayBuffer()),
-        IMAGE_EXT[item.type],
-      );
-      // the draft may have changed (typing, dictation) while the image saved
-      const latest = getDraft(sessionKey);
-      const start = Math.min(selectionStart, latest.length);
-      const end = Math.min(Math.max(selectionEnd, start), latest.length);
-      const inserted = `${path} `;
-      pendingCaret.current = start + inserted.length;
-      edit(
-        latest.slice(0, start) + inserted + latest.slice(end),
-        pendingCaret.current,
-      );
+      const path = await saveImage(file, IMAGE_EXT[item.type]);
+      insertAtSelection(`${path} `, selectionStart, selectionEnd);
     } catch {
       onError("could not save the pasted image");
     }
+  }
+
+  function saveImage(file: File, ext: "png" | "jpg" | "gif" | "webp") {
+    return file
+      .arrayBuffer()
+      .then((buffer) =>
+        window.jarvis.savePastedImage(new Uint8Array(buffer), ext),
+      );
+  }
+
+  // the draft may have changed (typing, dictation) while an image saved
+  function insertAtSelection(
+    inserted: string,
+    selectionStart: number,
+    selectionEnd: number,
+  ): void {
+    const latest = getDraft(sessionKey);
+    const start = Math.min(selectionStart, latest.length);
+    const end = Math.min(Math.max(selectionEnd, start), latest.length);
+    pendingCaret.current = start + inserted.length;
+    edit(
+      latest.slice(0, start) + inserted + latest.slice(end),
+      pendingCaret.current,
+    );
+  }
+
+  function dragHasFiles(e: React.DragEvent): boolean {
+    return Array.from(e.dataTransfer.types).includes("Files");
+  }
+
+  function onDragEnter(e: React.DragEvent): void {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    setDragging(true);
+  }
+
+  function onDragOver(e: React.DragEvent): void {
+    if (dragHasFiles(e)) e.preventDefault();
+  }
+
+  function onDragLeave(e: React.DragEvent): void {
+    if (!dragHasFiles(e)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  }
+
+  async function onDrop(e: React.DragEvent): Promise<void> {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    const dropped = Array.from(e.dataTransfer.files);
+    const selectionStart = boxRef.current?.selectionStart ?? text.length;
+    const selectionEnd = boxRef.current?.selectionEnd ?? selectionStart;
+    const paths: string[] = [];
+    const skipped: string[] = [];
+    for (const file of dropped) {
+      const diskPath = window.jarvis.pathForFile(file);
+      if (diskPath) {
+        paths.push(diskPath);
+        continue;
+      }
+      const ext = IMAGE_EXT[file.type];
+      try {
+        if (!ext) throw new Error("not an image");
+        paths.push(await saveImage(file, ext));
+      } catch {
+        skipped.push(file.name || "a dropped item");
+      }
+    }
+    if (skipped.length) onError(`could not attach ${skipped.join(", ")}`);
+    const inserted = dropInsertion(paths);
+    if (!inserted) return;
+    insertAtSelection(inserted, selectionStart, selectionEnd);
+    boxRef.current?.focus();
   }
 
   return (
@@ -422,16 +493,46 @@ export default function Composer({
           items={pickerItems}
         />
       )}
-      <textarea
-        ref={boxRef}
-        value={text}
-        placeholder="Message Claude"
-        onChange={(e) => edit(e.target.value, e.target.selectionStart)}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-        className="block min-h-[54px] max-h-[min(60cqh,calc(100cqh_-_130px))] w-full [field-sizing:content] resize-none border border-accent bg-transparent px-2.5 py-2 font-sans text-[12.5px] text-ink outline-none placeholder:text-ink-dim"
-      />
+      <div
+        data-drop-zone=""
+        className="relative"
+        onDragEnter={onDragEnter}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        <textarea
+          ref={boxRef}
+          value={text}
+          placeholder="Message Claude"
+          onChange={(e) => edit(e.target.value, e.target.selectionStart)}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+          className="block min-h-[54px] max-h-[min(60cqh,calc(100cqh_-_130px))] w-full [field-sizing:content] resize-none border border-accent bg-transparent px-2.5 py-2 font-sans text-[12.5px] text-ink outline-none placeholder:text-ink-dim"
+        />
+        {dragging && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 border border-dashed border-accent bg-[color-mix(in_srgb,var(--color-accent)_5%,var(--color-abyss))]">
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="text-accent"
+            >
+              <path d="M12 3v12" />
+              <path d="M7 10l5 5 5-5" />
+              <path d="M5 21h14" />
+            </svg>
+            <span className={`${LBL} text-accent`}>Drop to attach</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

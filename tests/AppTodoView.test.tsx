@@ -7,6 +7,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { defaultSettings } from "../src/shared/types";
 import type { Workspace } from "../src/shared/types";
 import { parseTodos } from "../src/main/todos";
+import { TITLE_BAR_H } from "../src/renderer/ui/panel-layout";
 
 // heavy visual children are stubs — this suite is about App's to-do panels
 const nullComponent = vi.hoisted(() => ({ default: () => null }));
@@ -77,9 +78,11 @@ beforeEach(() => {
     getCardSnapshots: () => Promise.resolve([]),
     ptyInput: () => Promise.resolve(true),
     onGraph: () => () => undefined,
+    onWorkspacesChanged: () => () => undefined,
     onToolEvent: () => () => undefined,
     onStatus: () => () => undefined,
     onSay: () => () => undefined,
+    setVoiceOn: () => undefined,
     ttsVoices: () => Promise.resolve([]),
     ttsModels: () => Promise.resolve([]),
     listHeadModels: () => Promise.resolve([]),
@@ -91,12 +94,18 @@ beforeEach(() => {
     getTodos: () => Promise.resolve(LIST),
     todoOp,
     onTodos: () => () => undefined,
+    getMcpUpdate: () => Promise.resolve(null),
+    onMcpUpdate: () => () => undefined,
+    getTodoProposals: () => Promise.resolve([]),
+    onTodoProposals: () => () => undefined,
     onUserSubmitted: () => () => undefined,
+    onPreviewPath: () => () => undefined,
     onShowTodos: (cb: () => void) => {
       showTodos = cb;
       return () => undefined;
     },
     onPromptSubmitted: () => () => undefined,
+    onSubagents: () => () => undefined,
   };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -158,5 +167,64 @@ describe("App: to-do view", () => {
       raw: LIST.todos[0].raw,
     });
     expect($("todo-view")).toBeNull();
+  });
+});
+
+describe("App: panel fitting", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const heightOf = (id: string) => parseFloat($(`panel-${id}`)!.style.height);
+
+  it("the todos panel height follows the reported content height both ways", async () => {
+    // the list wrapper pads its bottom so the "+" button clears the last row
+    const NEW_BUTTON_CLEARANCE = 40;
+    let listHeight = 300;
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          observers.push(cb);
+        }
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.dataset.testid === "todo-open" ? listHeight : 0;
+      },
+    );
+    await act(async () => root.render(<App />));
+    await act(async () => showTodos?.());
+    expect(heightOf("todos")).toBe(300 + NEW_BUTTON_CLEARANCE + TITLE_BAR_H);
+
+    listHeight = 200;
+    await act(async () => observers.forEach((cb) => cb()));
+    expect(heightOf("todos")).toBe(200 + NEW_BUTTON_CLEARANCE + TITLE_BAR_H);
+
+    listHeight = 260;
+    await act(async () => observers.forEach((cb) => cb()));
+    expect(heightOf("todos")).toBe(260 + NEW_BUTTON_CLEARANCE + TITLE_BAR_H);
+  });
+
+  it("a window resize refits the task view without re-centring it", async () => {
+    await openView();
+    const topBefore = $("panel-view")!.style.top;
+    const innerHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", {
+      value: innerHeight + 200,
+      configurable: true,
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    Object.defineProperty(window, "innerHeight", {
+      value: innerHeight,
+      configurable: true,
+    });
+    expect($("panel-view")!.style.top).toBe(topBefore);
   });
 });

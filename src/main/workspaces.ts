@@ -125,22 +125,38 @@ export function resolveWorkspace(
   return best;
 }
 
+// A linked worktree has a `.git` file whose gitdir points into
+// `<repo>/.git/worktrees/`; a submodule's points into `/modules/`.
+export async function isLinkedWorktree(dir: string): Promise<boolean> {
+  try {
+    const text = await fs.readFile(path.join(dir, ".git"), "utf8");
+    const match = /^gitdir:\s*(.+)$/m.exec(text);
+    return !!match && match[1].replace(/\\/g, "/").includes("/worktrees/");
+  } catch {
+    return false; // .git is a directory, or missing
+  }
+}
+
 export async function loadWorkspaces(
   vaultPath: string,
   extraPaths: string[] = [],
+  parsedEntries?: RegistryEntry[],
 ): Promise<Workspace[]> {
-  const registryPath = path.join(os.homedir(), ".gitnexus", "registry.json");
-  let entries: RegistryEntry[] = [];
-  try {
-    const parsed = JSON.parse(await fs.readFile(registryPath, "utf8"));
-    if (Array.isArray(parsed)) entries = parsed;
-  } catch {
-    // no gitnexus / unreadable registry → vault-only (v1 mode)
+  let entries: RegistryEntry[] = parsedEntries ?? [];
+  if (!parsedEntries) {
+    const registryPath = path.join(os.homedir(), ".gitnexus", "registry.json");
+    try {
+      const parsed = JSON.parse(await fs.readFile(registryPath, "utf8"));
+      if (Array.isArray(parsed)) entries = parsed;
+    } catch {
+      // no gitnexus / unreadable registry → vault-only (v1 mode)
+    }
   }
   const list = buildWorkspaces(vaultPath, entries, extraPaths);
   const alive: Workspace[] = [];
   for (const ws of list) {
     if (ws.kind !== "vault" && !(await isDirectory(ws.rootPath))) continue;
+    if (ws.kind === "code" && (await isLinkedWorktree(ws.rootPath))) continue;
     ws.sourceId = await resolveSourceId(ws);
     alive.push(ws);
   }

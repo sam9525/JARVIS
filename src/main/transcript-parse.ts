@@ -81,8 +81,17 @@ function patchOf(toolUseResult: unknown): string[] | undefined {
   if (!result) return undefined;
   if (Array.isArray(result.structuredPatch)) {
     const lines = result.structuredPatch.flatMap((hunk) => {
-      const hunkLines = asRecord(hunk)?.lines;
-      return Array.isArray(hunkLines) ? hunkLines.map(String) : [];
+      const rec = asRecord(hunk);
+      if (!rec || !Array.isArray(rec.lines)) return [];
+      const { oldStart, oldLines, newStart, newLines } = rec;
+      const numbered = [oldStart, oldLines, newStart, newLines].every(
+        (n) => typeof n === "number",
+      );
+      // the header seeds the renderer's line numbers; counts ignore it
+      const header = numbered
+        ? [`@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`]
+        : [];
+      return [...header, ...rec.lines.map(String)];
     });
     return lines.length === 0 ? undefined : lines.slice(0, PATCH_LINE_LIMIT);
   }

@@ -21,9 +21,9 @@ afterEach(() => {
   for (const c of children.splice(0)) c.kill();
 });
 
-function startMcp(port: number) {
+function startMcp(port: number, env: Record<string, string> = {}) {
   const child = spawn(process.execPath, [MCP], {
-    env: { ...process.env, JARVIS_PORT: String(port) },
+    env: { ...process.env, JARVIS_PORT: String(port), ...env },
   });
   children.push(child);
   const lines: any[] = [];
@@ -124,6 +124,32 @@ describe("mcp.mjs", () => {
     expect(send.inputSchema.required).toEqual(["workspace", "prompt"]);
   });
 
+  it("no tool description mentions a session cap", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 3, method: "tools/list" });
+    const texts: string[] = [];
+    const collect = (node: any): void => {
+      if (Array.isArray(node)) return node.forEach(collect);
+      if (!node || typeof node !== "object") return;
+      if (typeof node.description === "string") texts.push(node.description);
+      Object.values(node).forEach(collect);
+    };
+    collect(res.result.tools);
+    const cap =
+      /\b4 (live )?sessions\b|four sessions|at the cap|which (one )?to close/i;
+    expect(texts.length).toBeGreaterThan(0);
+    expect(texts.filter((t) => cap.test(t))).toEqual([]);
+  });
+
+  it("jarvis_send and jarvis_launch descriptions name the tab limit error", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 4, method: "tools/list" });
+    for (const name of ["jarvis_send", "jarvis_launch"]) {
+      const tool = res.result.tools.find((t: any) => t.name === name);
+      expect(tool.description).toContain("at the tab limit");
+    }
+  });
+
   it("tools/call jarvis_send POSTs to /orchestrate/send with the header", async () => {
     const listener = await fakeListener({ ok: true });
     const { request } = startMcp(listener.port);
@@ -220,6 +246,9 @@ describe("mcp.mjs", () => {
     const tool = (name: string) =>
       res.result.tools.find((t: any) => t.name === name);
     expect(tool("jarvis_launch").inputSchema.properties.label.type).toBe(
+      "string",
+    );
+    expect(tool("jarvis_launch").inputSchema.properties.prompt.type).toBe(
       "string",
     );
     expect(tool("jarvis_launch").inputSchema.required).toEqual(["workspace"]);
@@ -352,24 +381,16 @@ describe("mcp.mjs", () => {
     listener.close();
   });
 
-  it("jarvis_send's description carries the pipeline and the fresh rule", async () => {
+  it("jarvis_send's description carries the routing and the fresh rule", async () => {
     const { request } = startMcp(1);
     const res = await request({ jsonrpc: "2.0", id: 21, method: "tools/list" });
     const description: string = res.result.tools[1].description;
     for (const needle of [
-      "superpowers:brainstorming",
-      "interactive-html-review",
-      "superpowers:writing-plans",
-      "superpowers:subagent-driven-development",
       "fresh: true",
       "@project",
       "To-do tasks:",
-      "Split into N specs.",
-      "Spec K: <one-word label>",
-      "for each spec in order",
       "Use the single-task prompt when only one task is chosen",
       "never share a prompt",
-      "check by hand",
       "- [/]",
       "one sentence naming the workspace and the task",
       "never send a - [/] line",
@@ -379,18 +400,37 @@ describe("mcp.mjs", () => {
     expect(description).not.toContain("Never start a spec before");
   });
 
-  it("jarvis_send's pipelines tell every build subagent to run impact with repo", async () => {
+  it("the description sends task lines, not the pipeline", async () => {
     const { request } = startMcp(1);
-    const res = await request({ jsonrpc: "2.0", id: 41, method: "tools/list" });
+    const res = await request({ jsonrpc: "2.0", id: 47, method: "tools/list" });
     const description: string = res.result.tools[1].description;
-    const impactLine =
-      "Before editing any existing function, class or method, run GitNexus\n" +
-      "   impact on it and pass repo: the name list_repos gives for this\n" +
-      "   project's main folder (call list_repos once). New files, tests and\n" +
-      "   docs need no impact. Report each result in your summary.";
-    expect(description.split(impactLine)).toHaveLength(3);
-    expect(description).toContain("implementer or fix subagent");
-    expect(description).not.toContain("repo: JARVIS");
+    expect(description).toContain(
+      "To-do task: <task text, verbatim from TODO.md>",
+    );
+    expect(description).toContain("To-do tasks:");
+    for (const gone of [
+      "peer_open",
+      "Review findings",
+      "Manual check",
+      "subagent-driven-development",
+      "Run this pipeline",
+      "follow the pipeline",
+    ]) {
+      expect(description).not.toContain(gone);
+    }
+  });
+
+  it("the description keeps the started-before line", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 48, method: "tools/list" });
+    const description: string = res.result.tools[1].description;
+    expect(description).toContain(
+      "This task was started before; if docs/superpowers/specs has its spec, read it first.",
+    );
+    expect(description).toContain(
+      "You are in a git worktree of <main folder>.",
+    );
+    expect(description).toContain("Notes context:");
   });
 
   it("jarvis_send tells the agent to confirm a send in a few words, like the guide", async () => {
@@ -404,12 +444,24 @@ describe("mcp.mjs", () => {
     );
   });
 
-  it("jarvis_send's worktree merge line names the commit, not a branch", async () => {
+  it("jarvis_send's worktree line only names the main folder", async () => {
     const { request } = startMcp(1);
     const res = await request({ jsonrpc: "2.0", id: 43, method: "tools/list" });
     const description: string = res.result.tools[1].description;
-    expect(description).not.toContain("<branch>");
-    expect(description).toContain("git rev-parse HEAD");
+    expect(description).not.toContain("git rev-parse HEAD");
+    expect(description).not.toContain("ready to merge");
+    expect(description).toContain(
+      "You are in a git worktree of <main folder>.",
+    );
+  });
+
+  it("jarvis_watch says which gates auto mode approved", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 44, method: "tools/list" });
+    const watch: string = res.result.tools.find(
+      (t: any) => t.name === "jarvis_watch",
+    ).description;
+    expect(watch).toContain("autoApproved");
   });
 
   it("jarvis_send's description carries the session, Scratch, worktree and lookup rules", async () => {
@@ -421,21 +473,21 @@ describe("mcp.mjs", () => {
     for (const needle of [
       "Scratch",
       "fresh: true",
-      "git -C",
-      "--ff-only",
       "Note lookup for:",
       "Notes context:",
-      "jarvis_close",
       "never by name",
       "trustPrompt",
       "nothing relevant",
+      "Never guess",
     ]) {
       expect(send).toContain(needle);
     }
     expect(send).not.toContain("refused as busy");
     for (const needle of [
       'session: "main"',
-      'jarvis_launch with label: "main"',
+      'jarvis_launch with label: "main" and the task as prompt',
+      "just what is new as prompt",
+      "do not send it again",
       "/clear",
       "overrides",
     ]) {
@@ -477,6 +529,110 @@ describe("mcp.mjs", () => {
       fresh: true,
     });
     listener.close();
+  });
+
+  it("jarvis_send forwards followUp: true and omits it otherwise", async () => {
+    const listener = await fakeListener({ ok: true });
+    const { request } = startMcp(listener.port);
+    for (const [id, followUp] of [
+      [31, true],
+      [32, false],
+      [33, undefined],
+    ] as const) {
+      await request({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: {
+          name: "jarvis_send",
+          arguments: { workspace: "A", prompt: "p", session: "main", followUp },
+        },
+      });
+    }
+    const bodies = listener.hits.map((h) => JSON.parse(h.body));
+    expect(bodies[0].followUp).toBe(true);
+    expect("followUp" in bodies[1]).toBe(false);
+    expect("followUp" in bodies[2]).toBe(false);
+    listener.close();
+  });
+
+  it("jarvis_send waits past the default timeout even for a plain send", async () => {
+    const { server, port } = await startStubServer(async () => {
+      await new Promise((r) => setTimeout(r, 3000));
+      return { ok: true };
+    });
+    const { request } = startMcp(port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 34,
+      method: "tools/call",
+      params: {
+        name: "jarvis_send",
+        arguments: { workspace: "A", prompt: "p", session: "main" },
+      },
+    });
+    expect(res.result.isError).toBeUndefined();
+    expect(res.result.content[0].text).toBe("sent to A");
+    server.close();
+  }, 10000);
+
+  it("jarvis_send says a prompt typed but not submitted needs a tab check", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      session: "main",
+      submitted: false,
+    });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 35,
+      method: "tools/call",
+      params: {
+        name: "jarvis_send",
+        arguments: { workspace: "A", prompt: "p", session: "main" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(text).toContain("typed into A");
+    expect(text).toContain("but not submitted");
+    expect(text).toContain("check the tab before sending more");
+    listener.close();
+  });
+
+  it("jarvis_launch says a prompt typed but not submitted needs a tab check", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      session: "main",
+      submitted: false,
+    });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 36,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "A", prompt: "do it" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(text).toContain("typed into A");
+    expect(text).toContain("but not submitted");
+    expect(text).toContain("check the tab before sending more");
+    listener.close();
+  });
+
+  it("the jarvis_send description teaches followUp and no longer says to send /clear first", async () => {
+    const { request } = startMcp(1);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 37,
+      method: "tools/list",
+    });
+    const send = res.result.tools.find((t: any) => t.name === "jarvis_send");
+    expect(send.description).toContain("followUp: true");
+    expect(send.description).not.toContain("first jarvis_send /clear");
+    expect(send.inputSchema.properties.followUp.type).toBe("boolean");
   });
 
   it("a fresh send waits past the 20 s settle deadline", async () => {
@@ -538,7 +694,7 @@ describe("mcp.mjs", () => {
       id: 7,
       method: "tools/list",
     });
-    expect(alive.result.tools).toHaveLength(8);
+    expect(alive.result.tools).toHaveLength(9);
   });
 
   it("tools/call jarvis_launch POSTs the name to /orchestrate/launch", async () => {
@@ -576,6 +732,134 @@ describe("mcp.mjs", () => {
       label: "AeroGraph",
     });
     expect(res.result.content[0].text).toContain('session "AeroGraph"');
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch forwards the prompt", async () => {
+    const listener = await fakeListener({ ok: true, session: "main" });
+    const { request } = startMcp(listener.port);
+    await request({
+      jsonrpc: "2.0",
+      id: 9031,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", label: "main", prompt: "do x" },
+      },
+    });
+    expect(JSON.parse(listener.hits[0].body)).toEqual({
+      workspace: "FinPulse",
+      label: "main",
+      prompt: "do x",
+    });
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch says a held prompt waits and must not be resent", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      session: "main",
+      held: true,
+    });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9032,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", label: "main", prompt: "p" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(text.startsWith("The prompt is held:")).toBe(true);
+    expect(text).toContain("resume question");
+    expect(text).toContain("do not send it again");
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch does not claim a blank prompt was sent", async () => {
+    const listener = await fakeListener({ ok: true, session: "main" });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9034,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", label: "main", prompt: "  " },
+      },
+    });
+    expect(res.result.content[0].text).not.toContain("prompt sent");
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch that times out says it may still be in progress", async () => {
+    const { server, port } = await startStubServer(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      return { ok: true };
+    });
+    const { request } = startMcp(port, { JARVIS_TIMEOUT_MS: "200" });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9035,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", prompt: "do x" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(res.result.isError).toBe(true);
+    expect(text).not.toContain("not reachable");
+    expect(text).toContain("may still be in progress");
+    expect(text).toContain("jarvis_list");
+    server.close();
+  });
+
+  it("tools/call jarvis_launch tells the agent to send an unsent prompt after jarvis_trust", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      session: "main",
+      trustPrompt: "D:\\a",
+      sent: false,
+    });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9033,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", label: "main", prompt: "p" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(text).toContain("prompt was not sent");
+    expect(text).toContain("jarvis_trust");
+    expect(text).toContain("jarvis_send");
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch warns when a slash prompt had not finished", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      session: "main",
+      finished: false,
+    });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9034,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", prompt: "/resume abc" },
+      },
+    });
+    const text: string = res.result.content[0].text;
+    expect(text).toContain("had not finished");
+    expect(text).toContain('"/resume"');
     listener.close();
   });
 
@@ -628,6 +912,68 @@ describe("mcp.mjs", () => {
       { workspace: "FinPulse" },
       { workspace: "FinPulse" },
     ]);
+    listener.close();
+  });
+
+  it("jarvis_launch and jarvis_send expose model with the four values, and jarvis_list names it", async () => {
+    const listener = await fakeListener({ ok: true });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 9030,
+      method: "tools/list",
+    });
+    const tools: {
+      name: string;
+      description: string;
+      inputSchema: { properties: Record<string, { enum?: string[] }> };
+    }[] = res.result.tools;
+    for (const name of ["jarvis_launch", "jarvis_send"]) {
+      const t = tools.find((x) => x.name === name);
+      expect(t?.inputSchema.properties.model.enum).toEqual([
+        "fable",
+        "opus",
+        "sonnet",
+        "haiku",
+      ]);
+    }
+    expect(tools.find((x) => x.name === "jarvis_list")?.description).toContain(
+      "model",
+    );
+    listener.close();
+  });
+
+  it("tools/call jarvis_launch and jarvis_send post model when given", async () => {
+    const listener = await fakeListener({ ok: true, session: "main" });
+    const { request } = startMcp(listener.port);
+    await request({
+      jsonrpc: "2.0",
+      id: 9031,
+      method: "tools/call",
+      params: {
+        name: "jarvis_launch",
+        arguments: { workspace: "FinPulse", model: "sonnet" },
+      },
+    });
+    await request({
+      jsonrpc: "2.0",
+      id: 9032,
+      method: "tools/call",
+      params: {
+        name: "jarvis_send",
+        arguments: { workspace: "A", prompt: "p", fresh: true, model: "haiku" },
+      },
+    });
+    await request({
+      jsonrpc: "2.0",
+      id: 9033,
+      method: "tools/call",
+      params: { name: "jarvis_launch", arguments: { workspace: "FinPulse" } },
+    });
+    const bodies = listener.hits.map((h) => JSON.parse(h.body));
+    expect(bodies[0]).toEqual({ workspace: "FinPulse", model: "sonnet" });
+    expect(bodies[1].model).toBe("haiku");
+    expect(bodies[2]).not.toHaveProperty("model");
     listener.close();
   });
 
@@ -751,6 +1097,73 @@ describe("mcp.mjs", () => {
     listener.close();
   });
 
+  it("tools/call jarvis_trust posts agent only for codex or antigravity, and shows the note", async () => {
+    const listener = await fakeListener({
+      ok: true,
+      note: "trusted D:\\new for Codex — launch again",
+    });
+    const { request } = startMcp(listener.port);
+    const call = (id: number, agent: unknown) =>
+      request({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: {
+          name: "jarvis_trust",
+          arguments: { workspace: "New", accept: true, agent },
+        },
+      });
+    const res = await call(21, "codex");
+    await call(22, "claude");
+    expect(JSON.parse(listener.hits[0].body)).toEqual({
+      workspace: "New",
+      accept: true,
+      agent: "codex",
+    });
+    expect(JSON.parse(listener.hits[1].body)).toEqual({
+      workspace: "New",
+      accept: true,
+    });
+    expect(res.result.content[0].text).toContain("launch again");
+    listener.close();
+  });
+
+  it("jarvis_trust takes an optional agent", async () => {
+    const listener = await fakeListener({ ok: true });
+    const { request } = startMcp(listener.port);
+    const res = await request({ jsonrpc: "2.0", id: 23, method: "tools/list" });
+    const trust = res.result.tools.find(
+      (t: { name: string }) => t.name === "jarvis_trust",
+    );
+    expect(trust.inputSchema.properties.agent.enum).toEqual([
+      "codex",
+      "antigravity",
+    ]);
+    expect(trust.inputSchema.required).toEqual(["workspace", "accept"]);
+    expect(trust.description).toContain("Antigravity or Codex");
+    expect(trust.description).toContain(
+      "writes the repo to that agent's trusted folders",
+    );
+    listener.close();
+  });
+
+  it("tools/call jarvis_trust without a boolean accept answers nothing", async () => {
+    const listener = await fakeListener({ ok: true });
+    const { request } = startMcp(listener.port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 12,
+      method: "tools/call",
+      params: {
+        name: "jarvis_trust",
+        arguments: { workspace: "seed-profit", session: "main", answer: "yes" },
+      },
+    });
+    expect(listener.hits).toEqual([]);
+    expect(res.result.isError).toBe(true);
+    listener.close();
+  });
+
   it("lists the two v0.4.1 tools", async () => {
     const { server, port } = await startStubServer(() => ({}));
     const { request } = startMcp(port);
@@ -759,6 +1172,20 @@ describe("mcp.mjs", () => {
     const names = res.result.tools.map((t: any) => t.name);
     expect(names).toContain("jarvis_watch");
     expect(names).toContain("jarvis_say");
+    server.close();
+  });
+
+  it("tells jarvis_say a long summary is several calls of 500 characters", async () => {
+    const { server, port } = await startStubServer(() => ({}));
+    const { request } = startMcp(port);
+    await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const res = await request({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    const say = res.result.tools.find((t: any) => t.name === "jarvis_say");
+    const text =
+      say.description + " " + say.inputSchema.properties.text.description;
+    expect(text).not.toContain("one or two sentences");
+    expect(text).toContain("500");
+    expect(text).toContain("one after another");
     server.close();
   });
 
@@ -783,6 +1210,38 @@ describe("mcp.mjs", () => {
     server.close();
   }, 15000);
 
+  it("jarvis_watch that outlasts its bound returns a timeout, not 'not reachable'", async () => {
+    const { server, port } = await startStubServer(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      return {};
+    });
+    const { request } = startMcp(port, { JARVIS_TIMEOUT_MS: "200" });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_watch", arguments: { timeout_seconds: 5 } },
+    });
+    expect(JSON.parse(res.result.content[0].text)).toEqual({ timeout: true });
+    expect(res.result.isError).toBeFalsy();
+    server.closeAllConnections();
+    server.close();
+  });
+
+  it("names the app as not reachable only when nothing listens", async () => {
+    const { server, port } = await startStubServer(() => ({}));
+    server.close();
+    const { request } = startMcp(port);
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_todos", arguments: {} },
+    });
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toContain("not reachable");
+  });
+
   it("reports a say failure as a tool error", async () => {
     const { server, port } = await startStubServer(() => ({
       ok: false,
@@ -801,6 +1260,88 @@ describe("mcp.mjs", () => {
     server.close();
   });
 
+  it("says the voice is off when the app reports muted", async () => {
+    const { server, port } = await startStubServer(() => ({
+      ok: true,
+      muted: true,
+    }));
+    const { request } = startMcp(port);
+    await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_say", arguments: { text: "hi" } },
+    });
+    expect(res.result.content[0].text).toBe("voice is off; nothing was spoken");
+    server.close();
+  });
+
+  it("says a line is queued when the voice is on", async () => {
+    const { server, port } = await startStubServer(() => ({
+      ok: true,
+      muted: false,
+    }));
+    const { request } = startMcp(port);
+    await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_say", arguments: { text: "hi" } },
+    });
+    expect(res.result.content[0].text).toBe("queued; lines play in order");
+    server.close();
+  });
+
+  it("lists jarvis_preview with a required path", async () => {
+    const { server, port } = await startStubServer(() => ({}));
+    const { request } = startMcp(port);
+    const list = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tool = list.result.tools.find(
+      (t: any) => t.name === "jarvis_preview",
+    );
+    expect(tool.inputSchema.required).toEqual(["path"]);
+    server.close();
+  });
+
+  it("tools/call jarvis_preview POSTs the path to /orchestrate/preview", async () => {
+    const seen: any[] = [];
+    const { server, port } = await startStubServer((url, body) => {
+      seen.push([url, JSON.parse(body)]);
+      return { ok: true };
+    });
+    const { request } = startMcp(port);
+    await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_preview", arguments: { path: "C:\\a.md" } },
+    });
+    expect(res.result.isError).toBeFalsy();
+    expect(seen).toEqual([["/orchestrate/preview", { path: "C:\\a.md" }]]);
+    server.close();
+  });
+
+  it("reports a preview failure as a tool error", async () => {
+    const { server, port } = await startStubServer(() => ({
+      ok: false,
+      error: "not found",
+    }));
+    const { request } = startMcp(port);
+    await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    const res = await request({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "jarvis_preview", arguments: { path: "C:\\a.md" } },
+    });
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toBe("not found");
+    server.close();
+  });
+
   it("tools/call jarvis_todos POSTs to /orchestrate/todos and returns the file", async () => {
     const listener = await fakeListener({
       path: "C:\\data\\main-agent\\TODO.md",
@@ -812,8 +1353,14 @@ describe("mcp.mjs", () => {
     const tool = list.result.tools.find((t: any) => t.name === "jarvis_todos");
     expect(tool.description).toContain("YYYY-MM-DD");
     expect(tool.description).toContain("malformed");
-    expect(tool.description).toContain("merged into develop also counts");
+    expect(tool.description).toContain("Manual checks: pending");
+    expect(tool.description).toContain("  - [ ] ");
+    expect(tool.description).toContain("never closed by a merge report");
+    expect(tool.description).not.toContain("until the user tells");
     expect(tool.description).toContain("each task it clearly covers");
+    expect(tool.description).toContain(
+      "A report whose last line is Ready to merge: neither checks a task off nor adds checks.",
+    );
     expect(tool.description).toContain("- [/]");
     const res = await request({
       jsonrpc: "2.0",

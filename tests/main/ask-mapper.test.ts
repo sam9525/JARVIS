@@ -116,6 +116,106 @@ describe("mapAskEvent", () => {
       ),
     ).toBeUndefined();
   });
+
+  const findings = (answer: unknown) => {
+    const question = "Which findings should I fix?";
+    return mapAskEvent(
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "AskUserQuestion",
+        tool_response: {
+          questions: [
+            {
+              question,
+              header: "Review findings",
+              multiSelect: true,
+              options: [
+                { label: "A", description: "" },
+                { label: "B", description: "" },
+              ],
+            },
+          ],
+          answers: { [question]: answer },
+        },
+      },
+      workspaces,
+    )!;
+  };
+
+  it("lists the header of a multi-select join that toAnswers drops", () => {
+    const out = findings("A, B");
+    expect(out.answers).toEqual([]);
+    expect(out.answeredHeaders).toEqual(["Review findings"]);
+  });
+
+  it("lists the header of a typed answer", () => {
+    expect(findings("fix A only").answeredHeaders).toEqual(["Review findings"]);
+  });
+
+  it("lists the header of a list answer", () => {
+    expect(findings(["A", "B"]).answeredHeaders).toEqual(["Review findings"]);
+  });
+
+  it.each([[""], ["   "], [undefined], [null], [42], [[]]])(
+    "lists no header for answer %j",
+    (answer) => {
+      expect(Object.keys(findings(answer))).not.toContain("answeredHeaders");
+    },
+  );
+
+  it("reads the answers echoed in tool_input", () => {
+    const question = "Which findings should I fix?";
+    const out = mapAskEvent(
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "AskUserQuestion",
+        tool_input: {
+          questions: [
+            {
+              question,
+              header: "Review findings",
+              multiSelect: true,
+              options: [{ label: "A", description: "" }],
+            },
+          ],
+          answers: { [question]: "A, B" },
+        },
+      },
+      workspaces,
+    )!;
+    expect(out.answeredHeaders).toEqual(["Review findings"]);
+  });
+
+  it("lists only the answered question of a two-question round", () => {
+    const out = mapAskEvent(
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "AskUserQuestion",
+        tool_response: {
+          questions: [
+            {
+              question: "Approve?",
+              header: "Spec",
+              multiSelect: false,
+              options: [{ label: "Approve", description: "" }],
+            },
+            {
+              question: "Fix?",
+              header: "Review findings",
+              multiSelect: true,
+              options: [{ label: "A", description: "" }],
+            },
+          ],
+          answers: { "Fix?": "A, B" },
+        },
+      },
+      workspaces,
+    )!;
+    expect(out.answeredHeaders).toEqual(["Review findings"]);
+  });
 });
 
 describe("mapAskEvent answers on the clear", () => {
@@ -126,6 +226,34 @@ describe("mapAskEvent answers on the clear", () => {
     const out = mapAskEvent(clear() as never, workspaces);
     expect(out!.questions).toEqual([]);
     expect(out!.answers).toEqual([{ header: "Spec", label: "Approve" }]);
+    expect(Object.keys(out ?? {})).not.toContain("trustRoot");
+  });
+
+  it("sets trustRoot on a PostToolUse Trust answer", () => {
+    const question = "Trust D:\\r for Antigravity?";
+    const out = mapAskEvent(
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "AskUserQuestion",
+        tool_response: {
+          questions: [
+            {
+              question,
+              header: "Trust",
+              multiSelect: false,
+              options: [
+                { label: "Trust", description: "" },
+                { label: "Don't trust", description: "" },
+              ],
+            },
+          ],
+          answers: { [question]: "Trust" },
+        },
+      },
+      workspaces,
+    );
+    expect(out?.trustRoot).toBe("D:\\r");
   });
 
   it("drops an answer that is not an offered option", () => {
@@ -175,5 +303,29 @@ describe("mapAskEvent session key", () => {
       workspaces,
     );
     expect(out?.sessionKey).toBe(`${ws.id}#2`);
+  });
+});
+
+describe("mapAskEvent fromApp", () => {
+  const ws = workspaces[1];
+  const pre = (jarvis_session?: string) => ({
+    session_id: "s1",
+    cwd: "D:\\proj",
+    hook_event_name: "PreToolUse",
+    tool_name: "AskUserQuestion",
+    tool_input: {
+      questions: [{ question: "Which?", header: "H", options: [] }],
+    },
+    ...(jarvis_session ? { jarvis_session } : {}),
+  });
+
+  it("is set when jarvis_session is the session key", () => {
+    const out = mapAskEvent(pre(`${ws.id}#2`), workspaces);
+    expect(out?.fromApp).toBe(true);
+  });
+
+  it("is unset for a session the app did not start", () => {
+    expect(mapAskEvent(pre(), workspaces)?.fromApp).toBeUndefined();
+    expect(mapAskEvent(pre("other"), workspaces)?.fromApp).toBeUndefined();
   });
 });

@@ -2,12 +2,14 @@ import { promises as fs } from "node:fs";
 import {
   projectKey,
   type Todo,
+  type TodoCheck,
   type TodoList,
   type TodoOp,
   type TodoOpResult,
 } from "../shared/types";
 
 const TASK = /^- \[([ xX/])\] (.*)$/;
+const CHECK = /^ {2}- \[([ xX])\] (.*)$/;
 const DATE = /\s(\d{4}-\d{2}-\d{2})$/;
 const PROJECT = /\s@(\S+)$/;
 // "-[ ] a", "* [ ] a", "- []": the agent meant a task and missed the shape
@@ -64,7 +66,16 @@ export function parseLine(raw: string, line: number): Todo | null {
     text,
     project,
     created,
+    checks: [],
   };
+}
+
+export function parseCheck(raw: string, line: number): TodoCheck | null {
+  const m = CHECK.exec(raw.trimEnd());
+  if (!m) return null;
+  const text = m[2].trim();
+  if (!text) return null;
+  return { line, raw, done: m[1] !== " ", text };
 }
 
 // A BOM would glue itself to the first line and hide that task. The panel's
@@ -80,7 +91,14 @@ export function parseTodos(file: string): TodoList {
   const malformed: TodoList["malformed"] = [];
   splitLines(file).lines.forEach((raw, line) => {
     const todo = parseLine(raw, line);
-    if (todo) todos.push(todo);
+    if (todo) {
+      todos.push(todo);
+      return;
+    }
+    const check = parseCheck(raw, line);
+    const owner = todos[todos.length - 1];
+    if (check && owner) owner.checks.push(check);
+    else if (check) malformed.push({ line, raw });
     else if (LOOKS_LIKE_TASK.test(raw) || TASK.test(raw.trimEnd()))
       malformed.push({ line, raw });
   });
@@ -105,7 +123,17 @@ export function formatLine(t: {
 }
 
 // a pasted newline would split one task into two lines
-const cleanText = (text: string): string => text.replace(/\s+/g, " ").trim();
+export const cleanText = (text: string): string =>
+  text.replace(/\s+/g, " ").trim();
+
+export function normalizeTaskText(text: string): string {
+  return cleanText(text).toLowerCase();
+}
+
+const sameProject = (a: string | null, b: string | null): boolean =>
+  a === null || b === null
+    ? a === b
+    : projectKey(a).toLowerCase() === projectKey(b).toLowerCase();
 
 const UNREADABLE = "text cannot end in @word or a date";
 
@@ -113,6 +141,35 @@ const UNREADABLE = "text cannot end in @word or a date";
 // the created date, so the panel would write a task it then reads differently.
 function readsBack(row: string, text: string): boolean {
   return parseLine(row, 0)?.text === text;
+}
+
+// Index after the last check line directly below the task line.
+function blockEnd(lines: string[], taskLine: number): number {
+  let end = taskLine + 1;
+  while (end < lines.length && parseCheck(lines[end], end)) end++;
+  return end;
+}
+
+function applyCheck(
+  lines: string[],
+  op: { line: number; raw: string },
+): string | null {
+  const check = lines[op.line] === op.raw ? parseCheck(op.raw, op.line) : null;
+  if (!check) return "stale";
+  let taskLine = op.line - 1;
+  while (taskLine >= 0 && !parseLine(lines[taskLine], taskLine)) taskLine--;
+  const task = taskLine >= 0 ? parseLine(lines[taskLine], taskLine) : null;
+  if (!task || blockEnd(lines, taskLine) <= op.line) return "stale";
+
+  lines[op.line] = "  - [" + (check.done ? " " : "x") + "] " + check.text;
+  const allDone = lines
+    .slice(taskLine + 1, blockEnd(lines, taskLine))
+    .every((raw) => parseCheck(raw, 0)?.done);
+  if (allDone && !task.done)
+    lines[taskLine] = formatLine({ ...task, done: true, working: false });
+  else if (check.done && task.done)
+    lines[taskLine] = formatLine({ ...task, done: false, working: true });
+  return null;
 }
 
 export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
@@ -129,11 +186,29 @@ export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
       created: today,
     });
     if (!readsBack(row, text)) return { ok: false, error: UNREADABLE };
+    if (op.unique) {
+      const want = normalizeTaskText(text);
+      const duplicate = lines.some((raw, i) => {
+        const task = parseLine(raw, i);
+        return (
+          task !== null &&
+          !task.done &&
+          normalizeTaskText(task.text) === want &&
+          sameProject(task.project, op.project)
+        );
+      });
+      if (duplicate) return { ok: false, error: "duplicate" };
+    }
     if (lines.length === 0) lines.push(row, "");
     else if (lines[lines.length - 1] === "")
       lines.splice(lines.length - 1, 0, row);
     else lines.push(row);
     return done();
+  }
+
+  if (op.kind === "check") {
+    const error = applyCheck(lines, op);
+    return error ? { ok: false, error } : done();
   }
 
   const current = lines[op.line] === op.raw ? parseLine(op.raw, op.line) : null;
@@ -149,7 +224,7 @@ export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
     if (current.done) return { ok: false, error: "done task" };
     lines[op.line] = formatLine({ ...current, working: !current.working });
   } else if (op.kind === "delete") {
-    lines.splice(op.line, 1);
+    lines.splice(op.line, blockEnd(lines, op.line) - op.line);
   } else if (op.kind === "edit") {
     const text = cleanText(op.text);
     if (!text) return { ok: false, error: "empty task" };
@@ -158,10 +233,12 @@ export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
     lines[op.line] = row;
   } else {
     if (lines[op.toLine] !== op.toRaw) return { ok: false, error: "stale" };
-    // remove, then insert at the target's old index: the row lands after the
-    // target when moving down and before it when moving up
-    const [row] = lines.splice(op.line, 1);
-    lines.splice(op.toLine, 0, row);
+    // The block lands after the target's block when moving down and before the
+    // target when moving up.
+    const movingDown = op.toLine > op.line;
+    const insertAt = movingDown ? blockEnd(lines, op.toLine) : op.toLine;
+    const block = lines.splice(op.line, blockEnd(lines, op.line) - op.line);
+    lines.splice(movingDown ? insertAt - block.length : insertAt, 0, ...block);
   }
   return done();
 }
@@ -173,6 +250,13 @@ export function createTodoStore(io: TodoIO, today: () => string) {
   return {
     async list(): Promise<TodoList> {
       return parseTodos(await io.read());
+    },
+    read<T>(fn: (list: TodoList) => T): Promise<T> {
+      const run = queue
+        .then(() => io.read())
+        .then((file) => fn(parseTodos(file)));
+      queue = run.catch(() => undefined);
+      return run;
     },
     apply(op: TodoOp): Promise<TodoOpResult> {
       const run = queue.then(async (): Promise<TodoOpResult> => {

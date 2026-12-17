@@ -8,7 +8,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ensureHooks } from "../../src/main/hook-install";
+import { ensureHooks, sessionTailRule } from "../../src/main/hook-install";
 import { mergeHooks, stripHooks } from "../../src/hook/merge.mjs";
 
 let dir: string;
@@ -201,5 +201,65 @@ describe("ensureHooks status line", () => {
     const s = JSON.parse(readFileSync(localPath(dir), "utf8"));
     expect(s.statusLine).toEqual(foreign);
     expect(JSON.stringify(s.hooks.Stop)).toContain("forward.mjs");
+  });
+});
+
+describe("ensureHooks allow rules", () => {
+  const forward = "C:\\app\\hook\\forward.mjs";
+  const rule = 'Bash(node "C:/app/hook/session-tail.mjs" *)';
+  const seed = (d: string, body: unknown) => {
+    mkdirSync(path.join(d, ".claude"), { recursive: true });
+    writeFileSync(localPath(d), JSON.stringify(body));
+  };
+  const read = (d: string) => JSON.parse(readFileSync(localPath(d), "utf8"));
+
+  it("sessionTailRule uses forward slashes", () => {
+    expect(sessionTailRule(forward)).toBe(rule);
+  });
+
+  it("adds the rule once and keeps other permissions", async () => {
+    dir = tmp();
+    seed(dir, { permissions: { allow: ["Read(x)"], deny: ["Bash(rm *)"] } });
+    await ensureHooks(dir, forward, [rule]);
+    await ensureHooks(dir, forward, [rule]);
+    const s = read(dir);
+    expect(s.permissions.allow).toEqual(["Read(x)", rule]);
+    expect(s.permissions.deny).toEqual(["Bash(rm *)"]);
+  });
+
+  it("replaces a stale session-tail rule", async () => {
+    dir = tmp();
+    seed(dir, {
+      permissions: {
+        allow: ['Bash(node "C:/old/hook/session-tail.mjs" *)'],
+      },
+    });
+    await ensureHooks(dir, forward, [rule]);
+    expect(read(dir).permissions.allow).toEqual([rule]);
+  });
+
+  it("removes the rule when allow is empty", async () => {
+    dir = tmp();
+    await ensureHooks(dir, forward, [rule]);
+    await ensureHooks(dir, forward, []);
+    expect(read(dir).permissions.allow).toEqual([]);
+  });
+
+  it("survives odd permissions shapes", async () => {
+    dir = tmp();
+    seed(dir, { permissions: "x" });
+    await expect(ensureHooks(dir, forward, [rule])).resolves.toBe(true);
+    expect(read(dir).permissions.allow).toEqual([rule]);
+    seed(dir, { permissions: { allow: "x", deny: ["d"] } });
+    await expect(ensureHooks(dir, forward, [rule])).resolves.toBe(true);
+    const s = read(dir);
+    expect(s.permissions.allow).toEqual([rule]);
+    expect(s.permissions.deny).toEqual(["d"]);
+  });
+
+  it("writes no permissions key when there is nothing to allow", async () => {
+    dir = tmp();
+    await ensureHooks(dir, forward);
+    expect(read(dir).permissions).toBeUndefined();
   });
 });

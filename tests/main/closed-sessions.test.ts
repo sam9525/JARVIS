@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   closedPath,
   forgetClosed,
+  isResumable,
   MAX_CLOSED_PER_WORKSPACE,
   readClosed,
   recordClosed,
@@ -37,7 +38,18 @@ describe("recordClosed", () => {
     for (let i = 1; i <= MAX_CLOSED_PER_WORKSPACE + 2; i++)
       list = recordClosed(list, entry({ label: String(i), closedAt: i }));
     const mine = list.filter((c) => c.workspaceId === "d:/aero");
-    expect(mine.map((c) => c.label)).toEqual(["6", "5", "4", "3"]);
+    expect(mine.map((c) => c.label)).toEqual([
+      "12",
+      "11",
+      "10",
+      "9",
+      "8",
+      "7",
+      "6",
+      "5",
+      "4",
+      "3",
+    ]);
     expect(list.some((c) => c.workspaceId === "d:/other")).toBe(true);
   });
 });
@@ -88,5 +100,28 @@ describe("readClosed / writeClosed", () => {
     expect(readClosed(dir)).toEqual([]);
     writeFileSync(closedPath(dir), "{not json");
     expect(readClosed(dir)).toEqual([]);
+  });
+});
+
+describe("isResumable", () => {
+  const info = {
+    key: "d:/aero#1",
+    workspaceId: "d:/aero",
+    label: "1",
+    cwd: "d:/aero",
+    worktree: false,
+    delegated: true,
+  };
+
+  it("offers a Claude tab", () => {
+    expect(isResumable(info)).toBe(true);
+  });
+
+  it("never offers a review peer, whose resume would not be read-only", () => {
+    expect(isResumable({ ...info, peerOf: "first" })).toBe(false);
+  });
+
+  it("never offers another agent's tab", () => {
+    expect(isResumable({ ...info, agent: "codex" })).toBe(false);
   });
 });

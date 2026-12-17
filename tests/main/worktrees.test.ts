@@ -5,7 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import {
   createWorktree,
+  deleteMergedPeerBranch,
+  dropFailedLaunchWorktree,
   existingWorktreeFolders,
+  freePeerBranch,
+  headCommit,
   isGitRepo,
   removeWorktreeIfDone,
   worktreeCheck,
@@ -128,6 +132,108 @@ describe("worktrees without a develop branch", () => {
   it("removes a clean worktree with no commits of its own", async () => {
     const wt = await createWorktree(root, "1");
     expect(await removeWorktreeIfDone(root, wt)).toEqual({ removed: true });
+  });
+});
+
+describe("removeWorktreeIfDone retry", () => {
+  it("retries a failing remove and then removes the worktree", async () => {
+    const wt = await createWorktree(root, "1");
+    const waits: number[] = [];
+    let calls = 0;
+    const result = await removeWorktreeIfDone(root, wt, {
+      wait: async (ms) => {
+        waits.push(ms);
+      },
+      run: async (cwd, args) => {
+        calls += 1;
+        if (calls < 3) throw new Error("file in use");
+        git(cwd, ...args);
+      },
+    });
+    expect(result).toEqual({ removed: true });
+    expect(calls).toBe(3);
+    expect(waits).toEqual([500, 500]);
+    await expect(fs.stat(wt)).rejects.toThrow();
+  });
+
+  it("gives up after three failures with the git error as reason", async () => {
+    const wt = await createWorktree(root, "1");
+    let calls = 0;
+    const result = await removeWorktreeIfDone(root, wt, {
+      wait: () => Promise.resolve(),
+      run: async () => {
+        calls += 1;
+        throw new Error("file in use");
+      },
+    });
+    expect(calls).toBe(3);
+    expect(result).toEqual({ removed: false, reason: "file in use" });
+    await expect(fs.stat(wt)).resolves.toBeDefined();
+  });
+});
+
+describe("removeWorktreeIfDone after a half-done remove", () => {
+  it("deletes the leftover folder when git already dropped the worktree", async () => {
+    const wt = await createWorktree(root, "1");
+    await fs.mkdir(path.join(wt, ".claude"));
+    await fs.writeFile(path.join(wt, ".claude", "settings.local.json"), "{}");
+    let calls = 0;
+    const result = await removeWorktreeIfDone(root, wt, {
+      wait: () => Promise.resolve(),
+      run: async (cwd) => {
+        calls += 1;
+        await fs.rm(path.join(wt, ".git"));
+        git(cwd, "worktree", "prune");
+        throw new Error("Permission denied");
+      },
+    });
+    expect(result).toEqual({ removed: true });
+    expect(calls).toBe(1);
+    await expect(fs.stat(wt)).rejects.toThrow();
+  });
+
+  it("keeps a folder that is in use right before the remove", async () => {
+    const wt = await createWorktree(root, "1");
+    const result = await removeWorktreeIfDone(root, wt, {
+      isInUse: () => true,
+    });
+    expect(result).toEqual({ removed: false, reason: "in use" });
+    await expect(fs.stat(wt)).resolves.toBeDefined();
+  });
+
+  it("makes no further attempt once the folder comes into use", async () => {
+    const wt = await createWorktree(root, "1");
+    let inUse = false;
+    let calls = 0;
+    const result = await removeWorktreeIfDone(root, wt, {
+      wait: () => Promise.resolve(),
+      isInUse: () => inUse,
+      run: async () => {
+        calls += 1;
+        inUse = true;
+        throw new Error("file in use");
+      },
+    });
+    expect(result).toEqual({ removed: false, reason: "in use" });
+    expect(calls).toBe(1);
+    await expect(fs.stat(wt)).resolves.toBeDefined();
+  });
+
+  it("keeps the leftover folder when it comes into use before the direct delete", async () => {
+    const wt = await createWorktree(root, "1");
+    let inUse = false;
+    const result = await removeWorktreeIfDone(root, wt, {
+      wait: () => Promise.resolve(),
+      isInUse: () => inUse,
+      run: async (cwd) => {
+        await fs.rm(path.join(wt, ".git"));
+        git(cwd, "worktree", "prune");
+        inUse = true;
+        throw new Error("Permission denied");
+      },
+    });
+    expect(result).toEqual({ removed: false, reason: "in use" });
+    await expect(fs.stat(path.join(wt, "a.txt"))).resolves.toBeDefined();
   });
 });
 
@@ -455,6 +561,18 @@ describe("removeWorktreeIfDone with links", () => {
     },
   );
 
+  it("leaves the links alone when the folder is in use from the start", async () => {
+    const wt = await createWorktree(root, "1");
+    const link = path.join(wt, "node_modules");
+    await fs.symlink(shared, link, "junction");
+    const result = await removeWorktreeIfDone(root, wt, {
+      isInUse: () => true,
+    });
+    expect(result.removed).toBe(false);
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    await expectSharedIntact();
+  });
+
   it("keeps the worktree when a link cannot be removed", async () => {
     const wt = await createWorktree(root, "1");
     await fs.symlink(shared, path.join(wt, "node_modules"), "junction");
@@ -470,5 +588,362 @@ describe("removeWorktreeIfDone with links", () => {
     await expect(fs.stat(wt)).resolves.toBeDefined();
     expect(git(root, "worktree", "list")).toContain(".worktrees");
     await expectSharedIntact();
+  });
+});
+
+describe("the GitNexus counts line and cherry-picked commits", () => {
+  const counts = (n: number) =>
+    `This project is indexed by GitNexus as **JARVIS** (${n} symbols, ${n + 1} relationships, ${n + 2} execution flows).`;
+
+  async function worktreeWithClaudeMd(): Promise<string> {
+    await fs.writeFile(
+      path.join(root, "CLAUDE.md"),
+      `# Guide\n\n${counts(10)}\n\nRules\n`,
+    );
+    git(root, "add", "CLAUDE.md");
+    git(root, "commit", "-m", "guide");
+    return createWorktree(root, "1");
+  }
+
+  it("ignores a change to only the counts line of CLAUDE.md", async () => {
+    const wt = await worktreeWithClaudeMd();
+    await fs.writeFile(
+      path.join(wt, "CLAUDE.md"),
+      `# Guide\n\n${counts(99)}\n\nRules\n`,
+    );
+    expect(await worktreeCheck(root, wt)).toEqual({ clean: true });
+  });
+
+  it("counts another changed line next to the counts line as work", async () => {
+    const wt = await worktreeWithClaudeMd();
+    await fs.writeFile(
+      path.join(wt, "CLAUDE.md"),
+      `# Guide\n\n${counts(99)}\n\nOther rules\n`,
+    );
+    expect(await worktreeCheck(root, wt)).toEqual({
+      clean: false,
+      reason: "uncommitted changes",
+    });
+  });
+
+  const tail = " Use the GitNexus MCP tools to understand code.";
+
+  async function worktreeWithGuide(text: string): Promise<string> {
+    await fs.writeFile(path.join(root, "CLAUDE.md"), text);
+    git(root, "add", "CLAUDE.md");
+    git(root, "commit", "-m", "guide");
+    return createWorktree(root, "1");
+  }
+
+  it("counts a deleted --- rule next to a counts change as work", async () => {
+    const wt = await worktreeWithGuide(
+      `# Guide\n\n${counts(10)}\n\n---\n\nRules\n`,
+    );
+    await fs.writeFile(
+      path.join(wt, "CLAUDE.md"),
+      `# Guide\n\n${counts(99)}\n\n\nRules\n`,
+    );
+    expect((await worktreeCheck(root, wt)).clean).toBe(false);
+  });
+
+  it("counts a changed word on the counts line itself as work", async () => {
+    const wt = await worktreeWithGuide(`# Guide\n\n${counts(10)}${tail}\n`);
+    await fs.writeFile(
+      path.join(wt, "CLAUDE.md"),
+      `# Guide\n\n${counts(99)}${tail.replace("understand", "rewrite")}\n`,
+    );
+    expect((await worktreeCheck(root, wt)).clean).toBe(false);
+  });
+
+  it("ignores a counts-only change on a line shared with other text", async () => {
+    const wt = await worktreeWithGuide(`# Guide\n\n${counts(10)}${tail}\n`);
+    await fs.writeFile(
+      path.join(wt, "CLAUDE.md"),
+      `# Guide\n\n${counts(99)}${tail}\n`,
+    );
+    expect(await worktreeCheck(root, wt)).toEqual({ clean: true });
+  });
+
+  it("counts a deleted counts line as work", async () => {
+    const wt = await worktreeWithGuide(`# Guide\n\n${counts(10)}\n\nRules\n`);
+    await fs.writeFile(path.join(wt, "CLAUDE.md"), `# Guide\n\n\nRules\n`);
+    expect((await worktreeCheck(root, wt)).clean).toBe(false);
+  });
+
+  async function cherryPicked(label: string): Promise<string> {
+    const wt = await createWorktree(root, label);
+    await fs.writeFile(path.join(wt, `${label}.txt`), label);
+    git(wt, "add", `${label}.txt`);
+    git(wt, "commit", "-m", `work ${label}`);
+    // develop moves first so the pick gets a new hash, not the same commit
+    await fs.writeFile(path.join(root, "moved.txt"), "m");
+    git(root, "add", "moved.txt");
+    git(root, "commit", "-m", "moved");
+    git(root, "cherry-pick", git(wt, "rev-parse", "HEAD"));
+    return wt;
+  }
+
+  it("treats a cherry-picked commit as merged", async () => {
+    const wt = await cherryPicked("1");
+    expect(await worktreeCheck(root, wt)).toEqual({ clean: true });
+    expect(await worktreeMerged(root, wt)).toBe(true);
+  });
+
+  it("keeps a worktree with one cherry-picked and one unmerged commit", async () => {
+    const wt = await cherryPicked("1");
+    await fs.writeFile(path.join(wt, "extra.txt"), "x");
+    git(wt, "add", "extra.txt");
+    git(wt, "commit", "-m", "extra");
+    expect(await worktreeCheck(root, wt)).toEqual({
+      clean: false,
+      reason: "commits not merged into the start point",
+    });
+  });
+});
+
+describe("peer worktrees on a branch", () => {
+  it("checks out the branch at the given commit", async () => {
+    await fs.writeFile(path.join(root, "b.txt"), "b");
+    git(root, "add", "b.txt");
+    git(root, "commit", "-m", "second");
+    const first = git(root, "rev-parse", "HEAD~1");
+    const wt = await createWorktree(root, "1", {
+      branch: "peer/main-x",
+      startPoint: first,
+    });
+    expect(git(wt, "rev-parse", "HEAD")).toBe(first);
+    expect(git(wt, "symbolic-ref", "--short", "HEAD")).toBe("peer/main-x");
+  });
+
+  it("refuses a start point that is not a full sha", async () => {
+    await expect(
+      createWorktree(root, "1", { branch: "peer/x", startPoint: "develop" }),
+    ).rejects.toThrow();
+    await expect(
+      createWorktree(root, "1", { branch: "peer/x", startPoint: "--evil" }),
+    ).rejects.toThrow();
+  });
+
+  it("refuses a branch outside peer/", async () => {
+    await expect(
+      createWorktree(root, "1", {
+        branch: "main",
+        startPoint: git(root, "rev-parse", "HEAD"),
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("deletes a merged peer branch after its worktree is gone", async () => {
+    const wt = await createWorktree(root, "1", {
+      branch: "peer/main-x",
+      startPoint: git(root, "rev-parse", "HEAD"),
+    });
+    await removeWorktreeIfDone(root, wt);
+    expect(
+      await deleteMergedPeerBranch(
+        root,
+        "peer/main-x",
+        git(root, "rev-parse", "HEAD"),
+      ),
+    ).toBe(true);
+    expect(git(root, "branch", "--list", "peer/main-x")).toBe("");
+  });
+
+  it("refuses an unmerged peer branch", async () => {
+    const wt = await createWorktree(root, "1", {
+      branch: "peer/main-x",
+      startPoint: git(root, "rev-parse", "HEAD"),
+    });
+    await fs.writeFile(path.join(wt, "c.txt"), "c");
+    git(wt, "add", "c.txt");
+    git(wt, "commit", "-m", "peer work");
+    git(root, "worktree", "remove", "--force", wt);
+    expect(
+      await deleteMergedPeerBranch(
+        root,
+        "peer/main-x",
+        git(root, "rev-parse", "HEAD"),
+      ),
+    ).toBe(false);
+    expect(git(root, "branch", "--list", "peer/main-x")).toContain(
+      "peer/main-x",
+    );
+  });
+
+  it("refuses a branch name outside peer/", async () => {
+    expect(
+      await deleteMergedPeerBranch(
+        root,
+        "develop",
+        git(root, "rev-parse", "HEAD"),
+      ),
+    ).toBe(false);
+    expect(git(root, "branch", "--list", "develop")).toContain("develop");
+  });
+});
+
+describe("peer branches judged against the opener", () => {
+  it("reads a folder's HEAD, or null outside a repo", async () => {
+    expect(await headCommit(root)).toBe(git(root, "rev-parse", "HEAD"));
+    const bare = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-nogit-"));
+    try {
+      expect(await headCommit(bare)).toBeNull();
+    } finally {
+      await fs.rm(bare, { recursive: true, force: true });
+    }
+  });
+
+  it("picks a free branch name, adding -2, -3 when taken", async () => {
+    expect(await freePeerBranch(root, "peer/main-x")).toBe("peer/main-x");
+    git(root, "branch", "peer/main-x");
+    expect(await freePeerBranch(root, "peer/main-x")).toBe("peer/main-x-2");
+    git(root, "branch", "peer/main-x-2");
+    expect(await freePeerBranch(root, "peer/main-x")).toBe("peer/main-x-3");
+  });
+
+  it("keeps a peer worktree until its commits are in the opener's HEAD, then its branch goes from the opener's folder", async () => {
+    const opener = await createWorktree(root, "first");
+    await fs.writeFile(path.join(opener, "o.txt"), "o");
+    git(opener, "add", "o.txt");
+    git(opener, "commit", "-m", "opener work");
+    const peer = await createWorktree(root, "first-x", {
+      branch: "peer/first-x",
+      startPoint: git(opener, "rev-parse", "HEAD"),
+    });
+    await fs.writeFile(path.join(peer, "p.txt"), "p");
+    git(peer, "add", "p.txt");
+    git(peer, "commit", "-m", "peer work");
+    const before = await removeWorktreeIfDone(
+      root,
+      peer,
+      {},
+      git(opener, "rev-parse", "HEAD"),
+    );
+    expect(before).toMatchObject({ removed: false });
+    git(opener, "merge", "--ff-only", "peer/first-x");
+    const after = await removeWorktreeIfDone(
+      root,
+      peer,
+      {},
+      git(opener, "rev-parse", "HEAD"),
+    );
+    expect(after).toEqual({ removed: true });
+    expect(
+      await deleteMergedPeerBranch(
+        opener,
+        "peer/first-x",
+        git(opener, "rev-parse", "HEAD"),
+      ),
+    ).toBe(true);
+  });
+
+  it("an unchanged review worktree from the opener's HEAD is removed against it", async () => {
+    const opener = await createWorktree(root, "first");
+    await fs.writeFile(path.join(opener, "o.txt"), "o");
+    git(opener, "add", "o.txt");
+    git(opener, "commit", "-m", "opener work");
+    const head = git(opener, "rev-parse", "HEAD");
+    const peer = await createWorktree(root, "first-r", {
+      branch: "peer/first-r",
+      startPoint: head,
+    });
+    expect(await removeWorktreeIfDone(root, peer, {}, head)).toEqual({
+      removed: true,
+    });
+    expect(await deleteMergedPeerBranch(opener, "peer/first-r", head)).toBe(
+      true,
+    );
+  });
+});
+
+describe("dropFailedLaunchWorktree", () => {
+  it("leaves no worktree and no branch for a peer that never ran, from an opener ahead of the start point", async () => {
+    const opener = await createWorktree(root, "first");
+    await fs.writeFile(path.join(opener, "o.txt"), "o");
+    git(opener, "add", "o.txt");
+    git(opener, "commit", "-m", "opener work");
+    const head = git(opener, "rev-parse", "HEAD");
+    const peer = await createWorktree(root, "first-x", {
+      branch: "peer/first-x",
+      startPoint: head,
+    });
+    const result = await dropFailedLaunchWorktree(
+      root,
+      peer,
+      "peer/first-x",
+      head,
+    );
+    expect(result).toMatchObject({ removed: true });
+    await expect(fs.stat(peer)).rejects.toThrow();
+    expect(git(root, "branch", "--list", "peer/first-x")).toBe("");
+  });
+
+  it("removes a plain launch's worktree against the usual start point", async () => {
+    const wt = await createWorktree(root, "1");
+    expect(await dropFailedLaunchWorktree(root, wt)).toMatchObject({
+      removed: true,
+    });
+  });
+});
+
+describe("deleteMergedPeerBranch", () => {
+  async function peerWithWork(): Promise<{ opener: string; peer: string }> {
+    const opener = await createWorktree(root, "first");
+    const peer = await createWorktree(root, "first-x", {
+      branch: "peer/first-x",
+      startPoint: git(opener, "rev-parse", "HEAD"),
+    });
+    await fs.writeFile(path.join(peer, "p.txt"), "p");
+    git(peer, "add", "p.txt");
+    git(peer, "commit", "-m", "peer work");
+    return { opener, peer };
+  }
+
+  it("deletes a branch whose patches were cherry-picked into the opener's HEAD", async () => {
+    const { opener, peer } = await peerWithWork();
+    // the opener moved on, so the pick is a new commit, not the same one
+    await fs.writeFile(path.join(opener, "o.txt"), "o");
+    git(opener, "add", "o.txt");
+    git(opener, "commit", "-m", "opener work");
+    git(opener, "cherry-pick", "peer/first-x");
+    git(root, "worktree", "remove", "--force", peer);
+    const head = git(opener, "rev-parse", "HEAD");
+    expect(await deleteMergedPeerBranch(opener, "peer/first-x", head)).toBe(
+      true,
+    );
+    expect(git(root, "branch", "--list", "peer/first-x")).toBe("");
+  });
+
+  it("keeps a branch with work the opener's HEAD lacks", async () => {
+    const { opener, peer } = await peerWithWork();
+    git(root, "worktree", "remove", "--force", peer);
+    const head = git(opener, "rev-parse", "HEAD");
+    expect(await deleteMergedPeerBranch(opener, "peer/first-x", head)).toBe(
+      false,
+    );
+    expect(git(root, "branch", "--list", "peer/first-x")).toContain(
+      "peer/first-x",
+    );
+  });
+
+  it("never touches a branch outside peer/ or a target that is not a sha", async () => {
+    const head = git(root, "rev-parse", "HEAD");
+    git(root, "branch", "other");
+    expect(await deleteMergedPeerBranch(root, "other", head)).toBe(false);
+    expect(await deleteMergedPeerBranch(root, "peer/x", "develop")).toBe(false);
+    expect(git(root, "branch", "--list", "other")).toContain("other");
+  });
+
+  it("names the opener's branch when a worktree is judged against it", async () => {
+    const { opener, peer } = await peerWithWork();
+    const check = await worktreeCheck(
+      root,
+      peer,
+      git(opener, "rev-parse", "HEAD"),
+    );
+    expect(check).toEqual({
+      clean: false,
+      reason: "commits not merged into the opener's branch",
+    });
   });
 });

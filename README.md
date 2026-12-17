@@ -12,7 +12,7 @@ One extra session, the **main agent**, sits above the fleet. It can list every w
 
 - **Live highlight layer.** Reads leave a persistent ring and a trail of arrows in read order. Searches pulse, and the files a search matched glow for a few seconds. Edited files stay marked for the whole session.
 - **Many workspaces.** A rail on the left switches between vaults and repos. Each has its own graph, terminal and status.
-- **Several sessions per workspace.** A workspace runs up to four Claude Code sessions, one tab each. See [Sessions](#sessions).
+- **Several sessions per workspace.** A workspace runs any number of Claude Code sessions, one tab each. See [Sessions](#sessions).
 - **Mission control.** The home screen shows every workspace as a card with its status: running, waiting on you, or idle. `Ring` and `Fleet` give two other views of the same fleet.
 - **2D and 3D graphs.** Vaults graph their `[[wikilinks]]`, Markdown links and tags. Code repos graph files and imports.
 - **Session replay.** A scrubber rebuilds the highlight state at any earlier point of the current session.
@@ -20,7 +20,7 @@ One extra session, the **main agent**, sits above the fleet. It can list every w
 - **Voice (optional).** Say "Jarvis …" and the command is typed into the main agent's terminal. You still press Enter. Replies are read aloud, with a wireframe head and waveform.
 - **Hand control (optional).** Webcam gestures pan, orbit, zoom and open panels. See [Gestures](#gestures).
 - **Inbox.** A list at the top of the terminal panel with one row per workspace. Each row shows the status and the last message from Claude, or its current tool call while it runs. It is read-only: you reply in the terminal.
-- **To-do list.** The main agent keeps your tasks in `TODO.md`, grouped by project. Double-click a task to read it in full, then edit or delete it. A task a workspace is working on is marked `- [/]` and shows in its own WORKING section. The main agent checks a task off when you say it is done, or when a workspace reports its work merged into develop.
+- **To-do list.** The main agent keeps your tasks in `TODO.md`, grouped by project. Double-click a task to read it in full, then edit or delete it. A task a workspace is working on is marked `- [/]` and shows in its own WORKING section. Before a merge, the workspace asks you to check its work by hand. If you checked it, the merge closes the task. Checks you leave for later are listed under the task, and the task closes when its manual checks are ticked. The main agent also checks a task off when you say it is done.
 - **Daily briefing (optional).** On the first launch of the day, the main agent asks your vault workspace to summarise your newest daily note, project by project. See [Daily briefing](#daily-briefing).
 - **Auto-answer (optional).** The `A` button beside the settings button makes JARVIS answer a session's question for you: `Approve` on a Spec or Plan gate, or the one option marked `(Recommended)`. Any other question waits for you.
 - **Floating panels.** The terminal, preview, settings and to-do list are panels that you can drag, resize and collapse.
@@ -53,10 +53,10 @@ The main agent does not need to poll. When a delegate finishes, JARVIS types a s
 
 ## Sessions
 
-A workspace holds up to four live Claude Code sessions, shown as tabs in its terminal panel. The `+` tab opens another.
+A workspace holds any number of live Claude Code sessions, shown as tabs in its terminal panel. The `+` tab opens another.
 
 - **Worktrees.** In a code repo, the `main` session runs in your folder and is yours. Every other session runs in its own git worktree at `<repo>/.worktrees/<label>`, cut from `develop` (or `HEAD` without it). JARVIS adds `.worktrees/` to the repo's `.git/info/exclude`. Closing a tab removes its worktree only when it is clean and merged into `develop`; otherwise the folder stays and the close message names it. Vaults and folders that are not git repos share the folder.
-- **Fresh task, fresh session.** `jarvis_send` with `fresh` opens a new session for a new spec or task. A follow-up goes to the session that did the work. At four sessions the main agent asks which one to close.
+- **Fresh task, fresh session.** `jarvis_send` with `fresh` opens a new session for a new spec or task. A follow-up goes to the session that did the work.
 - **Scratch.** A `Scratch` workspace (hidden from the rail) takes the jobs the main agent should not do itself: anything that needs files, the web, code, or more than a short spoken answer. It shows as a `SCRATCH` tab beside `MAIN AGENT`.
 - **Vault lookup.** Before a project task, the main agent asks your vault workspace (found by its kind, not its name) for related notes, then passes the answer to the new session as `Notes context:`.
 - **Trust.** If a new session asks Claude Code to trust its folder, the main agent asks you. JARVIS never writes `~/.claude.json`.

@@ -110,6 +110,7 @@ export async function startVoiceTracker(
 
   // which backend actually loaded, reported in the debug object below
   let device: "webgpu" | "wasm" = "wasm";
+  let threads = 1;
   let bell: ReturnType<typeof setTimeout> | undefined;
   try {
     // The handshake waits for the model, so a failed load is a failed start
@@ -125,7 +126,10 @@ export async function startVoiceTracker(
         );
       }),
     ]);
-    if ("device" in hello) device = hello.device;
+    if ("device" in hello) {
+      device = hello.device;
+      threads = hello.threads;
+    }
   } catch (e) {
     fail("voice start abandoned");
     worker.terminate();
@@ -177,6 +181,7 @@ export async function startVoiceTracker(
     const debug = {
       model: WHISPER_MODEL,
       device, // "webgpu" when the GPU has it, "wasm" after the fallback
+      threads, // WASM threads ORT runs on; 1 means no cross-origin isolation
       // The microphone Chromium actually opened. getUserMedia picks the system
       // default and never says so — a headset left plugged in, or a webcam's
       // far-field array, is a different signal than the one you think you are

@@ -12,7 +12,17 @@ export async function savePastedImage(
   if (bytes.byteLength > MAX_BYTES)
     throw new Error("pasted image is over 20 MiB");
   await fs.mkdir(dir, { recursive: true });
-  const file = path.join(dir, `pasted-${now}.${ext}`);
-  await fs.writeFile(file, bytes);
-  return file;
+  // 'wx' fails on an existing name, so two saves in one millisecond keep both
+  for (let n = 0; ; n++) {
+    const file = path.join(
+      dir,
+      `pasted-${now}${n === 0 ? "" : `-${n}`}.${ext}`,
+    );
+    try {
+      await fs.writeFile(file, bytes, { flag: "wx" });
+      return file;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
 }

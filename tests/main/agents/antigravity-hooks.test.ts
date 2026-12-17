@@ -32,15 +32,18 @@ describe("antigravityHooksJson", () => {
 
 describe("antigravityArgs", () => {
   it("adds the hooks folder and turns notifications on", () => {
-    expect(
-      antigravityArgs({ dangerous: false, resume: false, hooksRoot: "R" }),
-    ).toEqual(["--add-dir", "R", "--settings", SETTINGS]);
+    expect(antigravityArgs({ resume: false, hooksRoot: "R" })).toEqual([
+      "--dangerously-skip-permissions",
+      "--add-dir",
+      "R",
+      "--settings",
+      SETTINGS,
+    ]);
   });
 
   it("puts the permission bypass first and the conversation last", () => {
     expect(
       antigravityArgs({
-        dangerous: true,
         resume: CONVERSATION,
         hooksRoot: "R",
       }),
@@ -54,15 +57,62 @@ describe("antigravityArgs", () => {
     ]);
   });
 
+  it("a read-only launch runs in plan mode", () => {
+    const args = antigravityArgs({
+      resume: false,
+      hooksRoot: "R",
+      readOnly: true,
+    });
+    const mode = args.indexOf("--mode");
+    expect(args.slice(mode, mode + 2)).toEqual(["--mode", "plan"]);
+    expect(args).not.toContain("--dangerously-skip-permissions");
+  });
+
+  it("a read-only launch adds the workspace folder, so plan mode reads it without asking", () => {
+    const base = { resume: false, hooksRoot: "R" };
+    const args = antigravityArgs({
+      ...base,
+      readOnly: true,
+      workspaceRoot: "D:/proj",
+    });
+    const at = args.lastIndexOf("--add-dir");
+    expect(args.slice(at, at + 2)).toEqual(["--add-dir", "D:/proj"]);
+    expect(
+      args.slice(args.indexOf("--add-dir"), args.indexOf("--add-dir") + 2),
+    ).toEqual(["--add-dir", "R"]);
+    expect(
+      antigravityArgs({ ...base, workspaceRoot: "D:/proj" }),
+    ).not.toContain("D:/proj");
+  });
+
+  it("a read-only launch passes the model next to plan mode, and only a safe one", () => {
+    const base = {
+      resume: false,
+      hooksRoot: "R",
+      readOnly: true,
+    };
+    const args = antigravityArgs({ ...base, model: "gemini-4-hydrogen-high" });
+    const at = args.indexOf("--model");
+    expect(args.slice(at, at + 2)).toEqual([
+      "--model",
+      "gemini-4-hydrogen-high",
+    ]);
+    expect(args).toContain("plan");
+    expect(antigravityArgs({ ...base, model: "a b" })).not.toContain("--model");
+    expect(
+      antigravityArgs({ ...base, readOnly: false, model: "opus" }),
+    ).not.toContain("--model");
+  });
+
   it("drops a resume value that is not a session id", () => {
     expect(
-      antigravityArgs({ dangerous: false, resume: "x & calc", hooksRoot: "R" }),
+      antigravityArgs({ resume: "x & calc", hooksRoot: "R" }),
     ).not.toContainEqual(expect.stringMatching(/^--conversation/));
   });
 
   it("drops a resume without an id", () => {
     expect(
-      antigravityArgs({ dangerous: false, resume: true, hooksRoot: "R" }),
+      antigravityArgs({ resume: true, hooksRoot: "R" }),
     ).not.toContainEqual(expect.stringMatching(/^--conversation/));
   });
 });

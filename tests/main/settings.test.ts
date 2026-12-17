@@ -365,6 +365,24 @@ describe("settings", () => {
     expect((await loadSettings(f)).panels.home.todos).toEqual(todos);
   });
 
+  it("keeps the progress panel's geometry", async () => {
+    const progress = { x: 5, y: 44, w: 520, h: 300, collapsed: false, z: 21 };
+    const f = await writeSettings({ panels: { workspace: { progress } } });
+    expect((await loadSettings(f)).panels.workspace.progress).toEqual(progress);
+  });
+
+  it("keeps a saved progressView and falls back to chips", async () => {
+    expect(
+      (await loadSettings(await writeSettings({ progressView: "flow" })))
+        .progressView,
+    ).toBe("flow");
+    expect(
+      (await loadSettings(await writeSettings({ progressView: "bogus" })))
+        .progressView,
+    ).toBe("chips");
+    expect(defaultSettings().progressView).toBe("chips");
+  });
+
   it("round-trips the window the panels were measured in", async () => {
     const f = await writeSettings({
       panelViewport: { width: 1536, height: 864 },
@@ -383,6 +401,104 @@ describe("settings", () => {
       panelViewport: { width: 0, height: 864 },
     });
     expect((await loadSettings(bad)).panelViewport).toBeUndefined();
+  });
+
+  it("keeps the task view width a valid number", async () => {
+    expect(
+      (await loadSettings(await writeSettings({ viewWidth: 500 }))).viewWidth,
+    ).toBe(500);
+  });
+
+  it("drops a junk task view width", async () => {
+    for (const viewWidth of ["500", -5, 0, null]) {
+      const f = await writeSettings({ viewWidth });
+      expect((await loadSettings(f)).viewWidth).toBeUndefined();
+    }
+  });
+
+  it("keeps a valid message box size", async () => {
+    const f1 = await tmpFile();
+    await saveSettings(f1, {
+      ...defaultSettings(),
+      messageBoxSize: { width: 500, height: 400 },
+    });
+    expect((await loadSettings(f1)).messageBoxSize).toEqual({
+      width: 500,
+      height: 400,
+    });
+
+    const f2 = await tmpFile();
+    await saveSettings(f2, {
+      ...defaultSettings(),
+      messageBoxSize: { width: 500 },
+    });
+    const loaded = (await loadSettings(f2)).messageBoxSize;
+    expect(loaded).toEqual({ width: 500 });
+    expect("height" in loaded!).toBe(false);
+  });
+
+  it("drops a junk message box width", async () => {
+    for (const messageBoxSize of [
+      { width: "500" },
+      { width: 0, height: 300 },
+      null,
+      "x",
+    ]) {
+      const f = await writeSettings({ messageBoxSize });
+      expect((await loadSettings(f)).messageBoxSize).toBeUndefined();
+    }
+  });
+
+  it("drops only a junk message box height", async () => {
+    const f = await writeSettings({
+      messageBoxSize: { width: 500, height: -1 },
+    });
+    const loaded = (await loadSettings(f)).messageBoxSize;
+    expect(loaded).toEqual({ width: 500 });
+    expect("height" in loaded!).toBe(false);
+  });
+
+  it("keeps message box offsets", async () => {
+    const f = await tmpFile();
+    await saveSettings(f, {
+      ...defaultSettings(),
+      messageBoxSize: { width: 500, height: 400, offsetX: 30, offsetY: -40 },
+    });
+    expect((await loadSettings(f)).messageBoxSize).toEqual({
+      width: 500,
+      height: 400,
+      offsetX: 30,
+      offsetY: -40,
+    });
+  });
+
+  it("drops only a junk offset", async () => {
+    const f = await writeSettings({
+      messageBoxSize: { width: 500, offsetX: -5, offsetY: "x" },
+    });
+    const loaded = (await loadSettings(f)).messageBoxSize;
+    expect(loaded).toEqual({ width: 500 });
+    expect("offsetX" in loaded!).toBe(false);
+    expect("offsetY" in loaded!).toBe(false);
+  });
+
+  it("omits zero offsets", async () => {
+    const f = await writeSettings({
+      messageBoxSize: { width: 500, offsetX: 0, offsetY: 0 },
+    });
+    const loaded = (await loadSettings(f)).messageBoxSize;
+    expect(loaded).toEqual({ width: 500 });
+    expect("offsetX" in loaded!).toBe(false);
+    expect("offsetY" in loaded!).toBe(false);
+  });
+
+  it("keeps an offset with a junk height", async () => {
+    const f = await writeSettings({
+      messageBoxSize: { width: 500, height: -1, offsetY: 12 },
+    });
+    const loaded = (await loadSettings(f)).messageBoxSize;
+    expect(loaded).toEqual({ width: 500, offsetY: 12 });
+    expect("height" in loaded!).toBe(false);
   });
 
   it("drops a panel with a non-finite coordinate", async () => {
@@ -509,5 +625,36 @@ describe("settings", () => {
     const s = await loadSettings(file);
     expect(s.headColor).toBeUndefined();
     expect(Object.keys(s.headMouths ?? {})).toEqual(["ok"]);
+  });
+});
+
+describe("maxTabs", () => {
+  it("defaults to 3, including when the file is missing", async () => {
+    expect(defaultSettings().maxTabs).toBe(3);
+    const missing = path.join(
+      await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-settings-")),
+      "none.json",
+    );
+    expect((await loadSettings(missing)).maxTabs).toBe(3);
+  });
+
+  it("loads a valid maxTabs", async () => {
+    for (const n of [1, 5, 10]) {
+      const s = await loadSettings(await writeSettings({ maxTabs: n }));
+      expect(s.maxTabs).toBe(n);
+    }
+  });
+
+  it("rejects an invalid maxTabs", async () => {
+    for (const bad of [0, 11, 3.5, "5", null]) {
+      const s = await loadSettings(await writeSettings({ maxTabs: bad }));
+      expect(s.maxTabs).toBe(3);
+    }
+  });
+
+  it("survives a save and load", async () => {
+    const file = await tmpFile();
+    await saveSettings(file, { ...defaultSettings(), maxTabs: 7 });
+    expect((await loadSettings(file)).maxTabs).toBe(7);
   });
 });

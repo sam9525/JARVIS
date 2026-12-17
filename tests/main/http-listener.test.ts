@@ -1,12 +1,17 @@
 import { describe, it, expect, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createAntigravityAdapter } from "../../src/main/agents/antigravity";
+import { createAntigravityEnrich } from "../../src/main/agents/antigravity-transcript";
 import * as textQuestion from "../../src/main/text-question-mapper";
 import * as agents from "../../src/main/agents";
 import type { AgentAdapter } from "../../src/main/agents";
 import type { AddressInfo } from "node:net";
-import { startListener } from "../../src/main/http-listener";
+import { runMappers, startListener } from "../../src/main/http-listener";
 import type { StatusEvent, ToolEvent, Workspace } from "../../src/shared/types";
 import { buildWorkspaces } from "../../src/main/workspaces";
+import type { PipelineSignal } from "../../src/main/pipeline-mapper";
 import type { DeliveredResult } from "../../src/main/orchestrate";
 
 const workspaces: Workspace[] = buildWorkspaces("D:\\vault", []);
@@ -39,20 +44,43 @@ function stubOrchestrator() {
     },
     say(text: string) {
       this.says.push(text);
-      return { ok: true as const };
+      return { ok: true as const, muted: true };
+    },
+    previews: [] as string[],
+    preview(path: string) {
+      this.previews.push(path);
+      return Promise.resolve({ ok: true as const });
     },
     launches: [] as Array<[string, string | undefined]>,
     resumes: [] as boolean[],
     agents: [] as Array<string | undefined>,
-    launch(workspace: string, label?: string, resume = false, agent?: string) {
+    prompts: [] as Array<string | undefined>,
+    models: [] as Array<string | undefined>,
+    launch(
+      workspace: string,
+      label?: string,
+      resume = false,
+      agent?: string,
+      prompt?: string,
+      model?: string,
+    ) {
+      this.models.push(model);
       this.launches.push([workspace, label]);
+      this.prompts.push(prompt);
       this.resumes.push(resume);
       this.agents.push(agent);
       return Promise.resolve({ ok: true as const, session: "1" });
     },
     trusts: [] as Array<[string, boolean, string | undefined]>,
-    trust(workspace: string, accept: boolean, session?: string) {
+    trustAgents: [] as Array<string | undefined>,
+    trust(
+      workspace: string,
+      accept: boolean,
+      session?: string,
+      agent?: string,
+    ) {
       this.trusts.push([workspace, accept, session]);
+      this.trustAgents.push(agent);
       return Promise.resolve({ ok: true as const });
     },
     closes: [] as Array<[string, string]>,
@@ -234,6 +262,46 @@ describe("startListener", () => {
     expect(statuses).toHaveLength(0);
     close();
   });
+
+  it("keeps multi-byte text intact across socket chunks", async () => {
+    const statuses: StatusEvent[] = [];
+    const { port, close } = await start(
+      () => {
+        /* no-op */
+      },
+      (s) => statuses.push(s),
+    );
+    const message = "你好é😀".repeat(40_000); // ~400 KB, many chunks
+    await post(port, {
+      session_id: "s1",
+      cwd: "D:\\vault",
+      hook_event_name: "Stop",
+      last_assistant_message: message,
+    });
+    expect(statuses).toHaveLength(1);
+    expect((statuses[0] as { message?: string }).message).toBe(message);
+    close();
+  });
+
+  it("counts the size cap in bytes, not characters", async () => {
+    const statuses: unknown[] = [];
+    const { port, close } = await start(
+      () => {
+        /* no-op */
+      },
+      (s) => statuses.push(s),
+    );
+    // 600k characters, but 1.8 MB of UTF-8
+    const body = JSON.stringify({
+      session_id: "s1",
+      cwd: "D:\\vault",
+      hook_event_name: "Stop",
+      last_assistant_message: "你".repeat(600_000),
+    });
+    await postRaw(port, body).catch(() => null);
+    expect(statuses).toHaveLength(0);
+    close();
+  });
 });
 
 describe("orchestrate routes", () => {
@@ -293,7 +361,11 @@ describe("orchestrate routes", () => {
     );
     expect(await res.json()).toEqual({ ok: true });
     expect(orch.sends).toEqual([
-      ["AeroGraph", "fix it", { session: undefined, fresh: false }],
+      [
+        "AeroGraph",
+        "fix it",
+        { session: undefined, fresh: false, followUp: false },
+      ],
     ]);
     close();
   });
@@ -319,7 +391,28 @@ describe("orchestrate routes", () => {
       session: "2",
       worktree: "D:\\a\\.wt\\2",
     });
-    expect(orch.sends).toEqual([["A", "p", { session: "2", fresh: true }]]);
+    expect(orch.sends).toEqual([
+      ["A", "p", { session: "2", fresh: true, followUp: false }],
+    ]);
+    close();
+  });
+
+  it("send passes a model string through", async () => {
+    const { port, orch, close } = await start(() => {
+      /* no-op */
+    });
+    await post(
+      port,
+      "/orchestrate/send",
+      JSON.stringify({
+        workspace: "A",
+        prompt: "p",
+        fresh: true,
+        model: "haiku",
+      }),
+      { "x-jarvis": "1" },
+    );
+    expect(orch.sends[0][2]).toHaveProperty("model", "haiku");
     close();
   });
 
@@ -358,7 +451,16 @@ describe("orchestrate routes", () => {
       { "x-jarvis": "1" },
     );
     expect(orch.sends).toEqual([
-      ["AeroGraph", "p", { session: undefined, fresh: true, label: "tabs" }],
+      [
+        "AeroGraph",
+        "p",
+        {
+          session: undefined,
+          fresh: true,
+          label: "tabs",
+          followUp: false,
+        },
+      ],
     ]);
     close();
   });
@@ -376,8 +478,30 @@ describe("orchestrate routes", () => {
         { "x-jarvis": "1" },
       );
       expect(orch.sends).toEqual([
-        ["A", "p", { session: undefined, fresh: false }],
+        ["A", "p", { session: undefined, fresh: false, followUp: false }],
       ]);
+      close();
+    },
+  );
+
+  it.each([
+    [true, true],
+    ["true", false],
+    [1, false],
+    [null, false],
+  ])(
+    "send's followUp %s reaches send opts as %s",
+    async (followUp, expected) => {
+      const { port, orch, close } = await start(() => {
+        /* no-op */
+      });
+      await post(
+        port,
+        "/orchestrate/send",
+        JSON.stringify({ workspace: "A", prompt: "p", followUp }),
+        { "x-jarvis": "1" },
+      );
+      expect(orch.sends[0][2]).toHaveProperty("followUp", expected);
       close();
     },
   );
@@ -393,7 +517,7 @@ describe("orchestrate routes", () => {
       { "x-jarvis": "1" },
     );
     expect(orch.sends).toEqual([
-      ["A", "p", { session: undefined, fresh: false }],
+      ["A", "p", { session: undefined, fresh: false, followUp: false }],
     ]);
     close();
   });
@@ -402,7 +526,7 @@ describe("orchestrate routes", () => {
     const { port, orch, close } = await start(() => {
       /* no-op */
     });
-    orch.sendResult = { ok: false, error: "A has 4 sessions" };
+    orch.sendResult = { ok: false, error: "spawn ENOENT" };
     const res = await post(
       port,
       "/orchestrate/send",
@@ -412,7 +536,7 @@ describe("orchestrate routes", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       ok: false,
-      error: "A has 4 sessions",
+      error: "spawn ENOENT",
     });
     close();
   });
@@ -447,7 +571,8 @@ describe("orchestrate routes", () => {
         },
         send: () => Promise.resolve({ ok: true as const }),
         watch: () => Promise.resolve(null),
-        say: () => ({ ok: true as const }),
+        say: () => ({ ok: true as const, muted: false }),
+        preview: () => Promise.resolve({ ok: true as const }),
         todos: () => Promise.resolve(null),
         launch: () => Promise.resolve({ ok: true as const, session: "1" }),
         trust: () => Promise.resolve({ ok: true as const }),
@@ -529,25 +654,70 @@ describe("orchestrate routes added in v0.4.1", () => {
     s.close();
   });
 
+  // IncomingMessage "close" fires once the body is read, so listening on the
+  // request released every watch at once
+  it("keeps a watch parked after its body is read, until a finish resolves it", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    let signal: AbortSignal | undefined;
+    let finish: (f: unknown) => void = () => {
+      /* set below */
+    };
+    s.orch.watch = (_secs?: number, sig?: AbortSignal) => {
+      signal = sig;
+      return new Promise((resolve) => {
+        finish = resolve as (f: unknown) => void;
+      }) as never;
+    };
+    const pending = call(s.port, "/orchestrate/watch", {});
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    await new Promise((r) => setTimeout(r, 300));
+    expect(signal?.aborted).toBe(false);
+    finish({ workspace: "AeroGraph", message: "late" });
+    expect(await (await pending).json()).toEqual({
+      workspace: "AeroGraph",
+      message: "late",
+    });
+    s.close();
+  });
+
   it("say forwards the text", async () => {
     const s = await start(() => {
       /* no-op */
     });
     const res = await call(s.port, "/orchestrate/say", { text: "all green" });
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toEqual({ ok: true, muted: true });
     expect(s.orch.says).toEqual(["all green"]);
     s.close();
   });
 
-  it("both refuse a request without the x-jarvis header", async () => {
+  it("preview forwards the path", async () => {
     const s = await start(() => {
       /* no-op */
     });
-    for (const path of ["/orchestrate/watch", "/orchestrate/say"]) {
+    const res = await call(s.port, "/orchestrate/preview", {
+      path: "C:\\notes\\a.md",
+    });
+    expect(await res.json()).toEqual({ ok: true });
+    expect(s.orch.previews).toEqual(["C:\\notes\\a.md"]);
+    s.close();
+  });
+
+  it("all refuse a request without the x-jarvis header", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    for (const path of [
+      "/orchestrate/watch",
+      "/orchestrate/say",
+      "/orchestrate/preview",
+    ]) {
       const res = await call(s.port, path, {}, {});
       expect(res.status).toBe(403);
     }
     expect(s.orch.says).toEqual([]);
+    expect(s.orch.previews).toEqual([]);
     expect(s.orch.watchCalls).toEqual([]);
     s.close();
   });
@@ -807,6 +977,32 @@ describe("/orchestrate/launch", () => {
     s.close();
   });
 
+  it("forwards a model string and drops a non-string one", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    for (const model of ["sonnet", 5]) {
+      await call(s.port, JSON.stringify({ workspace: "AeroGraph", model }), {
+        "x-jarvis": "1",
+      });
+    }
+    expect(s.orch.models).toEqual(["sonnet", undefined]);
+    s.close();
+  });
+
+  it("forwards a prompt and drops a non-string one", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    for (const prompt of ["do x", 7, null]) {
+      await call(s.port, JSON.stringify({ workspace: "AeroGraph", prompt }), {
+        "x-jarvis": "1",
+      });
+    }
+    expect(s.orch.prompts).toEqual(["do x", undefined, undefined]);
+    s.close();
+  });
+
   it("needs the x-jarvis header like every orchestrate route", async () => {
     const s = await start(() => {
       /* no-op */
@@ -862,16 +1058,36 @@ describe("/orchestrate/trust", () => {
     s.close();
   });
 
-  it("reads anything but a literal true as a decline", async () => {
+  it("forwards codex or antigravity as the agent, and nothing else", async () => {
     const s = await start(() => {
       /* no-op */
     });
-    await call(
+    for (const agent of ["antigravity", "codex", "claude", 7])
+      await call(
+        s.port,
+        { workspace: "New", accept: true, agent },
+        { "x-jarvis": "1" },
+      );
+    expect(s.orch.trustAgents).toEqual([
+      "antigravity",
+      "codex",
+      undefined,
+      undefined,
+    ]);
+    s.close();
+  });
+
+  it("refuses an accept that is not a boolean and answers nothing", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    const res = await call(
       s.port,
       { workspace: "New", accept: "yes" },
       { "x-jarvis": "1" },
     );
-    expect(s.orch.trusts).toEqual([["New", false, undefined]]);
+    expect((await res.json()).ok).toBe(false);
+    expect(s.orch.trusts).toEqual([]);
     s.close();
   });
 
@@ -1218,6 +1434,61 @@ describe("the auto-answer reply", () => {
     expect((seen[0] as { source: string }).source).toBe("text");
   });
 
+  async function startTextSink() {
+    const asks: Array<{ questions: unknown[] }> = [];
+    const texts: Array<{ p: unknown; reply: string }> = [];
+    const server = startListener(
+      0,
+      () => {
+        /* no-op */
+      },
+      () => {
+        /* no-op */
+      },
+      () => workspaces,
+      stubOrchestrator(),
+      (p) => asks.push(p),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (p, reply) => texts.push({ p, reply }),
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    return { port, asks, texts, close: () => server.close() };
+  }
+
+  it("hands a plain-text question to onTextQuestion and not onAsk", async () => {
+    const s = await startTextSink();
+    await post(s.port, {
+      session_id: "s1",
+      cwd: "D:\\vault",
+      hook_event_name: "Stop",
+      last_assistant_message: "Which one?\n\n1. Fast\n2. Safe",
+    });
+    s.close();
+    expect(s.asks).toHaveLength(0);
+    expect(s.texts).toHaveLength(1);
+    expect(s.texts[0].reply).toBe("Which one?\n\n1. Fast\n2. Safe");
+    expect((s.texts[0].p as { source: string }).source).toBe("text");
+  });
+
+  it("still sends a text clear to onAsk when onTextQuestion exists", async () => {
+    const s = await startTextSink();
+    await post(s.port, {
+      session_id: "s1",
+      cwd: "D:\\vault",
+      hook_event_name: "Stop",
+      last_assistant_message: "Done.",
+    });
+    s.close();
+    expect(s.texts).toHaveLength(0);
+    expect(s.asks).toHaveLength(1);
+    expect(s.asks[0]).toMatchObject({ source: "text", questions: [] });
+  });
+
   it("still reports status when the text mapper throws", async () => {
     const spy = vi
       .spyOn(textQuestion, "mapTextQuestion")
@@ -1241,6 +1512,70 @@ describe("the auto-answer reply", () => {
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
     expect(statuses).toHaveLength(1);
+  });
+});
+
+describe("the Haiku rewrite hand-off", () => {
+  const question = "Which one?\n\n1. Fast\n2. Safe";
+  const stop = (message: string) => ({
+    session_id: "s1",
+    cwd: "D:\\vault",
+    hook_event_name: "Stop",
+    last_assistant_message: message,
+  });
+  const sinks = () => {
+    const asks: unknown[] = [];
+    const textQuestions: Array<[unknown, string]> = [];
+    return {
+      asks,
+      textQuestions,
+      onEvent: () => undefined,
+      onStatus: () => undefined,
+      onAsk: (p: unknown) => asks.push(p),
+      onTextQuestion: (p: unknown, reply: string) =>
+        textQuestions.push([p, reply]),
+      getWorkspaces: () => workspaces,
+    };
+  };
+
+  it("a Stop with a plain-text question calls onTextQuestion with the prompt and last_assistant_message", async () => {
+    const textQuestions: Array<[unknown, string]> = [];
+    const asks: unknown[] = [];
+    const server = startListener(
+      0,
+      () => undefined,
+      () => undefined,
+      () => workspaces,
+      stubOrchestrator(),
+      (p) => asks.push(p),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (p, reply) => textQuestions.push([p, reply]),
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    await post(port, stop(question));
+    await vi.waitFor(() => expect(textQuestions).toHaveLength(1));
+    server.close();
+    expect(asks).toHaveLength(0);
+    expect(textQuestions[0][0]).toMatchObject({ source: "text" });
+    expect(textQuestions[0][1]).toBe(question);
+  });
+
+  it("a Stop that ends on a statement does not call onTextQuestion", () => {
+    const s = sinks();
+    runMappers(stop("Done."), s, { askPanel: true, offered: false });
+    expect(s.asks).toHaveLength(1);
+    expect(s.textQuestions).toEqual([]);
+  });
+
+  it("onTextQuestion is not called when askPanel is false", () => {
+    const s = sinks();
+    runMappers(stop(question), s, { askPanel: false, offered: false });
+    expect(s.textQuestions).toEqual([]);
   });
 });
 
@@ -1337,6 +1672,35 @@ describe("startListener with an agent tag", () => {
     expect(autoAnswer).toHaveBeenCalledTimes(1);
   });
 
+  const agyBody = (commandLine: string) => ({
+    hookEventName: "PreToolUse",
+    toolCall: { name: "run_command", args: { CommandLine: commandLine } },
+    cwd: "D:\\vault",
+    jarvis_session: workspaces[0].id,
+    jarvis_agent: "antigravity",
+  });
+
+  it("answers an antigravity event with autoAnswer's reply", async () => {
+    const answer = { decision: "allow" };
+    const s = await startTagged(() => answer);
+    const res = await post(s.port, agyBody("Get-ChildItem"));
+    expect(JSON.parse(await res.text())).toEqual(answer);
+    s.close();
+  });
+
+  it("does not map a denied antigravity event", async () => {
+    const s = await startTagged(() => ({ decision: "deny", reason: "x" }));
+    const res = await post(s.port, agyBody("Select-String foo"));
+    expect(JSON.parse(await res.text())).toEqual({
+      decision: "deny",
+      reason: "x",
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    s.close();
+    expect(s.events).toHaveLength(0);
+    expect(s.statuses).toHaveLength(0);
+  });
+
   it("opens the panel for the same Stop tagged claude", async () => {
     const s = await startTagged();
     await post(s.port, { ...codexStop, jarvis_agent: "claude" });
@@ -1378,7 +1742,6 @@ describe("startListener with an adapter's optional members", () => {
     const stub: AgentAdapter = {
       id: "antigravity",
       features: {
-        transcript: false,
         askPanel: false,
         permissionCard: false,
         statusLine: false,
@@ -1512,5 +1875,633 @@ describe("startListener with an adapter's optional members", () => {
     await vi.waitFor(() => expect(s.hooks).toHaveLength(1));
     s.close();
     expect(s.hooks[0]).toEqual([key, "Stop"]);
+  });
+});
+
+describe("startListener with a real Antigravity Stop", () => {
+  const demo = buildWorkspaces("D:\\vault", [
+    { name: "demo", path: "D:\\work\\demo" },
+  ]);
+  const realAgentById = agents.agentById;
+  const stopBody = JSON.parse(
+    readFileSync(
+      path.join(__dirname, "..", "fixtures", "antigravity", "stop-real.json"),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+
+  // The transcript lives under a temp home, so the real enrich reads it.
+  async function idleStatusesOf(
+    answer: string,
+    fields: Record<string, unknown> = {},
+  ) {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "agy-home-"));
+    const logs = path.join(
+      home,
+      ".gemini",
+      "antigravity-cli",
+      "brain",
+      String(stopBody.conversationId),
+      ".system_generated",
+      "logs",
+    );
+    await fs.mkdir(logs, { recursive: true });
+    const transcriptPath = path.join(logs, "transcript_full.jsonl");
+    await fs.writeFile(
+      transcriptPath,
+      [
+        { type: "USER_INPUT", content: "<USER_REQUEST>x</USER_REQUEST>" },
+        { type: "PLANNER_RESPONSE", content: answer },
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n") + "\n",
+    );
+    const adapter = createAntigravityAdapter({
+      locate: () => Promise.resolve(null),
+      enrich: createAntigravityEnrich(home),
+    });
+    const spy = vi
+      .spyOn(agents, "agentById")
+      .mockImplementation((id) =>
+        id === "antigravity" ? adapter : realAgentById(id),
+      );
+    const statuses: StatusEvent[] = [];
+    const server = startListener(
+      0,
+      () => undefined,
+      (s) => statuses.push(s),
+      () => demo,
+      stubOrchestrator(),
+    );
+    try {
+      await new Promise((r) => server.once("listening", r));
+      const { port } = server.address() as AddressInfo;
+      await post(port, { ...stopBody, transcriptPath, ...fields });
+      await vi.waitFor(() =>
+        expect(statuses.some((s) => s.kind === "idle")).toBe(true),
+      );
+      return statuses.filter((s) => s.kind === "idle");
+    } finally {
+      server.close();
+      spy.mockRestore();
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  }
+
+  it("ends the tab's turn as finished with the transcript's answer", async () => {
+    expect(await idleStatusesOf("pong")).toEqual([
+      expect.objectContaining({
+        sessionKey: "d:/work/demo#agy",
+        ended: "finished",
+        message: "pong",
+      }),
+    ]);
+  });
+
+  it("ends it as a question when the answer asks one", async () => {
+    expect(await idleStatusesOf("Hello! How can I help you today?")).toEqual([
+      expect.objectContaining({ ended: "question" }),
+    ]);
+  });
+
+  it("ends it as failed on an error, and with no finish when cancelled", async () => {
+    expect(await idleStatusesOf("pong", { error: "boom" })).toEqual([
+      expect.objectContaining({
+        sessionKey: "d:/work/demo#agy",
+        ended: "failed",
+      }),
+    ]);
+    const [cancelled] = await idleStatusesOf("pong", {
+      terminationReason: "USER_CANCELED",
+    });
+    expect(cancelled.sessionKey).toBe("d:/work/demo#agy");
+    expect(cancelled.ended).toBeUndefined();
+    expect(cancelled.message).toBeUndefined();
+  });
+});
+
+describe("/peer routes", () => {
+  const PARENT = "d:/aero#first";
+
+  function peerStub() {
+    return {
+      opens: [] as Array<[string, string, string, string, string]>,
+      waits: [] as Array<[string, string, number | undefined]>,
+      closes: [] as Array<[string, string]>,
+      trusts: [] as Array<[string, string, boolean]>,
+      signal: undefined as AbortSignal | undefined,
+      canOpenPeers: (key: string) => key === PARENT,
+      trust(caller: string, agent: "antigravity", accept: boolean) {
+        this.trusts.push([caller, agent, accept]);
+        return Promise.resolve({ ok: true });
+      },
+      open(
+        parent: string,
+        agent: string,
+        label: string,
+        prompt: string,
+        role: string,
+      ) {
+        this.opens.push([parent, agent, label, prompt, role]);
+        return Promise.resolve({ ok: true, peer: `${PARENT}-review-claude` });
+      },
+      wait(
+        parent: string,
+        peer: string,
+        secs: number | undefined,
+        signal: AbortSignal,
+      ): Promise<unknown> {
+        this.waits.push([parent, peer, secs]);
+        this.signal = signal;
+        return Promise.resolve({ message: "LGTM", ended: "finished" });
+      },
+      close(parent: string, peer: string) {
+        this.closes.push([parent, peer]);
+        return Promise.resolve({ ok: true });
+      },
+    };
+  }
+
+  async function startPeers() {
+    const peers = peerStub();
+    const tokenKeys: Record<string, string> = {
+      "tok-parent": PARENT,
+      "tok-other": "d:/aero#other",
+    };
+    const server = startListener(
+      0,
+      () => undefined,
+      () => undefined,
+      () => workspaces,
+      stubOrchestrator(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      peers,
+      undefined,
+      undefined,
+      undefined,
+      (token) => tokenKeys[token],
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    return { port, peers, close: () => server.close() };
+  }
+
+  const call = (
+    port: number,
+    route: string,
+    body: unknown,
+    headers: Record<string, string> = {
+      "x-jarvis": "1",
+      "x-jarvis-session": PARENT,
+    },
+    signal?: AbortSignal,
+  ) =>
+    fetch(`http://127.0.0.1:${port}${route}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+      signal,
+    });
+
+  it("refuses a missing, unknown or main-agent session header with 403", async () => {
+    const s = await startPeers();
+    const body = { agent: "claude", label: "", prompt: "p" };
+    const missing = await call(s.port, "/peer/open", body, { "x-jarvis": "1" });
+    const unknown = await call(s.port, "/peer/open", body, {
+      "x-jarvis": "1",
+      "x-jarvis-session": "d:/aero#nope",
+    });
+    const main = await call(s.port, "/peer/open", body, {
+      "x-jarvis": "1",
+      "x-jarvis-session": "main-agent",
+    });
+    const noJarvis = await call(s.port, "/peer/open", body, {
+      "x-jarvis-session": PARENT,
+    });
+    expect([missing, unknown, main, noJarvis].map((r) => r.status)).toEqual([
+      403, 403, 403, 403,
+    ]);
+    expect(s.peers.opens).toEqual([]);
+    s.close();
+  });
+
+  describe("/peer/trust", () => {
+    const withToken = (token?: string) => ({
+      "x-jarvis": "1",
+      "x-jarvis-session": PARENT,
+      ...(token ? { "x-jarvis-token": token } : {}),
+    });
+
+    it("hands the caller's key to peers.trust and not to close", async () => {
+      const s = await startPeers();
+      const res = await call(
+        s.port,
+        "/peer/trust",
+        { agent: "antigravity", accept: true },
+        withToken("tok-parent"),
+      );
+      expect(await res.json()).toEqual({ ok: true });
+      expect(s.peers.trusts).toEqual([[PARENT, "antigravity", true]]);
+      expect(s.peers.closes).toEqual([]);
+      s.close();
+    });
+
+    it("refuses a missing token or one of another session with 403", async () => {
+      const s = await startPeers();
+      const body = { agent: "antigravity", accept: true };
+      const missing = await call(s.port, "/peer/trust", body, withToken());
+      const other = await call(
+        s.port,
+        "/peer/trust",
+        body,
+        withToken("tok-other"),
+      );
+      const unknown = await call(
+        s.port,
+        "/peer/trust",
+        body,
+        withToken("tok-nope"),
+      );
+      expect([missing, other, unknown].map((r) => r.status)).toEqual([
+        403, 403, 403,
+      ]);
+      expect(s.peers.trusts).toEqual([]);
+      s.close();
+    });
+
+    it("refuses an agent other than antigravity and a non-boolean accept", async () => {
+      const s = await startPeers();
+      const agent = await call(
+        s.port,
+        "/peer/trust",
+        { agent: "codex", accept: true },
+        withToken("tok-parent"),
+      );
+      const accept = await call(
+        s.port,
+        "/peer/trust",
+        { agent: "antigravity", accept: "true" },
+        withToken("tok-parent"),
+      );
+      expect(await agent.json()).toMatchObject({ ok: false });
+      expect(await accept.json()).toMatchObject({ ok: false });
+      expect(s.peers.trusts).toEqual([]);
+      s.close();
+    });
+
+    it("refuses a session that cannot open peers with 403", async () => {
+      const s = await startPeers();
+      const res = await call(
+        s.port,
+        "/peer/trust",
+        { agent: "antigravity", accept: true },
+        { ...withToken("tok-parent"), "x-jarvis-session": "d:/aero#nope" },
+      );
+      expect(res.status).toBe(403);
+      s.close();
+    });
+  });
+
+  it("open hands the caller's key to peers.open", async () => {
+    const s = await startPeers();
+    const res = await call(s.port, "/peer/open", {
+      agent: "antigravity",
+      label: "x",
+      prompt: "Review.",
+    });
+    expect(await res.json()).toEqual({
+      ok: true,
+      peer: `${PARENT}-review-claude`,
+    });
+    expect(s.peers.opens).toEqual([
+      [PARENT, "antigravity", "x", "Review.", "review"],
+    ]);
+    s.close();
+  });
+
+  it("open accepts a codex build", async () => {
+    const s = await startPeers();
+    await call(s.port, "/peer/open", {
+      agent: "codex",
+      role: "build",
+      prompt: "Build.",
+    });
+    expect(s.peers.opens).toEqual([[PARENT, "codex", "", "Build.", "build"]]);
+    s.close();
+  });
+
+  it("open refuses an unknown agent or role", async () => {
+    const s = await startPeers();
+    const agent = await call(s.port, "/peer/open", {
+      agent: "gpt",
+      prompt: "Review.",
+    });
+    const role = await call(s.port, "/peer/open", {
+      agent: "codex",
+      role: "merge",
+      prompt: "Review.",
+    });
+    expect(await agent.json()).toMatchObject({ ok: false });
+    expect(await role.json()).toMatchObject({ ok: false });
+    expect(s.peers.opens).toEqual([]);
+    s.close();
+  });
+
+  it("wait forwards the peer and timeout and answers the finish", async () => {
+    const s = await startPeers();
+    const res = await call(s.port, "/peer/wait", {
+      peer: "d:/aero#p",
+      timeout_seconds: 30,
+    });
+    expect(await res.json()).toEqual({ message: "LGTM", ended: "finished" });
+    expect(s.peers.waits).toEqual([[PARENT, "d:/aero#p", 30]]);
+    s.close();
+  });
+
+  it("wait leaves an absent timeout to the peer's role", async () => {
+    const s = await startPeers();
+    await call(s.port, "/peer/wait", { peer: "d:/aero#p" });
+    await call(s.port, "/peer/wait", {
+      peer: "d:/aero#p",
+      timeout_seconds: null,
+    });
+    expect(s.peers.waits.map((w) => w[2])).toEqual([undefined, undefined]);
+    s.close();
+  });
+
+  it("aborts the parked wait when the client hangs up", async () => {
+    const s = await startPeers();
+    s.peers.wait = function (_p, _peer, _secs, signal) {
+      this.signal = signal;
+      return new Promise<never>(() => {
+        /* parks: the finish never arrives */
+      });
+    };
+    const ctl = new AbortController();
+    const hangup = call(
+      s.port,
+      "/peer/wait",
+      { peer: "d:/aero#p" },
+      undefined,
+      ctl.signal,
+    ).catch(() => undefined);
+    await vi.waitFor(() => expect(s.peers.signal).toBeDefined());
+    expect(s.peers.signal?.aborted).toBe(false);
+    ctl.abort();
+    await hangup;
+    await vi.waitFor(() => expect(s.peers.signal?.aborted).toBe(true));
+    s.close();
+  });
+
+  it("close hands the caller's key and the peer to peers.close", async () => {
+    const s = await startPeers();
+    const res = await call(s.port, "/peer/close", { peer: "d:/aero#p" });
+    expect(await res.json()).toEqual({ ok: true });
+    expect(s.peers.closes).toEqual([[PARENT, "d:/aero#p"]]);
+    s.close();
+  });
+});
+
+describe("the pipeline sink", () => {
+  const specSkill = {
+    session_id: "s1",
+    cwd: "D:\\vault",
+    hook_event_name: "PreToolUse",
+    tool_name: "Skill",
+    tool_input: { skill: "superpowers:brainstorming" },
+    jarvis_session: workspaces[0].id,
+  };
+
+  it("hands a tagged POSTed hook to onPipeline", async () => {
+    const signals: PipelineSignal[] = [];
+    const server = startListener(
+      0,
+      () => undefined,
+      () => undefined,
+      () => workspaces,
+      stubOrchestrator(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (s) => signals.push(s),
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    await post(port, specSkill);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    server.close();
+    expect(signals[0]).toMatchObject({ tagged: true });
+  });
+
+  it("still maps status when onPipeline throws", () => {
+    const statuses: StatusEvent[] = [];
+    runMappers(
+      {
+        ...specSkill,
+        tool_name: "Read",
+        tool_input: { file_path: "D:\\vault\\notes\\beta.md" },
+      },
+      {
+        onEvent: () => undefined,
+        onStatus: (s) => statuses.push(s),
+        onPipeline: () => {
+          throw new Error("boom");
+        },
+        getWorkspaces: () => workspaces,
+      },
+      { askPanel: false, offered: false },
+    );
+    expect(statuses.length).toBeGreaterThan(0);
+  });
+});
+
+describe("/todo/propose route", () => {
+  type TodoProposeHandler = (
+    callerKey: string,
+    text: unknown,
+  ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
+
+  async function startPropose(
+    onTodoPropose?: TodoProposeHandler,
+    keyOfToken?: (token: string) => string | undefined,
+  ) {
+    const server = startListener(
+      0,
+      () => undefined,
+      () => undefined,
+      () => workspaces,
+      stubOrchestrator(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      onTodoPropose,
+      keyOfToken,
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    return { port, close: () => server.close() };
+  }
+
+  const postPropose = (
+    port: number,
+    body: string,
+    headers: Record<string, string> = {},
+  ) =>
+    fetch(`http://127.0.0.1:${port}/todo/propose`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body,
+    });
+
+  it("answers 403 with an empty body without the x-jarvis header", async () => {
+    const handler = vi.fn<TodoProposeHandler>(() =>
+      Promise.resolve({ ok: true, id: "1" }),
+    );
+    const s = await startPropose(handler, () => "d:/aero#1");
+    const res = await postPropose(s.port, JSON.stringify({ text: "fix it" }), {
+      "x-jarvis-token": "tok-1",
+    });
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("");
+    expect(handler).not.toHaveBeenCalled();
+    s.close();
+  });
+
+  it.each(["[]", "null", '"x"', "{not json"])(
+    "answers malformed request for non-object body %s",
+    async (rawBody) => {
+      const handler = vi.fn<TodoProposeHandler>(() =>
+        Promise.resolve({ ok: true, id: "1" }),
+      );
+      const s = await startPropose(handler, () => "d:/aero#1");
+      const res = await postPropose(s.port, rawBody, {
+        "x-jarvis": "1",
+        "x-jarvis-token": "tok-1",
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        ok: false,
+        error: "malformed request",
+      });
+      expect(handler).not.toHaveBeenCalled();
+      s.close();
+    },
+  );
+
+  it("answers not a JARVIS session for missing, empty or unknown token", async () => {
+    const handler = vi.fn<TodoProposeHandler>(() =>
+      Promise.resolve({ ok: true, id: "1" }),
+    );
+    const s = await startPropose(handler, (t) =>
+      t === "valid-tok" ? "d:/aero#1" : undefined,
+    );
+    const missing = await postPropose(s.port, JSON.stringify({ text: "x" }), {
+      "x-jarvis": "1",
+    });
+    const empty = await postPropose(s.port, JSON.stringify({ text: "x" }), {
+      "x-jarvis": "1",
+      "x-jarvis-token": "",
+    });
+    const unknown = await postPropose(s.port, JSON.stringify({ text: "x" }), {
+      "x-jarvis": "1",
+      "x-jarvis-token": "wrong",
+    });
+    for (const res of [missing, empty, unknown]) {
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        ok: false,
+        error: "not a JARVIS session",
+      });
+    }
+    expect(handler).not.toHaveBeenCalled();
+    s.close();
+  });
+
+  it("hands the key the token maps to and forwards the handler's JSON result", async () => {
+    const calls: Array<[string, unknown]> = [];
+    const s = await startPropose(
+      (callerKey, text) => {
+        calls.push([callerKey, text]);
+        return Promise.resolve({ ok: true, id: "p-42" });
+      },
+      (t) => (t === "tok-a" ? "d:/aero#2" : undefined),
+    );
+    const res = await postPropose(
+      s.port,
+      JSON.stringify({ text: "add retry" }),
+      { "x-jarvis": "1", "x-jarvis-token": "tok-a" },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, id: "p-42" });
+    expect(calls).toEqual([["d:/aero#2", "add retry"]]);
+    s.close();
+  });
+
+  it("a non-string text is refused as JSON by the handler", async () => {
+    const s = await startPropose(
+      (_callerKey, text) =>
+        Promise.resolve(
+          typeof text === "string"
+            ? { ok: true, id: "1" }
+            : { ok: false, error: "text must be a string" },
+        ),
+      (t) => (t === "tok-a" ? "d:/aero#2" : undefined),
+    );
+    const res = await postPropose(s.port, JSON.stringify({ text: 123 }), {
+      "x-jarvis": "1",
+      "x-jarvis-token": "tok-a",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "text must be a string",
+    });
+    s.close();
+  });
+
+  it("a throwing or rejecting handler answers 200 JSON", async () => {
+    const s = await startPropose(
+      () => Promise.reject(new Error("disk full")),
+      (t) => (t === "tok-a" ? "d:/aero#2" : undefined),
+    );
+    const res = await postPropose(s.port, JSON.stringify({ text: "x" }), {
+      "x-jarvis": "1",
+      "x-jarvis-token": "tok-a",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "disk full",
+    });
+    s.close();
+  });
+
+  it("without a handler the route answers not available", async () => {
+    const s = await startPropose(undefined, (t) =>
+      t === "tok-a" ? "d:/aero#2" : undefined,
+    );
+    const res = await postPropose(s.port, JSON.stringify({ text: "x" }), {
+      "x-jarvis": "1",
+      "x-jarvis-token": "tok-a",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "to-do proposals are not available",
+    });
+    s.close();
   });
 });

@@ -148,4 +148,35 @@ describe("ensureMcp", () => {
     expect(await ensureMcp(ws, MCP_PATH)).toBe(true);
     expect(await fs.readFile(file, "utf8")).toBe("{broken");
   });
+
+  it("removes a peer entry an earlier build wrote, and keeps a foreign one", async () => {
+    const ws = await tmpDelegate();
+    const file = path.join(ws.rootPath, ".mcp.json");
+    await fs.writeFile(
+      file,
+      JSON.stringify({
+        mcpServers: {
+          peer: { command: "node", args: ["D:/app/src/hook/peer.mjs"] },
+          other: { command: "python", args: ["x.py"] },
+        },
+      }),
+    );
+    expect(await ensureMcp(ws, MCP_PATH)).toBe(true);
+    const written = JSON.parse(await fs.readFile(file, "utf8"));
+    expect(written.mcpServers.peer).toBeUndefined();
+    expect(written.mcpServers.other).toBeDefined();
+
+    const mine = '{"mcpServers":{"peer":{"command":"python","args":["p.py"]}}}';
+    await fs.writeFile(file, mine);
+    await ensureMcp(ws, MCP_PATH);
+    expect(await fs.readFile(file, "utf8")).toBe(mine);
+  });
+
+  it("writes no .mcp.json into a code workspace or its worktree", async () => {
+    const ws = await tmpDelegate();
+    await ensureMcp(ws, MCP_PATH);
+    await expect(
+      fs.access(path.join(ws.rootPath, ".mcp.json")),
+    ).rejects.toThrow();
+  });
 });

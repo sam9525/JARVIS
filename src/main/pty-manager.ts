@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { AgentId } from "../shared/types";
 import { claudeCommand } from "./agents/claude";
 
@@ -36,6 +37,8 @@ export const KILL_WAIT_MS = 3000;
 
 export function createPtyManager(spawnFn: SpawnFn, events: PtyManagerEvents) {
   const ptys = new Map<string, PtyLike>();
+  const tokens = new Map<string, string>();
+  const tokenOfPty = new Map<PtyLike, string>();
   // a killed pty's exit resolves its kill instead of reaching events.onExit
   const exitWaiters = new Map<PtyLike, () => void>();
   return {
@@ -53,11 +56,13 @@ export function createPtyManager(spawnFn: SpawnFn, events: PtyManagerEvents) {
       if (ptys.has(key)) return; // one live pty per session key
       const { file, args } = agent ?? claudeCommand(dangerous, model, resume);
       // an app started from inside a JARVIS terminal inherits that session's
-      // JARVIS_STATUSLINE and JARVIS_AGENT, so the inherited values are
-      // dropped, not passed on
+      // JARVIS_STATUSLINE, JARVIS_AGENT and JARVIS_TOKEN, so the inherited
+      // values are dropped, not passed on
       const parentEnv = { ...process.env };
       delete parentEnv.JARVIS_STATUSLINE;
       delete parentEnv.JARVIS_AGENT;
+      delete parentEnv.JARVIS_TOKEN;
+      const token = randomUUID();
       const p = spawnFn(file, args, {
         cwd,
         cols,
@@ -67,6 +72,7 @@ export function createPtyManager(spawnFn: SpawnFn, events: PtyManagerEvents) {
         env: {
           ...parentEnv,
           JARVIS_SESSION: key,
+          JARVIS_TOKEN: token,
           ...(agent ? { JARVIS_AGENT: agent.id } : {}),
           ...(typeof statusLine === "string"
             ? { JARVIS_STATUSLINE: statusLine }
@@ -74,8 +80,12 @@ export function createPtyManager(spawnFn: SpawnFn, events: PtyManagerEvents) {
         },
       });
       ptys.set(key, p);
+      tokens.set(token, key);
+      tokenOfPty.set(p, token);
       p.onData((d) => events.onData(key, d));
       p.onExit(({ exitCode }) => {
+        tokens.delete(token);
+        tokenOfPty.delete(p);
         // a killed pty's late exit must not remove a relaunch of the same key
         if (ptys.get(key) !== p) {
           exitWaiters.get(p)?.();
@@ -97,6 +107,9 @@ export function createPtyManager(spawnFn: SpawnFn, events: PtyManagerEvents) {
     keys(): string[] {
       return [...ptys.keys()];
     },
+    keyOfToken(token: string): string | undefined {
+      return tokens.get(token);
+    },
     resize(key: string, cols: number, rows: number): void {
       ptys.get(key)?.resize(cols, rows);
     },
@@ -107,6 +120,11 @@ export function createPtyManager(spawnFn: SpawnFn, events: PtyManagerEvents) {
       const p = ptys.get(key);
       if (!p) return Promise.resolve(false);
       ptys.delete(key);
+      const token = tokenOfPty.get(p);
+      if (token) {
+        tokens.delete(token);
+        tokenOfPty.delete(p);
+      }
       const exited = new Promise<boolean>((resolve) => {
         const done = () => {
           clearTimeout(timer);
@@ -122,6 +140,8 @@ export function createPtyManager(spawnFn: SpawnFn, events: PtyManagerEvents) {
     killAll(): void {
       for (const p of ptys.values()) p.kill();
       ptys.clear();
+      tokens.clear();
+      tokenOfPty.clear();
     },
   };
 }

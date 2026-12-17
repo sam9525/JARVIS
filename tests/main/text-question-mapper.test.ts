@@ -58,4 +58,24 @@ describe("mapTextQuestion", () => {
       mapTextQuestion({ ...stop, cwd: "D:\\elsewhere" }, workspaces),
     ).toBeUndefined();
   });
+
+  it("marks questions that only a Separately aside asks", () => {
+    const out = mapTextQuestion(
+      {
+        ...stop,
+        last_assistant_message:
+          "The page is live.\n\nSeparately: the sign-in ends Friday. Do you want this next?",
+      },
+      workspaces,
+    );
+    expect(out?.questions).toHaveLength(1);
+    expect(out?.questions[0].aside).toBe(true);
+  });
+
+  it("omits aside on a normal question", () => {
+    const out = mapTextQuestion(stop, workspaces);
+    expect(out?.questions).toHaveLength(1);
+    const first = out?.questions[0];
+    expect(first && "aside" in first).toBe(false);
+  });
 });

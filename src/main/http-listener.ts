@@ -4,11 +4,13 @@ import { mapStatusEvent } from "./status-mapper";
 import { mapAskEvent, type AskPrompt } from "./ask-mapper";
 import { mapTextQuestion } from "./text-question-mapper";
 import { mapSessionStart, type SessionStart } from "./session-start";
+import { pipelineSignal, type PipelineSignal } from "./pipeline-mapper";
 import type {
   CloseResult,
   DeliveredResult,
   LaunchResult,
   SendOptions,
+  SayResult,
   SendResult,
 } from "./orchestrate";
 import type {
@@ -18,6 +20,7 @@ import type {
   Workspace,
 } from "../shared/types";
 import { agentById } from "./agents";
+import type { PeerAgent, PeerRole } from "./peers";
 
 export const DEFAULT_PORT = 4599;
 
@@ -33,8 +36,13 @@ const ORCHESTRATE = [
   "/orchestrate/close",
   "/orchestrate/watch",
   "/orchestrate/say",
+  "/orchestrate/preview",
   "/orchestrate/todos",
 ];
+
+const PEER = ["/peer/open", "/peer/wait", "/peer/close", "/peer/trust"];
+const PEER_AGENTS: readonly PeerAgent[] = ["claude", "codex", "antigravity"];
+const PEER_ROLES: readonly PeerRole[] = ["review", "build"];
 
 const optionalString = (v: unknown): string | undefined =>
   typeof v === "string" ? v : undefined;
@@ -44,27 +52,40 @@ const optionalString = (v: unknown): string | undefined =>
 const optionalAgent = (v: unknown): "codex" | "antigravity" | undefined =>
   v === "codex" || v === "antigravity" ? v : undefined;
 
+const isDenial = (answer: unknown): boolean =>
+  typeof answer === "object" &&
+  answer !== null &&
+  (answer as { decision?: unknown }).decision === "deny";
+
 // Over the cap we destroy the socket, so "end" never fires and done() never runs.
 function readBody(
   req: http.IncomingMessage,
   done: (body: string) => void,
 ): void {
-  let body = "";
-  req.on("data", (chunk) => {
-    body += chunk;
-    if (body.length > MAX_BODY) {
-      body = "";
+  // raw buffers, decoded once at the end, so a UTF-8 character split across
+  // two chunks stays whole and the cap counts bytes
+  const chunks: Buffer[] = [];
+  let size = 0;
+  req.on("data", (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > MAX_BODY) {
+      chunks.length = 0;
       req.destroy();
+      return;
     }
+    chunks.push(chunk);
   });
-  req.on("end", () => done(body));
+  req.on("end", () => done(Buffer.concat(chunks).toString("utf8")));
 }
 
 export interface MapperSinks {
   onEvent(e: ToolEvent): void;
   onStatus(e: StatusEvent): void;
   onAsk?(p: AskPrompt): void;
+  // a text question, with the reply it was read from; when absent it goes to onAsk
+  onTextQuestion?(p: AskPrompt, reply: string): void;
   onSessionStart?(s: SessionStart): void;
+  onPipeline?(s: PipelineSignal): void;
   getWorkspaces(): Workspace[];
 }
 
@@ -106,7 +127,16 @@ export function runMappers(
   if (opts.askPanel) {
     try {
       const t = mapTextQuestion(raw, ws);
-      if (t) sinks.onAsk?.(t);
+      if (t) {
+        if (t.questions.length > 0 && sinks.onTextQuestion)
+          sinks.onTextQuestion(
+            t,
+            typeof raw.last_assistant_message === "string"
+              ? raw.last_assistant_message
+              : "",
+          );
+        else sinks.onAsk?.(t);
+      }
     } catch {
       /* text question mapping failed — the other mappers already ran */
     }
@@ -116,6 +146,12 @@ export function runMappers(
     if (started) sinks.onSessionStart?.(started);
   } catch {
     /* a missed switch is caught up by the session's next hook */
+  }
+  try {
+    const p = pipelineSignal(raw, ws);
+    if (p) sinks.onPipeline?.(p);
+  } catch {
+    /* a missed signal is caught up by the tab's next hook */
   }
 }
 
@@ -128,18 +164,149 @@ export interface OrchestratorLike {
     opts?: SendOptions,
   ): Promise<DeliveredResult>;
   watch(timeoutSeconds?: number, signal?: AbortSignal): Promise<unknown>;
-  say(text: string): SendResult;
+  say(text: string): SayResult;
+  preview(path: string): Promise<SendResult>;
   launch(
     target: string,
     label?: string,
     resume?: boolean,
     agent?: AgentId,
+    prompt?: string,
+    model?: string,
   ): Promise<LaunchResult>;
-  trust(target: string, accept: boolean, session?: string): Promise<SendResult>;
+  trust(
+    target: string,
+    accept: boolean,
+    session?: string,
+    agent?: AgentId,
+  ): Promise<SendResult>;
   /** Ends the named session; refuses one whose turn is in flight. */
   close(target: string, session: string): Promise<CloseResult>;
   /** Opens the to-do panel and answers the list file for the agent to edit. */
   todos(): Promise<unknown>;
+}
+
+/** The `/peer/*` routes' handlers, keyed by the calling session. */
+export interface PeerRoutes {
+  /** false for the main agent and for any key that is not a live session */
+  canOpenPeers(sessionKey: string): boolean;
+  open(
+    parentKey: string,
+    agent: PeerAgent,
+    label: string,
+    prompt: string,
+    role: PeerRole,
+  ): Promise<unknown>;
+  /** an undefined timeout is the peer's role default */
+  wait(
+    parentKey: string,
+    peer: string,
+    timeoutSeconds: number | undefined,
+    signal: AbortSignal,
+  ): Promise<unknown>;
+  close(parentKey: string, peer: string): Promise<unknown>;
+  /** writes the caller's repo to the agent's trusted list, after the user's
+   * Trust answer was seen for that caller */
+  trust(
+    caller: string,
+    agent: "antigravity",
+    accept: boolean,
+  ): Promise<unknown>;
+}
+
+// one reply for every route: a request that resolves after its client hung up
+// has no one to answer
+function answer(res: http.ServerResponse, work: Promise<unknown>): void {
+  work
+    .then((out) => {
+      if (res.writableEnded || res.destroyed) return;
+      const json = JSON.stringify(out); // before writeHead
+      res.writeHead(200).end(json);
+    })
+    .catch((err: unknown) => {
+      if (res.writableEnded || res.destroyed) return;
+      res.writeHead(500).end(JSON.stringify({ error: String(err) }));
+    });
+}
+
+function handlePeer(
+  route: string,
+  caller: string,
+  body: string,
+  res: http.ServerResponse,
+  peers: PeerRoutes,
+): void {
+  res.setHeader("content-type", "application/json");
+  let p: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(body || "{}");
+    p =
+      typeof parsed === "object" && parsed !== null
+        ? (parsed as Record<string, unknown>)
+        : {};
+  } catch (err) {
+    const out = { ok: false, error: `malformed request: ${String(err)}` };
+    res.writeHead(200).end(JSON.stringify(out));
+    return;
+  }
+  const peer = String(p.peer ?? "");
+  if (route === "/peer/open") {
+    const agent = PEER_AGENTS.find((a) => a === p.agent);
+    const role =
+      p.role == null ? "review" : PEER_ROLES.find((r) => r === p.role);
+    const prompt = optionalString(p.prompt) ?? "";
+    if (!agent) {
+      const out = {
+        ok: false,
+        error: "agent must be claude, codex or antigravity",
+      };
+      res.writeHead(200).end(JSON.stringify(out));
+      return;
+    }
+    if (!role) {
+      const out = { ok: false, error: "role must be review or build" };
+      res.writeHead(200).end(JSON.stringify(out));
+      return;
+    }
+    if (!prompt.trim()) {
+      const out = { ok: false, error: "prompt is empty" };
+      res.writeHead(200).end(JSON.stringify(out));
+      return;
+    }
+    answer(
+      res,
+      peers.open(caller, agent, optionalString(p.label) ?? "", prompt, role),
+    );
+    return;
+  }
+  if (route === "/peer/wait") {
+    const raw = p.timeout_seconds;
+    const n = Number(raw);
+    // Number(null) is 0, so an explicit null reads as absent, like watch's;
+    // absent leaves the default to the peer's role
+    const secs = raw != null && Number.isFinite(n) ? n : undefined;
+    // the response's close, not the request's: the request closes as soon as
+    // its body is read, which would release the wait at once
+    const ctl = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) ctl.abort();
+    });
+    answer(res, peers.wait(caller, peer, secs, ctl.signal));
+    return;
+  }
+  if (route === "/peer/trust") {
+    if (p.agent !== "antigravity" || typeof p.accept !== "boolean") {
+      const out = {
+        ok: false,
+        error: "agent must be antigravity and accept must be true or false",
+      };
+      res.writeHead(200).end(JSON.stringify(out));
+      return;
+    }
+    answer(res, peers.trust(caller, p.agent, p.accept));
+    return;
+  }
+  answer(res, peers.close(caller, peer));
 }
 
 export function startListener(
@@ -157,11 +324,21 @@ export function startListener(
   // the user; the reply to /event carries it back to forward.mjs
   autoAnswer?: (raw: RawHookEvent) => unknown | null,
   onHook?: (sessionKey: string, hookEventName: string) => void,
+  peers?: PeerRoutes,
+  onTextQuestion?: (p: AskPrompt, reply: string) => void,
+  onPipeline?: (s: PipelineSignal) => void,
+  onTodoPropose?: (
+    callerKey: string,
+    text: unknown,
+  ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>,
+  keyOfToken?: (token: string) => string | undefined,
 ): http.Server {
   const sinks: MapperSinks = {
     onEvent,
+    onPipeline,
     onStatus,
     onAsk,
+    onTextQuestion,
     onSessionStart,
     getWorkspaces,
   };
@@ -216,9 +393,9 @@ export function startListener(
         }
         // the answer is computed synchronously and the mappers run after the
         // reply, so the agent waits for nothing but the callback. Only Claude
-        // reads the reply as hook output.
+        // and Antigravity read the reply as hook output.
         let answer: unknown = null;
-        if (agent.id === "claude") {
+        if (agent.id === "claude" || agent.id === "antigravity") {
           try {
             answer = autoAnswer?.(raw) ?? null;
           } catch {
@@ -228,6 +405,7 @@ export function startListener(
         if (answer === null) res.writeHead(200).end();
         else res.writeHead(200).end(JSON.stringify(answer));
         const mapBody = (body: Record<string, unknown>): void => {
+          if (isDenial(answer)) return; // a refused call never ran
           let payloads: RawHookEvent[];
           try {
             payloads = agent.normalize(body);
@@ -237,7 +415,7 @@ export function startListener(
           for (const p of payloads)
             runMappers(p, sinks, {
               askPanel: agent.features.askPanel,
-              offered: answer !== null,
+              offered: agent.id === "claude" && answer !== null,
             });
         };
         const enrich = agent.enrich?.bind(agent);
@@ -331,7 +509,11 @@ export function startListener(
             // a client that hangs up while parked releases the waiter, or the
             // next finish resolves into a dead socket and nobody ever reads it
             const ctl = new AbortController();
-            req.on("close", () => ctl.abort());
+            // the response, not the request: the request's "close" fires as
+            // soon as its body is read, which would release every watch at once
+            res.on("close", () => {
+              if (!res.writableEnded) ctl.abort();
+            });
             orchestrator
               .watch(secs, ctl.signal)
               .then((out) => {
@@ -350,12 +532,16 @@ export function startListener(
           let label: string | undefined;
           let resume: boolean;
           let agent: AgentId | undefined;
+          let prompt: string | undefined;
+          let model: string | undefined;
           try {
             const p = parse();
             target = String(p.workspace ?? "");
             label = optionalString(p.label);
+            model = optionalString(p.model);
             resume = p.resume === true;
             agent = optionalAgent(p.agent);
+            prompt = optionalString(p.prompt);
           } catch (err) {
             const out = {
               ok: false,
@@ -365,7 +551,7 @@ export function startListener(
             return;
           }
           orchestrator
-            .launch(target, label, resume, agent)
+            .launch(target, label, resume, agent, prompt, model)
             .then((out) => {
               if (res.writableEnded || res.destroyed) return;
               res.writeHead(200).end(JSON.stringify(out));
@@ -377,11 +563,15 @@ export function startListener(
           let target: string;
           let accept: boolean;
           let session: string | undefined;
+          let agent: AgentId | undefined;
           try {
             const p = parse();
             target = String(p.workspace ?? "");
-            // only a literal true trusts a folder; anything else declines
-            accept = p.accept === true;
+            agent = optionalAgent(p.agent);
+            // a missing answer would be typed as "No, exit", so only a boolean passes
+            if (typeof p.accept !== "boolean")
+              throw new Error("accept must be true or false");
+            accept = p.accept;
             session = optionalString(p.session);
           } catch (err) {
             const out = {
@@ -392,7 +582,7 @@ export function startListener(
             return;
           }
           orchestrator
-            .trust(target, accept, session)
+            .trust(target, accept, session, agent)
             .then((out) => {
               if (res.writableEnded || res.destroyed) return;
               res.writeHead(200).end(JSON.stringify(out));
@@ -417,6 +607,27 @@ export function startListener(
           }
           orchestrator
             .close(target, session)
+            .then((out) => {
+              if (res.writableEnded || res.destroyed) return;
+              res.writeHead(200).end(JSON.stringify(out));
+            })
+            .catch(fail);
+          return;
+        }
+        if (route === "/orchestrate/preview") {
+          let path: string;
+          try {
+            path = String(parse().path ?? "");
+          } catch (err) {
+            const out = {
+              ok: false,
+              error: `malformed request: ${String(err)}`,
+            };
+            res.writeHead(200).end(JSON.stringify(out));
+            return;
+          }
+          orchestrator
+            .preview(path)
             .then((out) => {
               if (res.writableEnded || res.destroyed) return;
               res.writeHead(200).end(JSON.stringify(out));
@@ -452,9 +663,12 @@ export function startListener(
               session: optionalString(p.session),
               fresh: p.fresh === true,
               label: optionalString(p.label),
+              followUp: p.followUp === true,
             };
             const agent = optionalAgent(p.agent);
             if (agent) opts.agent = agent;
+            const model = optionalString(p.model);
+            if (model !== undefined) opts.model = model;
           } catch (err) {
             const out = {
               ok: false,
@@ -472,13 +686,97 @@ export function startListener(
             .catch(fail);
           return;
         }
-        let out: SendResult;
+        let out: SayResult;
         try {
           out = orchestrator.say(String(parse().text ?? ""));
         } catch (err) {
           out = { ok: false, error: `malformed request: ${String(err)}` };
         }
         res.writeHead(200).end(JSON.stringify(out));
+      });
+      return;
+    }
+    if (PEER.includes(req.url ?? "")) {
+      // the same header rule as /orchestrate/*, plus the caller's own key:
+      // only a live project session may open, wait on or close its peers
+      const caller = req.headers["x-jarvis-session"];
+      if (
+        req.headers["x-jarvis"] !== "1" ||
+        typeof caller !== "string" ||
+        !peers?.canOpenPeers(caller)
+      ) {
+        res.writeHead(403).end();
+        return;
+      }
+      const route = req.url ?? "";
+      // trusting writes outside the app, so the caller's own token must back
+      // the session header, which any local process could set
+      const token = req.headers["x-jarvis-token"];
+      if (
+        route === "/peer/trust" &&
+        !(typeof token === "string" && keyOfToken?.(token) === caller)
+      ) {
+        res.writeHead(403).end();
+        return;
+      }
+      readBody(req, (body) => {
+        // a throw inside an http handler is uncaught and kills Electron main
+        try {
+          handlePeer(route, caller, body, res, peers);
+        } catch (err) {
+          if (res.writableEnded || res.destroyed) return;
+          res.writeHead(500).end(JSON.stringify({ error: String(err) }));
+        }
+      });
+      return;
+    }
+    if (req.url === "/todo/propose") {
+      if (req.headers["x-jarvis"] !== "1") {
+        res.writeHead(403).end();
+        return;
+      }
+      readBody(req, (body) => {
+        res.setHeader("content-type", "application/json");
+        const reply = (out: unknown) => {
+          if (res.writableEnded || res.destroyed) return;
+          res.writeHead(200).end(JSON.stringify(out));
+        };
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(body);
+        } catch {
+          reply({ ok: false, error: "malformed request" });
+          return;
+        }
+        if (
+          typeof parsed !== "object" ||
+          parsed === null ||
+          Array.isArray(parsed)
+        ) {
+          reply({ ok: false, error: "malformed request" });
+          return;
+        }
+        const token = req.headers["x-jarvis-token"];
+        const key =
+          typeof token === "string" && token ? keyOfToken?.(token) : undefined;
+        if (!key) {
+          reply({ ok: false, error: "not a JARVIS session" });
+          return;
+        }
+        if (!onTodoPropose) {
+          reply({ ok: false, error: "to-do proposals are not available" });
+          return;
+        }
+        Promise.resolve()
+          .then(() =>
+            onTodoPropose(key, (parsed as Record<string, unknown>).text),
+          )
+          .then(reply, (err: unknown) =>
+            reply({
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          );
       });
       return;
     }

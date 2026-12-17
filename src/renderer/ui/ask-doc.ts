@@ -1,7 +1,8 @@
 import type { AskAnswer } from "../../main/ask-mapper";
 import type { ToolEvent } from "../../shared/types";
-import type { PreviewTarget } from "../preview/preview-target";
+import { isPathTarget, type PreviewTarget } from "../preview/preview-target";
 import { docKindOf, type DocKind } from "../../shared/doc-kind";
+import { isReviewHeader } from "../../shared/review-header";
 
 export { docKindOf, type DocKind };
 
@@ -30,6 +31,15 @@ export function docWriteOf(
   return { kind: match[2] === "specs" ? "spec" : "plan", nodeId };
 }
 
+// ponytail: stops at whitespace, so a note path containing a space is not found.
+const NOTE_PATH =
+  /(?<![\w./\\:])(?:[A-Za-z]:[\\/]|\/)[^\s"'`<>|]*?\.(?:md|txt)\b/g;
+
+/** The last absolute .md/.txt path a question names: the release note's file, which the gate names after the files it mentions. */
+export function notePathOf(text: string): string | null {
+  return [...text.matchAll(NOTE_PATH)].at(-1)?.[0] ?? null;
+}
+
 /**
  * Event node ids drop the `.worktrees/<label>/` prefix, but a worktree
  * session's gitignored docs exist only under it, so the preview needs it back.
@@ -42,22 +52,40 @@ export function docPreviewId(
 }
 
 /**
- * True when an answer approves a spec or plan and the open preview is exactly
+ * True when an answer approves a spec, plan or release note and the open preview is exactly
  * that session's document of the kind: approving it ends the review, but any
- * other open file is none of the answer's business.
+ * other open file is none of the answer's business. Any answer to a "Review
+ * findings" question also closes that session's spec or plan.
  */
 export function approvedDocClose(
   answers: AskAnswer[],
   docs: AskDocs | undefined,
   askWorkspaceId: string,
   preview: PreviewTarget | null,
+  answeredHeaders: string[] = [],
 ): boolean {
-  if (!preview || preview.workspaceId !== askWorkspaceId) return false;
+  if (!preview) return false;
+  if (
+    answeredHeaders.some(isReviewHeader) &&
+    !isPathTarget(preview) &&
+    preview.workspaceId === askWorkspaceId &&
+    (preview.nodeId === docs?.spec || preview.nodeId === docs?.plan)
+  ) {
+    return true;
+  }
   return answers.some((a) => {
     const kind = docKindOf(a.header);
     if (!kind || !a.label.trim().toLowerCase().startsWith("approve"))
       return false;
-    const nodeId = docs?.[kind];
-    return nodeId !== undefined && preview.nodeId === nodeId;
+    const docId = docs?.[kind];
+    if (docId === undefined) return false;
+    // a release note lives outside any workspace, so it has no workspace to match
+    if (kind === "release")
+      return isPathTarget(preview) && preview.path === docId;
+    return (
+      !isPathTarget(preview) &&
+      preview.workspaceId === askWorkspaceId &&
+      preview.nodeId === docId
+    );
   });
 }

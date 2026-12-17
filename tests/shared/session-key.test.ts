@@ -1,18 +1,18 @@
 import { describe, it, expect } from "vitest";
 import {
   MAIN_LABEL,
-  MAX_SESSIONS,
   sessionKey,
   parseSessionKey,
   cleanLabel,
   nextLabel,
+  freeLabel,
   shownName,
+  LABEL_MAX_LENGTH,
 } from "../../src/shared/session-key";
 
 describe("session key constants", () => {
-  it("names the main label and caps sessions per workspace", () => {
+  it("names the main label", () => {
     expect(MAIN_LABEL).toBe("main");
-    expect(MAX_SESSIONS).toBe(4);
   });
 });
 
@@ -115,6 +115,27 @@ describe("nextLabel", () => {
       "tenth",
     ];
     expect(nextLabel(all, ["1"])).toBe("2");
+  });
+});
+
+describe("freeLabel", () => {
+  it("keeps a free word", () => {
+    expect(freeLabel("tabs", ["main", "first"], ["first"])).toBe("tabs");
+  });
+  it("suffixes a word taken by a session", () => {
+    expect(freeLabel("tabs", ["tabs"], [])).toBe("tabs-2");
+  });
+  it("skips a kept folder", () => {
+    expect(freeLabel("tabs", [], ["tabs", "tabs-2"])).toBe("tabs-3");
+  });
+  it("compares without case", () => {
+    expect(freeLabel("tabs", [], ["Tabs"])).toBe("tabs-2");
+  });
+  it("keeps a suffixed long word within the length cap", () => {
+    const word = "a".repeat(LABEL_MAX_LENGTH);
+    const out = freeLabel(word, [word], []);
+    expect(out).toBe(`${"a".repeat(LABEL_MAX_LENGTH - 2)}-2`);
+    expect(out.length).toBe(LABEL_MAX_LENGTH);
   });
 });
 

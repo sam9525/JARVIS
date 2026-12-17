@@ -591,47 +591,155 @@ describe("boot stagger", () => {
   });
 });
 
-describe("MissionControl Codex mark", () => {
-  it("marks a card whose session is Codex, right after its status label", () => {
+const counts = (claude: number, codex: number, antigravity: number) => ({
+  claude,
+  codex,
+  antigravity,
+});
+const subs = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `s${i}`,
+    description: `Task ${i}`,
+    activity: `Read file${i}.ts`,
+  }));
+
+describe("MissionControl subagent strip", () => {
+  const rows = (n: number) => {
     render(
       <MissionControl
         {...(props({
-          statuses: [status({ workspaceId: "w2", kind: "working" })],
-          cardAgent: (id: string) => (id === "w2" ? "codex" : undefined),
+          subagentsOf: (w: string) => (w === "w1" ? subs(n) : []),
         }) as any)}
       />,
     );
-    const row = screen.byTestId("status-w2");
-    expect(row.text).toContain("workingCodex");
-    const m = screen.byTestId("codex-mark-w2");
-    expect(m.text).toBe("Codex");
-    expect(m.className).toContain("border-ink-dim");
-    expect(m.className).toContain("text-ink-muted");
-    expect(screen.byTestId("card-w2").className).toContain("border-accent");
-    expect(() => screen.byTestId("codex-mark-w1")).toThrow();
+  };
+  const rowCount = () => {
+    const strip = screen.byTestId("subagents-w1").props.children;
+    return [strip]
+      .flat(Infinity)
+      .filter((c: any) => c?.props?.["data-testid"] === "subagent-row").length;
+  };
+
+  it("shows 3 rows and a +2 more line for 5 subagents", () => {
+    rows(5);
+    expect(rowCount()).toBe(3);
+    expect(screen.byTestId("subagents-more-w1").text).toBe("+2 more");
   });
 
-  it("marks an Antigravity card with its own word in the same style", () => {
+  it("shows no more line for 3 or fewer", () => {
+    rows(3);
+    expect(rowCount()).toBe(3);
+    expect(() => screen.byTestId("subagents-more-w1")).toThrow();
+  });
+
+  it("renders no strip without subagents", () => {
+    rows(0);
+    expect(() => screen.byTestId("subagents-w1")).toThrow();
+    expect(() => screen.byTestId("subagents-w2")).toThrow();
+  });
+
+  it("shows each row's description and activity", () => {
+    rows(1);
+    const t = screen.byTestId("subagent-row").text;
+    expect(t).toContain("Task 0");
+    expect(t).toContain("Read file0.ts");
+  });
+
+  it("is absolutely positioned inside the graph wrapper", () => {
+    rows(2);
+    const strip = screen.byTestId("subagents-w1");
+    expect(strip.className).toContain("absolute");
+    expect(strip.className).toContain("bottom-0");
+    expect(screen.byTestId("graph-box-w1").className).toContain("relative");
+  });
+});
+
+describe("MissionControl agent counter line", () => {
+  it("shows a count per agent, accent when above zero, dim at zero", () => {
     render(
       <MissionControl
-        {...(props({
-          statuses: [status({ workspaceId: "w2", kind: "working" })],
-          cardAgent: (id: string) =>
-            id === "w2" ? "antigravity" : id === "w1" ? "claude" : undefined,
-        }) as any)}
+        {...(props({ agentCounts: () => counts(2, 0, 1) }) as any)}
       />,
     );
-    expect(screen.byTestId("status-w2").text).toContain("workingAntigravity");
-    const m = screen.byTestId("codex-mark-w2");
-    expect(m.text).toBe("Antigravity");
-    expect(m.className).toContain("border-ink-dim");
-    expect(m.className).toContain("text-ink-muted");
-    expect(() => screen.byTestId("codex-mark-w1")).toThrow();
+    expect(screen.byTestId("agent-count-w1-claude").text).toBe("Claude 2");
+    expect(screen.byTestId("agent-count-w1-codex").text).toBe("Codex 0");
+    expect(screen.byTestId("agent-count-w1-antigravity").text).toBe(
+      "Antigravity 1",
+    );
+    expect(screen.byTestId("agent-count-w1-claude").className).toContain(
+      "text-accent",
+    );
+    expect(screen.byTestId("agent-count-w1-codex").className).toContain(
+      "text-ink-dim",
+    );
+    expect(screen.byTestId("agent-count-w1-antigravity").className).toContain(
+      "text-accent",
+    );
   });
 
-  it("marks no card without an agent", () => {
+  it("shows zeros when no counts are given", () => {
     render(<MissionControl {...(props() as any)} />);
+    expect(screen.byTestId("agent-count-w1-claude").text).toBe("Claude 0");
+  });
+
+  it("separates the three agents with a dot", () => {
+    render(<MissionControl {...(props() as any)} />);
+    expect(screen.byTestId("agent-counts-w1").text).toBe(
+      "Claude 0·Codex 0·Antigravity 0",
+    );
+  });
+
+  it("marks no card by its session's agent", () => {
+    const session = (agent: string) => ({
+      key: "k",
+      label: "main",
+      kind: "working",
+      live: true,
+      call: "",
+      since: 0,
+      worktree: false,
+      agent,
+    });
+    render(
+      <MissionControl
+        {...(props({
+          statuses: [
+            status({ workspaceId: "w1", sessions: [session("codex")] as any }),
+            status({
+              workspaceId: "w2",
+              sessions: [session("antigravity")] as any,
+            }),
+          ],
+        }) as any)}
+      />,
+    );
     expect(() => screen.byTestId("codex-mark-w1")).toThrow();
     expect(() => screen.byTestId("codex-mark-w2")).toThrow();
+  });
+});
+
+describe("MissionControl strip with an index button", () => {
+  it("renders no strip over the index button, which stays clickable", () => {
+    const onIndex = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <MissionControl
+        {...(props({
+          graphs: new Map<string, VaultGraph>([
+            ["w2", { nodes: [], edges: [] }],
+          ]),
+          subagentsOf: (w: string) => (w === "w2" ? subs(2) : []),
+          onIndex,
+          onSelect,
+        }) as any)}
+      />,
+    );
+    expect(() => screen.byTestId("subagent-row")).toThrow();
+    expect(() => screen.byTestId("subagents-w2")).toThrow();
+    screen
+      .byTestId("index-button")
+      .props.onClick({ stopPropagation: () => {} });
+    expect(onIndex).toHaveBeenCalledWith("w2");
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

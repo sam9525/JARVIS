@@ -4,7 +4,10 @@ import {
   docKindOf,
   docPreviewId,
   docWriteOf,
+  notePathOf,
 } from "../../src/renderer/ui/ask-doc";
+import type { AskDocs } from "../../src/renderer/ui/ask-doc";
+import type { PreviewTarget } from "../../src/renderer/preview/preview-target";
 import type { ToolEvent } from "../../src/shared/types";
 
 function event(
@@ -36,6 +39,14 @@ describe("docKindOf", () => {
     expect(docKindOf("Spec review")).toBeNull();
     expect(docKindOf("Specs gate")).toBeNull();
     expect(docKindOf("gate")).toBeNull();
+  });
+
+  it("reads the release note header and its gate form", () => {
+    expect(docKindOf("Release note")).toBe("release");
+    expect(docKindOf("release note gate")).toBe("release");
+    expect(docKindOf(" RELEASE NOTE ")).toBe("release");
+    expect(docKindOf("Release")).toBeNull();
+    expect(docKindOf("Plan gate")).toBe("plan");
   });
 
   it("rejects other headers", () => {
@@ -112,6 +123,27 @@ describe("docPreviewId", () => {
   });
 });
 
+describe("notePathOf", () => {
+  it.each([
+    [
+      String.raw`Note at C:\Users\s\AppData\Local\Temp\rn-0.7.0.md. Approve?`,
+      String.raw`C:\Users\s\AppData\Local\Temp\rn-0.7.0.md`,
+    ],
+    ["see C:/tmp/rn.md", "C:/tmp/rn.md"],
+    ["see (C:/tmp/rn.md), ok", "C:/tmp/rn.md"],
+    ["file /tmp/rn.txt", "/tmp/rn.txt"],
+    ["no path here", null],
+    ["repo D:/data/x/CHANGELOG.md and note C:/tmp/rn.md", "C:/tmp/rn.md"],
+    ["C:/Temp/release note.md", null],
+    ["see docs/changelog.md", null],
+    ["see https://example.com/notes/x.md", null],
+    ["note C:/tmp/rn.md then https://x.io/a.md", "C:/tmp/rn.md"],
+    ["/tmp/rn.txt", "/tmp/rn.txt"],
+  ])("finds the path in %j", (text, expected) => {
+    expect(notePathOf(text)).toBe(expected);
+  });
+});
+
 describe("approvedDocClose", () => {
   const docs = {
     spec: "docs/superpowers/specs/a.md",
@@ -164,5 +196,87 @@ describe("approvedDocClose", () => {
     ["no docs at all", yes("Spec", "Approve"), undefined, "d:/r", spec],
   ])("keeps it for %s", (_name, answers, d, ws, preview) => {
     expect(approvedDocClose(answers, d, ws, preview)).toBe(false);
+  });
+});
+
+describe("approvedDocClose for a release note", () => {
+  const docs = { release: "C:/tmp/rn.md" };
+  const yes = (label: string) => [{ header: "Release note", label }];
+
+  it("closes the path preview of the note on Approve", () => {
+    expect(
+      approvedDocClose(yes("Approve"), docs, "d:/r", { path: "C:/tmp/rn.md" }),
+    ).toBe(true);
+  });
+
+  it.each([
+    ["Edit", yes("Edit"), { path: "C:/tmp/rn.md" }],
+    ["another file", yes("Approve"), { path: "C:/tmp/other.md" }],
+    [
+      "a node preview",
+      yes("Approve"),
+      { workspaceId: "d:/r", nodeId: "C:/tmp/rn.md" },
+    ],
+  ])("keeps it for %s", (_name, answers, preview) => {
+    expect(approvedDocClose(answers, docs, "d:/r", preview)).toBe(false);
+  });
+
+  it("never lets a spec approval close a path preview", () => {
+    expect(
+      approvedDocClose(
+        [{ header: "Spec", label: "Approve" }],
+        { spec: "C:/tmp/rn.md" },
+        "d:/r",
+        { path: "C:/tmp/rn.md" },
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("approvedDocClose for a review findings answer", () => {
+  const docs = {
+    spec: "docs/superpowers/specs/a.md",
+    plan: "docs/superpowers/plans/a.md",
+  };
+  const at = (nodeId: string, workspaceId = "d:/r") => ({
+    workspaceId,
+    nodeId,
+  });
+  const close = (
+    headers: string[],
+    d: AskDocs | undefined,
+    preview: PreviewTarget | null,
+  ) => approvedDocClose([], d, "d:/r", preview, headers);
+
+  it.each([
+    ["the spec", ["Review findings"], docs, at(docs.spec)],
+    ["the plan", ["Review findings"], docs, at(docs.plan)],
+    ["another case and padding", [" review FINDINGS "], docs, at(docs.spec)],
+    ["mixed headers", ["Spec", "Review findings"], docs, at(docs.spec)],
+    [
+      "a worktree id",
+      ["Review findings"],
+      { spec: ".worktrees/x/docs/superpowers/specs/a.md" },
+      at(".worktrees/x/docs/superpowers/specs/a.md"),
+    ],
+  ])("closes %s", (_n, headers, d, preview) => {
+    expect(close(headers, d, preview)).toBe(true);
+  });
+
+  it.each([
+    ["another file", ["Review findings"], docs, at("src/a.ts")],
+    ["another workspace", ["Review findings"], docs, at(docs.spec, "d:/other")],
+    [
+      "only a plan recorded",
+      ["Review findings"],
+      { plan: docs.plan },
+      at(docs.spec),
+    ],
+    ["no docs", ["Review findings"], undefined, at(docs.spec)],
+    ["a path target", ["Review findings"], docs, { path: "C:/tmp/rn.md" }],
+    ["no preview", ["Review findings"], docs, null],
+    ["no findings header", ["Spec"], docs, at(docs.spec)],
+  ])("keeps %s", (_n, headers, d, preview) => {
+    expect(close(headers, d, preview)).toBe(false);
   });
 });

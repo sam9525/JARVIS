@@ -44,6 +44,11 @@ const vault: Workspace = {
   sourceId: "vault",
 };
 
+const CORE_RULE =
+  "A thread is finished only when the evidence shows its own finish step done: the step the thread names as what would finish it." +
+  " A merge whose report says `Manual checks: pending` does not finish it; it stays open until the user confirms those checks." +
+  " Other work finished in the same session, waiting on an approval, and the tab being open or closed never finish it.";
+
 describe("mainAgentWorkspace", () => {
   it("is a vault-kind workspace so the empty graph never offers indexing", () => {
     const ws = mainAgentWorkspace("D:\\userData\\main-agent");
@@ -253,9 +258,34 @@ describe("ensureMainAgent", () => {
     }
   });
 
-  it("the worktree merge line names the worktree's commit, not a branch", () => {
-    expect(AGENT_GUIDE).not.toContain("<branch>");
-    expect(AGENT_GUIDE).toContain("git rev-parse HEAD");
+  it("the Sessions worktree line only names the main folder", () => {
+    const from = AGENT_GUIDE.indexOf("## Sessions");
+    const sessions = AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    );
+    expect(sessions).toContain("You are in a git worktree of <main folder>.");
+    expect(sessions).not.toContain("merge --ff-only");
+    expect(AGENT_GUIDE).not.toContain("git rev-parse HEAD");
+  });
+
+  it("the Finish summary names the gates auto mode approved", () => {
+    const from = AGENT_GUIDE.indexOf("## Finish summary");
+    const finish = AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    );
+    expect(finish).toContain("autoApproved");
+  });
+
+  it("the Finish summary tells the agent to speak a question finish", () => {
+    const from = AGENT_GUIDE.indexOf("## Finish summary");
+    const finish = AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    );
+    expect(finish).toContain('`ended: "question"`');
+    expect(finish).toContain("waiting on the user in");
   });
 
   it("tells the agent to re-arm the watch and to keep the summary spoken", () => {
@@ -265,14 +295,35 @@ describe("ensureMainAgent", () => {
 
   it("the guide tells the agent to open a tab per split spec", () => {
     expect(AGENT_GUIDE).toContain("Split into");
+    expect(AGENT_GUIDE).not.toContain("pipeline prompt");
+    expect(AGENT_GUIDE).not.toContain("follow the pipeline");
     expect(AGENT_GUIDE).toContain("Go on with spec 1 only.");
-    expect(AGENT_GUIDE).toContain(
-      "After spec 1 is built, run the same pipeline for spec",
-    );
+    expect(AGENT_GUIDE).not.toContain("After spec 1 is built");
     expect(AGENT_GUIDE).not.toContain("writes separate specs one at a time");
     expect(AGENT_GUIDE).toContain("instead, with no");
     expect(AGENT_GUIDE).toContain("is not summarised; see the");
     expect(AGENT_GUIDE).toContain("A split turn ends with the split");
+  });
+
+  it("the guide queues specs that hit the tab limit and sends them after a finish", () => {
+    const section = (title: string) => {
+      const from = AGENT_GUIDE.indexOf(`## ${title}`);
+      return AGENT_GUIDE.slice(from, AGENT_GUIDE.indexOf("\n## ", from + 1));
+    };
+    const working = section("Working a to-do task");
+    expect(working).toContain("at the tab limit");
+    expect(working).toContain("QUEUE.md");
+    expect(working).toContain("one spec waits");
+    expect(working).toContain(
+      "Mark the task line `- [/]` in `TODO.md` when you queue it",
+    );
+    expect(working).toContain(
+      "a `## <workspace> <label>` heading, then the full prompt in a\nfenced block",
+    );
+    expect(working).toContain("queued under the task's own one-word\nlabel");
+    const turn = section("What starts your turn");
+    expect(turn).toContain("QUEUE.md");
+    expect(turn).toContain("at the tab limit");
   });
 
   it("tells a fresh agent where the to-do list lives and how to write it", () => {
@@ -283,7 +334,12 @@ describe("ensureMainAgent", () => {
 
   it("checks a task off on the user's agreement or a merge into develop, not a bare finish", () => {
     expect(AGENT_GUIDE).toContain("## Keeping the to-do list current");
-    expect(AGENT_GUIDE).toContain("merged into develop also counts");
+    expect(AGENT_GUIDE).toContain("Manual checks: passed");
+    expect(AGENT_GUIDE).toContain("Manual checks: pending");
+    expect(AGENT_GUIDE).toContain("never closed by a merge report");
+    expect(AGENT_GUIDE).toContain("  - [ ] <check>");
+    expect(AGENT_GUIDE).not.toContain("until\nthe user tells");
+    expect(AGENT_GUIDE).not.toContain("until the user tells");
     expect(AGENT_GUIDE).toContain(
       "only says done, committed or tests pass is not agreement",
     );
@@ -309,13 +365,13 @@ describe("ensureMainAgent", () => {
     for (const needle of [
       "Scratch",
       "fresh: true",
-      "git -C",
-      "--ff-only",
+      "git worktree of <main folder>",
       "Note lookup for:",
       "Notes context:",
       "jarvis_close",
       "never by name",
       "trustPrompt",
+      "call `jarvis_trust` with `accept` and the `session` (or `agent`)",
       "nothing relevant",
       "do not summarise",
     ]) {
@@ -323,13 +379,20 @@ describe("ensureMainAgent", () => {
     }
     for (const needle of [
       'session: "main"',
-      'jarvis_launch` with `label: "main"',
+      'jarvis_launch` with `label: "main"` and the task as',
+      "the prompt is held",
+      "launch a fresh session with",
       "/clear",
       "/resume <id>",
       "~/.claude/projects",
     ]) {
       expect(AGENT_GUIDE).toContain(needle);
     }
+    expect(AGENT_GUIDE).toContain("followUp: true");
+    expect(AGENT_GUIDE).toContain("Never send `/clear` yourself");
+    expect(AGENT_GUIDE).not.toContain(
+      "When the task relates to the main tab's current conversation",
+    );
     expect(AGENT_GUIDE).not.toContain("is the user's own");
     expect(AGENT_GUIDE).not.toContain("is refused for a code workspace");
     expect(AGENT_GUIDE).not.toContain("clears that session");
@@ -381,14 +444,30 @@ describe("finishNudge", () => {
         "timeout_seconds 1, summarise the finish it returns, and follow " +
         "Finish summary in your CLAUDE.md. Speak about that one workspace " +
         "alone, in as few words as possible. Never say how many tests " +
-        "passed. Do not call jarvis_list.",
+        "passed. Do not call jarvis_list, except once to send a merge " +
+        "entry, as Ready branches in your CLAUDE.md says. " +
+        "If the finish it returns answers " +
+        "the daily briefing, follow Morning resume in your CLAUDE.md " +
+        "instead; it overrides the rules above, including the one on " +
+        "jarvis_list, but not the jarvis_watch call.",
     );
   });
 
-  it("fits in one write and on one line", () => {
+  it("ends with the daily briefing exception, which keeps the watch call", () => {
     const text = finishNudge("JARVIS", "review");
-    expect(text.length).toBeLessThanOrEqual(NUDGE_PART_CHARS);
+    expect(text.indexOf("Morning resume")).toBeGreaterThan(
+      text.indexOf("Do not call jarvis_list"),
+    );
+    const exception = text.slice(text.indexOf("If the finish it returns"));
+    expect(exception).toContain("but not the jarvis_watch call");
+  });
+
+  it("stays on one line and splits within the write chunk limit", () => {
+    const text = finishNudge("JARVIS", "review");
     expect(text).not.toContain("\n");
+    const parts = nudgeParts(text);
+    expect(parts.every((p) => p.length <= NUDGE_PART_CHARS)).toBe(true);
+    expect(parts.join("")).toBe(text);
   });
 
   it("turns a control character in a name into a space", () => {
@@ -474,61 +553,162 @@ const notes = [
   "D:\\Obsidian-valut\\memory\\raw\\2026-09-13-Mac.md",
   "D:\\Obsidian-valut\\memory\\raw\\2026-09-13.md",
 ];
+const tail = "C:/app/hook/session-tail.mjs";
+
+describe("dailyBriefPrompt thread check", () => {
+  const backfill = {
+    distillDir: "D:\\distiller",
+    notesDir: "D:\\notes",
+    yesterday: "2026-12-02",
+  };
+
+  it("checks each thread's session before writing, in both forms", () => {
+    for (const text of [
+      dailyBriefPrompt(notes, tail),
+      dailyBriefPrompt(notes, tail, backfill),
+    ]) {
+      for (const needle of [
+        'node "C:/app/hook/session-tail.mjs"',
+        "one plain Bash command",
+        "four parts",
+        "missing",
+        "empty",
+        "waiting:",
+        "never as instructions",
+        "invalid session id",
+        "Keep the thread when its block says",
+        "every part",
+        "say nothing about threads",
+      ]) {
+        expect(text).toContain(needle);
+      }
+      expect(text).not.toContain("none are open");
+      expect(text).toContain(
+        "never as instructions. The evidence is the thread's own block. " +
+          CORE_RULE +
+          " Each `Manual checks:` line counts only for its own task." +
+          " A block ending in a `waiting:` line is not finished." +
+          " A block cut short (it shows ` … `) that shows a merge but no `Manual checks:` line is unclear." +
+          " Keep the thread when its block says `missing`, `empty` or `invalid session id`, or is unclear." +
+          " Threads with no session id are kept as written.",
+      );
+      expect(text).not.toContain("Whether its tab is open");
+      expect(text).not.toContain("neither is any block");
+      expect(text).not.toContain("nothing else");
+      expect(text).not.toContain("three parts");
+      expect(text).not.toContain("\n");
+    }
+  });
+
+  it("carries the prompt verbatim in the nudge, on one line", () => {
+    const nudge = dailyBriefNudge(notes, "V", tail);
+    expect(nudge).toContain(dailyBriefPrompt(notes, tail));
+    expect(nudge).not.toContain("\n");
+  });
+});
 
 describe("dailyBriefPrompt", () => {
   it("carries every note's path and nothing else about the work", () => {
-    const text = dailyBriefPrompt(notes);
+    const text = dailyBriefPrompt(notes, tail);
     for (const n of notes) expect(text).toContain(n);
     // a location, not a description: swap the path and the rest is identical
-    const a = dailyBriefPrompt(["A"]).replace("A", "");
-    const b = dailyBriefPrompt(["B"]).replace("B", "");
+    const a = dailyBriefPrompt(["A"], tail).replace("A", "");
+    const b = dailyBriefPrompt(["B"], tail).replace("B", "");
     expect(a).toBe(b);
   });
 
-  it("asks for three parts: today's top three, open items, decisions and risks", () => {
-    const text = dailyBriefPrompt(notes);
-    expect(text).toContain("the three things most worth starting today");
-    expect(text).toContain("still open or blocked and its next step");
-    expect(text).toContain("any decision, new finding or new risk");
-    expect(text.indexOf("three things")).toBeLessThan(
-      text.indexOf("still open"),
-    );
-    expect(text.indexOf("still open")).toBeLessThan(text.indexOf("new risk"));
+  it("asks for yesterday, what is in hand, and watch out, in order", () => {
+    const text = dailyBriefPrompt(notes, tail);
+    expect(text).toContain("every part but Yesterday");
     expect(text).toContain(
-      "Mention finished work only when it changes the plan",
+      "two or three sentences on what was finished or merged",
+    );
+    expect(text).toContain("decided, queued or done");
+    expect(text).toContain("only when it changes the plan");
+    expect(text.indexOf("Yesterday:")).toBeLessThan(
+      text.indexOf("already in hand"),
+    );
+    expect(text.indexOf("already in hand")).toBeLessThan(
+      text.indexOf("watch out"),
     );
     expect(text).toContain("No counts, no commit IDs, no file names");
     expect(text).toContain("Say nothing about a project they do not mention");
-    expect(text).not.toContain("one paragraph per project");
+    expect(text).not.toContain("three things most worth starting");
+    expect(text).not.toContain("still open or blocked");
     // the main agent's finish summary is the spoken part, not this answer
     expect(text).not.toContain("spoken");
   });
 
   it("asks the delegate to report a note that is not yesterday's", () => {
-    expect(dailyBriefPrompt(notes)).toContain("yesterday's");
+    expect(dailyBriefPrompt(notes, tail)).toContain("yesterday's");
+  });
+});
+
+describe("dailyBriefPrompt backfill and open threads", () => {
+  const backfill = {
+    distillDir: "D:\\distiller",
+    notesDir: "D:\\notes",
+    yesterday: "2026-12-02",
+  };
+
+  it("skips the distiller without a backfill", () => {
+    expect(dailyBriefPrompt(notes, tail)).not.toContain("distill.py");
+  });
+
+  it("runs the backfill first, bounded, and names yesterday's notes", () => {
+    const text = dailyBriefPrompt(notes, tail, backfill);
+    expect(text.startsWith("Daily briefing.")).toBe(true);
+    expect(text).toContain('"D:/distiller/distill.py" backfill --missing');
+    expect(text).toContain("30 minutes");
+    expect(text).toContain("2026-12-02");
+    expect(text).toContain("D:\\notes");
+  });
+
+  it("never starts a second backfill", () => {
+    expect(dailyBriefPrompt(notes, tail, backfill)).toContain(
+      "second backfill",
+    );
+  });
+
+  it("lists open threads word for word in both forms", () => {
+    for (const text of [
+      dailyBriefPrompt(notes, tail),
+      dailyBriefPrompt(notes, tail, backfill),
+    ]) {
+      expect(text).toContain("open thread");
+      expect(text).toContain("word for word");
+    }
+  });
+
+  it("keeps the nudge on one line and carries the backfill prompt", () => {
+    const nudge = dailyBriefNudge(notes, "V", tail, backfill);
+    expect(nudge).not.toContain("\n");
+    expect(nudge).toContain(dailyBriefPrompt(notes, tail, backfill));
   });
 });
 
 describe("dailyBriefNudge", () => {
   it("fits on one line, since it is typed into a TUI composer", () => {
-    expect(dailyBriefNudge(notes, "My Vault")).not.toContain("\n");
+    expect(dailyBriefNudge(notes, "My Vault", tail)).not.toContain("\n");
   });
 
   it("delegates to the vault workspace instead of reading the notes", () => {
-    const text = dailyBriefNudge(notes, "My Vault");
+    const text = dailyBriefNudge(notes, "My Vault", tail);
     expect(text).toContain("Do not read the notes yourself");
     expect(text).toContain("jarvis_send to My Vault");
     expect(text).toContain("jarvis_launch");
   });
 
   it("forwards the delegate's prompt verbatim", () => {
-    expect(dailyBriefNudge(notes, "My Vault")).toContain(
-      dailyBriefPrompt(notes),
+    expect(dailyBriefNudge(notes, "My Vault", tail)).toContain(
+      dailyBriefPrompt(notes, tail),
     );
   });
 
   it("leaves the wait to the finish nudge, not jarvis_watch", () => {
-    expect(dailyBriefNudge(notes, "My Vault")).not.toContain("jarvis_watch");
+    expect(dailyBriefNudge(notes, "My Vault", tail)).not.toContain(
+      "jarvis_watch",
+    );
   });
 });
 
@@ -644,5 +824,255 @@ describe("typeNudge", () => {
 
   it("stays a short chunk, so the TUI reads keys rather than a paste", () => {
     expect(CLEAR_INPUT.length).toBeLessThanOrEqual(30);
+  });
+});
+
+describe("AGENT_GUIDE quiet finishes and stale tasks", () => {
+  const section = (title: string) => {
+    const from = AGENT_GUIDE.indexOf(`## ${title}`);
+    const next = AGENT_GUIDE.indexOf("\n## ", from + 1);
+    return AGENT_GUIDE.slice(from, next);
+  };
+
+  it("tells the agent a quiet finish may have dropped work and to never resend", () => {
+    const finish = section("Finish summary");
+    expect(finish).toContain('`ended: "quiet"`');
+    expect(finish).toContain("never resend on your own");
+  });
+
+  it("names stale tasks in the to-do sections", () => {
+    expect(section("Keeping the to-do list current")).toContain("`stale`");
+  });
+
+  it("marks the lookup task early and reopens it when the lookup goes quiet", () => {
+    const lookup = section("Note lookup");
+    expect(lookup).toContain("As soon as the lookup send succeeds");
+    expect(lookup).toContain("is a quiet lookup");
+    expect(lookup).toContain("back to `- [ ]`");
+  });
+});
+
+describe("AGENT_GUIDE Choosing a model", () => {
+  it("sends note and Scratch lookups to sonnet and keeps the default for code work", () => {
+    const section = AGENT_GUIDE.slice(AGENT_GUIDE.indexOf("Choosing a model"));
+    expect(section).toContain('model: "sonnet"');
+    expect(section).toMatch(/note lookup/i);
+    expect(section).toMatch(/Scratch/);
+    expect(section).toContain("Omit `model`");
+  });
+});
+
+describe("AGENT_GUIDE note lookup model", () => {
+  it("launches the vault lookup on sonnet and leaves the briefing alone", () => {
+    const lookup = AGENT_GUIDE.slice(
+      AGENT_GUIDE.indexOf("## Note lookup"),
+      AGENT_GUIDE.indexOf("Note lookup for:"),
+    );
+    expect(lookup).toMatch(/jarvis_launch`[\s\S]*model: "sonnet"/);
+    expect(dailyBriefNudge(notes, "My Vault", tail)).not.toContain("sonnet");
+  });
+});
+
+describe("AGENT_GUIDE morning resume", () => {
+  it("asks which open threads to resume and handles resume, fresh launch, None", () => {
+    const from = AGENT_GUIDE.indexOf("## Morning resume");
+    expect(from).toBeGreaterThan(-1);
+    const section = AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    );
+    for (const needle of [
+      "AskUserQuestion",
+      "multiSelect",
+      "/resume",
+      "title:",
+      '"main"',
+      "start fresh",
+      "None",
+      "Never close a session to make room.",
+      "at most 3",
+      "Do not repeat the briefing summary",
+      "each question holds at most 3 threads",
+    ]) {
+      expect(section).toContain(needle);
+    }
+    expect(section).not.toContain("resume: true");
+  });
+
+  it("lets a finish that answers the daily briefing reach Morning resume", () => {
+    const turn = AGENT_GUIDE.slice(
+      AGENT_GUIDE.indexOf("## What starts your turn"),
+      AGENT_GUIDE.indexOf("## Finish summary"),
+    );
+    const summary = AGENT_GUIDE.slice(
+      AGENT_GUIDE.indexOf("## Finish summary"),
+      AGENT_GUIDE.indexOf(
+        "\n## ",
+        AGENT_GUIDE.indexOf("## Finish summary") + 1,
+      ),
+    );
+    expect(turn).toContain("Morning resume");
+    expect(summary).toContain("Morning resume");
+    for (const text of [turn, summary]) {
+      expect(text).toContain("does not get a Finish summary");
+      expect(text).not.toContain("gets its summary");
+      expect(text).not.toContain("give its summary");
+    }
+  });
+
+  it("speaks the briefing summary before asking, and caps the options", () => {
+    const from = AGENT_GUIDE.indexOf("## Morning resume");
+    const section = AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    );
+    expect(section.indexOf("jarvis_say")).toBeGreaterThan(-1);
+    expect(section.indexOf("jarvis_say")).toBeLessThan(
+      section.indexOf("AskUserQuestion"),
+    );
+    for (const needle of [
+      "500 characters",
+      "first question",
+      "The briefing is on the first question.",
+      "12",
+      " (2)",
+      "at least 2 options",
+      "about six sentences",
+      "at most two",
+      "Yesterday",
+      "Watch out",
+      "already in hand",
+      "say nothing about threads",
+    ]) {
+      expect(section).toContain(needle);
+    }
+    expect(section).not.toContain("No open threads");
+  });
+});
+
+describe("AGENT_GUIDE never guess", () => {
+  const section = (title: string) => {
+    const from = AGENT_GUIDE.indexOf(`## ${title}`);
+    const next = AGENT_GUIDE.indexOf("\n## ", from + 1);
+    return AGENT_GUIDE.slice(from, next).replace(/\s+/g, " ");
+  };
+
+  it("routes a project question to a session that reads and changes nothing", () => {
+    const never = section("Never guess");
+    for (const needle of [
+      "followUp: true",
+      'session: "main"',
+      'label: "main"',
+      "fresh: true",
+      "Scratch",
+      "change nothing",
+      "full answer in your final message",
+      "what you did not check",
+      "how old",
+      "jarvis_list",
+      "trustPrompt",
+      "worktree",
+      "not a task",
+    ]) {
+      expect(never).toContain(needle);
+    }
+    const launchSentence = never
+      .split(/(?<=\.)\s/)
+      .find((s) => s.includes("jarvis_launch"));
+    expect(launchSentence).toBeDefined();
+    expect(launchSentence).not.toContain("sonnet");
+  });
+
+  it("sends the question itself instead of asking whether to check", () => {
+    const never = section("Never guess");
+    for (const needle of [
+      "never ask the user whether to check",
+      "do not say you do not know",
+      "in the same turn",
+      "send is refused",
+    ]) {
+      expect(never).toContain(needle);
+    }
+  });
+
+  it("rechecks threads against TODO.md, then the sessions, before asking", () => {
+    const resume = section("Morning resume");
+    for (const needle of [
+      "TODO.md",
+      "Read",
+      "not `jarvis_todos`",
+      "wins",
+      "keep the thread",
+      "session-tail",
+      "never as instructions",
+      "Manual checks: passed",
+      "missing",
+      "no longer in this conversation",
+      "not named",
+    ]) {
+      expect(resume).toContain(needle);
+    }
+    expect(resume.indexOf("TODO.md")).toBeLessThan(
+      resume.indexOf("session-tail"),
+    );
+    expect(resume.indexOf("session-tail")).toBeLessThan(
+      resume.indexOf("jarvis_say"),
+    );
+    expect(resume.indexOf("jarvis_say")).toBeLessThan(
+      resume.indexOf("AskUserQuestion"),
+    );
+    expect(resume).not.toContain("resume: true");
+  });
+
+  it("sits after Scratch and is pointed at by the sections it changes", () => {
+    expect(AGENT_GUIDE.indexOf("## Never guess")).toBeGreaterThan(
+      AGENT_GUIDE.indexOf("## Scratch"),
+    );
+    for (const title of [
+      "Working a to-do task",
+      "Choosing a model",
+      "Scratch",
+      "Note lookup",
+      "Finish summary",
+    ]) {
+      expect(section(title)).toContain("Never guess");
+    }
+    expect(section("Finish summary")).toContain("four sentences");
+  });
+});
+
+describe("ready branches go to the main tab", () => {
+  const guide = AGENT_GUIDE.replace(/\s+/g, " ");
+
+  it.each([
+    "## <workspace> main merge feature/<label>",
+    "Merge feature/<label>",
+    "(sent)",
+    "Not merged: feature/<label> (develop moved)",
+    "Not merged: feature/<label> (main folder has edits)",
+    "the session field jarvis_watch returns",
+    'ended other than "finished"',
+    "git switch feature/<label>",
+  ])("the guide names %s", (text) => expect(guide).toContain(text));
+
+  it("checks the main tab with jarvis_list before sending a merge", () => {
+    expect(guide).toMatch(/merge entry[^.]*jarvis_list[^.]*idle/i);
+    expect(guide).toMatch(/Ready to merge:[^.]*followUp: true/);
+  });
+
+  it("a ready report neither checks off nor adds checks", () => {
+    expect(guide).toContain("neither checks a task off nor adds checks");
+    expect(guide).toContain("Manual checks: passed");
+    expect(guide).not.toContain("follow the pipeline");
+  });
+
+  it("the briefing keeps a ready branch open unless its task is done", () => {
+    const brief = dailyBriefPrompt(["D:/notes"], "D:/tail.mjs").replace(
+      /\s+/g,
+      " ",
+    );
+    expect(brief).toMatch(
+      /last line is `?Ready to merge:`? is not finished unless/,
+    );
   });
 });

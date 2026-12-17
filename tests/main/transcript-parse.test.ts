@@ -99,7 +99,15 @@ describe("parseTranscriptLine", () => {
         toolUseId: "toolu_edit",
         isError: false,
         text: "The file has been updated.",
-        patch: ["-a", "+b", " keep", "-c", "+d"],
+        patch: [
+          "@@ -1,1 +1,1 @@",
+          "-a",
+          "+b",
+          "@@ -9,1 +9,1 @@",
+          " keep",
+          "-c",
+          "+d",
+        ],
       },
     ]);
   });
@@ -200,7 +208,12 @@ describe("parseTranscriptLine on real Claude Code lines", () => {
     });
     expect(entries.find((e) => e.kind === "result")).toMatchObject({
       toolUseId: "toolu_01SSB74e8M6PNMu1eZ8WwoJL",
-      patch: [" redacted line", " redacted line", " redacted line"],
+      patch: [
+        "@@ -92,9 +92,12 @@",
+        " redacted line",
+        " redacted line",
+        " redacted line",
+      ],
     });
     expect(entries.some((e) => e.kind === "unknown")).toBe(false);
   });

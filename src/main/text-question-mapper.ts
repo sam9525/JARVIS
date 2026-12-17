@@ -38,6 +38,7 @@ export function mapTextQuestion(
               description: o.description,
               reply: o.reply,
             })),
+            ...(parsed.aside ? { aside: true as const } : {}),
           },
         ],
   };

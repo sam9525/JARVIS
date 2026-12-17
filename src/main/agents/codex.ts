@@ -1,6 +1,7 @@
 import type { AgentAdapter } from ".";
 import type { RawHookEvent } from "../event-mapper";
 import { isSessionId } from "../../shared/session-id";
+import { isSafeModel } from "../peer-models-store";
 import { filePathOf } from "./hook-path";
 import { parsePatch } from "./patch-paths";
 import { parseShellCommand } from "./shell-reads";
@@ -124,11 +125,11 @@ function normalizeCodex(raw: Record<string, unknown>): RawHookEvent[] {
 
 export function createCodexAdapter(
   locate: () => Promise<string | null>,
+  deps: { trustRoot?: AgentAdapter["trustRoot"] } = {},
 ): AgentAdapter {
   return {
     id: "codex",
     features: {
-      transcript: false,
       askPanel: false,
       permissionCard: false,
       statusLine: false,
@@ -137,12 +138,18 @@ export function createCodexAdapter(
       resume: true,
     },
     // codex.exe is a real program, spawned directly so no shell parses the -c values.
-    command: async ({ dangerous, resume, forwardPath }) => {
+    command: async ({ resume, forwardPath, readOnly, model }) => {
       const file = await locate();
       if (file === null) return null;
-      // the flags go before the `resume <id>` subcommand
+      // the flags go before the `resume <id>` subcommand; a read-only session
+      // never gets the bypass and every other session always does
       const args = [
-        ...(dangerous ? ["--dangerously-bypass-approvals-and-sandbox"] : []),
+        // only a review peer carries a chosen model; every other launch
+        // arrives with Claude's default name, which Codex would not know
+        ...(readOnly && model && isSafeModel(model) ? ["-m", model] : []),
+        ...(readOnly
+          ? ["--sandbox", "read-only", "--ask-for-approval", "never"]
+          : ["--dangerously-bypass-approvals-and-sandbox"]),
         // without it Codex holds the session on its "Hooks need review" screen
         "--dangerously-bypass-hook-trust",
         ...codexHookFlags(forwardPath, WITH_INTERRUPT),
@@ -154,5 +161,6 @@ export function createCodexAdapter(
     },
     prepare: async () => true,
     normalize: normalizeCodex,
+    ...(deps.trustRoot ? { trustRoot: deps.trustRoot } : {}),
   };
 }

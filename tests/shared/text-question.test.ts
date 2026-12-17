@@ -69,6 +69,24 @@ describe("parseTextQuestion", () => {
     expect(q?.options.map((o) => o.reply)).toEqual(["A. Cache", "B. Rewrite"]);
   });
 
+  it("a recap list under a question heading opens nothing", () => {
+    expect(
+      parseTextQuestion(
+        "## What changed?\n\n- Fixed the parser\n- Added tests",
+      ),
+    ).toBeNull();
+    expect(
+      parseTextQuestion("**What changed?**\n- Fixed the parser\n- Added tests"),
+    ).toBeNull();
+  });
+
+  it("a list above a question that says only, with no alternative, is not the options", () => {
+    const q = parseTextQuestion(
+      "- Fixed the parser\n- Added tests\n\nDid the change only touch the parser?",
+    );
+    expect(q?.options).toEqual([]);
+  });
+
   it("joins indented continuation lines into the description", () => {
     const q = parseTextQuestion(
       "Which?\n\n1. Fast\n   uses more memory\n2. Safe",
@@ -200,5 +218,189 @@ describe("parseTextQuestion: real questions", () => {
     const q = parseTextQuestion(text);
     expect(q).not.toBeNull();
     expect(q?.options.map((o) => o.reply)).toEqual(["A", "B"]);
+  });
+
+  it("a follow-up tail never makes a code-only question count", () => {
+    expect(
+      parseTextQuestion(
+        "Run `which node?` first. For example, in a new shell.",
+      ),
+    ).toBeNull();
+    expect(
+      parseTextQuestion("```\nok?\n```\n\nFor example, run it twice."),
+    ).toBeNull();
+  });
+
+  it("a question-and-answer list is a report, not a question", () => {
+    expect(
+      parseTextQuestion(
+        "**What I found**\n- Why does it fail? Because the cache is stale.\n- Does it retry? Yes, twice, and each retry waits longer than the one before it did, up to a limit.",
+      ),
+    ).toBeNull();
+  });
+
+  it("a rhetorical question before a colon and a file list stays closed", () => {
+    expect(
+      parseTextQuestion(
+        "Does the build work? Yes. Files changed:\n- a.ts\n- b.ts",
+      ),
+    ).toBeNull();
+  });
+
+  it("an explanatory question followed by an example stays closed", () => {
+    expect(
+      parseTextQuestion(
+        "Why does this matter? For example, when the cache fills, every read falls back to disk and the page slows down for everyone.",
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps a literal {{1}} in the question", () => {
+    expect(
+      parseTextQuestion("Should the template render {{1}} here?")?.question,
+    ).toBe("Should the template render {{1}} here?");
+  });
+
+  it("an Or tail that explains instead of offering an alternative stays closed", () => {
+    expect(
+      parseTextQuestion(
+        "The fix is in.\n\nWhy did it break? Or rather, why did it ever work: the old loader read the file twice, and the second read masked the first.",
+      ),
+    ).toBeNull();
+  });
+
+  it("parses a huge input of closing parentheses quickly", () => {
+    const started = performance.now();
+    parseTextQuestion(")".repeat(100_000));
+    parseTextQuestion(`${"\n".repeat(100_000)}x`);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('reads Reply "A" or "B" as a choice with quoted buttons', () => {
+    const q = parseTextQuestion(
+      'Plan is above.\n\n**Next** - Reply "A" or "B", or correct anything above.',
+    );
+    expect(q?.options.map((o) => [o.label, o.reply])).toEqual([
+      ["A", "A"],
+      ["B", "B"],
+    ]);
+    expect(q?.question.startsWith("**Next**")).toBe(false);
+  });
+
+  it("takes three quoted words", () => {
+    expect(
+      parseTextQuestion('Done.\n\nReply "A", "B" or "C".')?.options.map(
+        (o) => o.reply,
+      ),
+    ).toEqual(["A", "B", "C"]);
+  });
+
+  it("takes only the quoted words after the last reply", () => {
+    expect(
+      parseTextQuestion(
+        'Done.\n\nReply to "check" with "A" or "B".',
+      )?.options.map((o) => o.reply),
+    ).toEqual(["A", "B"]);
+  });
+
+  it('reads Reply "A" and ... as a question with no buttons', () => {
+    const q = parseTextQuestion(
+      'Done.\n\n**Next** - Reply "A" and I will add the line, or do option B yourself.',
+    );
+    expect(q?.question).toContain('Reply "A"');
+    expect(q?.options).toEqual([]);
+  });
+
+  it("does not read 'Reply is below' as a question", () => {
+    expect(
+      parseTextQuestion("Here is the summary.\n\nReply is below."),
+    ).toBeNull();
+  });
+
+  it("a statement quoting a server reply is not a question", () => {
+    expect(
+      parseTextQuestion(
+        'Fixed the webhook.\n\nThe server reply "200 OK" confirms the fix.',
+      ),
+    ).toBeNull();
+  });
+
+  it("marks a bold Separately line as aside", () => {
+    const q = parseTextQuestion(
+      "Done.\n\n**Separately:** the sign-in ends Friday. Do you want this next?",
+    );
+    expect(q?.aside).toBe(true);
+  });
+
+  it("reply earlier in the text is not a choice request", () => {
+    expect(
+      parseTextQuestion(
+        'Reply "A" or "B" was the old prompt.\n\nThe build passed and is merged.',
+      ),
+    ).toBeNull();
+  });
+
+  it("reads the question above a closing Separately line", () => {
+    const q = parseTextQuestion(
+      '**Next** - Reply "A" or "B".\n\nSeparately: the sign-in ends Friday. Do you want this next?',
+    );
+    expect(q?.aside).toBeUndefined();
+    expect(q?.options.map((o) => o.reply)).toEqual(["A", "B"]);
+  });
+
+  it("marks a question that only the Separately line asks as aside", () => {
+    const q = parseTextQuestion(
+      "The page is live.\n\nSeparately: the sign-in ends Friday. Do you want this next?",
+    );
+    expect(q?.aside).toBe(true);
+    expect(q?.question).toContain("Do you want this next?");
+  });
+
+  it("strips a trailing marker before looking for Separately", () => {
+    expect(
+      parseTextQuestion(
+        "The page is live.\n\nSeparately: Do you want this next?\n\nINGEST_COMPLETE",
+      )?.aside,
+    ).toBe(true);
+  });
+
+  it("finds the closing question of a long reply under a Separately line", () => {
+    const filler = Array.from(
+      { length: 60 },
+      (_, i) => `Paragraph ${i} explains a step of the work in plain words.`,
+    ).join("\n\n");
+    const q = parseTextQuestion(
+      `${filler}\n\n**Next** - Reply "A" or "B".\n\nSeparately: the sign-in ends Friday. Do you want this next?`,
+    );
+    expect(q?.options.map((o) => o.reply)).toEqual(["A", "B"]);
+    expect(q?.aside).toBeUndefined();
+  });
+
+  it("reads a text that is only a Separately line as aside", () => {
+    expect(parseTextQuestion("Separately: Do you want this next?")?.aside).toBe(
+      true,
+    );
+  });
+});
+
+type RealCase = {
+  name: string;
+  source: string;
+  message: string;
+  expect: null | { question: string; options: string[] };
+};
+const realCases: RealCase[] = JSON.parse(
+  readFileSync(
+    join(__dirname, "../fixtures/text-question/real-cases.json"),
+    "utf8",
+  ),
+);
+
+describe("parseTextQuestion on real replies", () => {
+  it.each(realCases)("$name", ({ message, expect: want }) => {
+    const got = parseTextQuestion(message);
+    if (want === null) return expect(got).toBeNull();
+    expect(got?.question).toBe(want.question);
+    expect(got?.options.map((o) => o.label)).toEqual(want.options);
   });
 });

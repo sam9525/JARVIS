@@ -2,14 +2,25 @@
 // main-agent workspace via .mcp.json; it proxies its tools to the app's localhost
 // listener and knows nothing about the app beyond two URLs. Hand-rolled
 // newline-delimited JSON-RPC, same school as forward.mjs — no SDK dependency.
+import { postJson } from "./post-json.mjs";
+
 const PORT = process.env.JARVIS_PORT ?? 4599;
 const BASE = `http://127.0.0.1:${PORT}`;
+// overrides every request's bound, so tests can reach the timeout path quickly
+const TIMEOUT_MS = Number(process.env.JARVIS_TIMEOUT_MS) || 0;
 
 const AGENT_PROPERTY = {
   type: "string",
   enum: ["codex", "antigravity"],
   description:
     "Pass only when the user asks for Codex or Antigravity; without it the session runs Claude Code. With jarvis_send it applies only with fresh: true.",
+};
+
+const MODEL_PROPERTY = {
+  type: "string",
+  enum: ["fable", "opus", "sonnet", "haiku"],
+  description:
+    "Model of a new Claude session; omit for opus. With jarvis_send it applies only with fresh: true.",
 };
 
 // only the literal "codex" or "antigravity" is forwarded; anything else means Claude
@@ -25,7 +36,7 @@ const TOOLS = [
       "(vault/code), status (waiting/running/idle/none), current tool call, " +
       "last assistant message, whether a live session exists, who " +
       'delegated its current turn, the session label ("" when none), the ' +
-      'session topic ("" when none), agent ("claude", "codex" or "antigravity"), and the worktree folder of that session ("" when it shares the workspace ' +
+      'session topic ("" when none), agent ("claude", "codex" or "antigravity"), model of a live Claude session, and the worktree folder of that session ("" when it shares the workspace ' +
       "folder), and, after a turn ends, `ended`: finished, question (it asked " +
       "the user something in plain text: relay it, don't answer it yourself) " +
       "or failed (an API error, named in `error`; the work is not done). " +
@@ -39,9 +50,11 @@ const TOOLS = [
     name: "jarvis_send",
     description:
       "Send a prompt into a Claude Code session of another workspace, as if " +
-      "typed there. Returns as soon as the prompt is submitted; a prompt that " +
-      "starts with / (a slash command such as /model or /clear) returns only " +
-      "once the command has run — it does NOT " +
+      "typed there. Returns once the prompt is confirmed submitted, or says it " +
+      "was typed but not submitted; a prompt that " +
+      "starts with / (a slash command such as /model) returns only " +
+      "once the command has run, and if it says it had not finished, check the " +
+      "tab before sending more — it does NOT " +
       "wait for the delegate to finish; poll jarvis_list to follow progress.\n\n" +
       'After a send, confirm it in a few words, such as "Sent to JARVIS ' +
       'main.": the user hears your reply, and the finish turn reports the ' +
@@ -50,11 +63,12 @@ const TOOLS = [
       "the only live one; with several live and none named it is refused and " +
       "the answer lists their labels. With fresh: true it opens a NEW session " +
       "(in its own git worktree for a code repo) and sends there, answering " +
-      "{ session, worktree? }. At 4 live sessions it is refused and lists " +
-      "them: ask the user which one to close, and call jarvis_close only on " +
-      "their word. If the answer carries a trustPrompt, nothing was sent: ask " +
-      "the user, call jarvis_trust with their answer and the session, then " +
-      "send again with that session.\n\n" +
+      "{ session, worktree? }. If the answer carries a trustPrompt, nothing " +
+      "was sent: ask the user, call jarvis_trust with accept: true or false " +
+      "and the session (or agent), then send again with that session.\n" +
+      "A fresh send over the workspace's Max tabs setting fails with an error " +
+      "starting at the tab limit: queue the prompt in QUEUE.md as your " +
+      "CLAUDE.md says.\n\n" +
       "Working a to-do task: when the user asks you to do an open @project task from\n" +
       "TODO.md, send this prompt, with the task line copied in verbatim, as\n" +
       "routed under Routing a project task below. Pass label with every fresh send: one word that names the task, such as\n" +
@@ -64,45 +78,32 @@ const TOOLS = [
       "Resuming: when that session has closed (a closed: true row in\n" +
       "jarvis_list), decide whether the request continues its work: the same\n" +
       "to-do task, or a follow-up on its last result. Only then jarvis_launch\n" +
-      "with its label and resume: true, and send just what is new: it already\n" +
-      "has the task and the pipeline. Unrelated work never resumes.\n" +
+      "with its label, resume: true and just what is new as prompt: it\n" +
+      "already has the task. If the answer says the prompt is held, the\n" +
+      "user is answering the resume question: do not send it again. Unrelated\n" +
+      "work never resumes.\n" +
       "A working (- [/]) task with no live or resumed session that did it gets\n" +
-      "the full pipeline prompt below, verbatim, plus the line: This task was\n" +
-      "started before; if docs/superpowers/specs has its spec, read it first.\n" +
-      'Never write "follow the pipeline" or "the Spec gate" in place of the\n' +
-      "pipeline text: a session that never received it cannot follow it.\n" +
-      "If fresh is refused at the cap of 4 sessions, ask the user which to close.\n\n" +
+      "the task prompt below, verbatim, plus the line:\n" +
+      "This task was started before; if docs/superpowers/specs has its spec, read it first.\n\n" +
       "Routing a project task: this applies to every new project task in a code\n" +
       "workspace, a single to-do, a batch, or the send after a note lookup, and\n" +
       "overrides any older guide text that says every task gets a fresh session or\n" +
       "that main belongs to the user. If the project's main tab is live and not\n" +
       'working, asking or blocked, jarvis_send with session: "main". If it is not\n' +
-      'live, jarvis_launch with label: "main", then send to main (handle a trust\n' +
-      "prompt as above). If it is busy, or the send is refused because the user\n" +
+      'live, jarvis_launch with label: "main" and the task as prompt (handle a\n' +
+      "trust prompt as above: the prompt was not sent, so jarvis_send it after\n" +
+      "jarvis_trust). If it is busy, or the send is refused because the user\n" +
       "has typed text there that is not sent, jarvis_send with fresh: true and a\n" +
       "one-word label.\n" +
-      "When the task relates to the main tab's current conversation, send on top\n" +
-      'of it. When it is unrelated, first jarvis_send /clear to session: "main",\n' +
-      "then the task. A slash command send returns once it has run; if it says it\n" +
-      "had not finished, do not send the task — check the tab first. A freshly\n" +
-      "launched main tab needs no /clear.\n\n" +
+      "A send to a Claude main tab clears its conversation first. Pass followUp: true\n" +
+      "only when the task continues the same to-do task that tab is working on, or\n" +
+      "follows up on that tab's last result. Anything else — including a task that\n" +
+      "relates only to the tab's last step — is unrelated: leave followUp out.\n" +
+      "A question sent under Never guess in your CLAUDE.md is the exception: to\n" +
+      "an idle main tab it always carries followUp: true.\n" +
+      "Never send /clear yourself. If a send says the prompt was typed but not\n" +
+      "submitted, check the tab before sending more.\n\n" +
       "To-do task: <task text, verbatim from TODO.md>\n\n" +
-      "Run this pipeline. Stop at each gate and wait for my answer.\n" +
-      "1. Use superpowers:brainstorming to write a spec for this task.\n" +
-      '2. Gate: ask me with AskUserQuestion, header "Spec", options\n' +
-      '   "Approve" and "Review in browser". "Review in browser" means run\n' +
-      "   interactive-html-review on the spec, then ask this gate again.\n" +
-      "   Typed feedback means revise the spec, then ask this gate again.\n" +
-      '3. On "Approve", use superpowers:writing-plans to write the plan.\n' +
-      '4. Gate: the same question with header "Plan", for the plan.\n' +
-      '5. On "Approve", use superpowers:subagent-driven-development to build it.\n' +
-      "   Put this in the prompt of every implementer or fix subagent:\n" +
-      "   Before editing any existing function, class or method, run GitNexus\n" +
-      "   impact on it and pass repo: the name list_repos gives for this\n" +
-      "   project's main folder (call list_repos once). New files, tests and\n" +
-      "   docs need no impact. Report each result in your summary.\n" +
-      "   When the build is done, end your last message with a short list of\n" +
-      "   what I should check by hand.\n\n" +
       "Working several to-do tasks: when the user asks for all open tasks of one\n" +
       "@project, or several of them, send them in ONE jarvis_send, routed as above,\n" +
       "with the prompt below, each task line copied in verbatim.\n" +
@@ -111,26 +112,8 @@ const TOOLS = [
       "To-do tasks:\n" +
       "<task line 1, verbatim from TODO.md>\n" +
       "<task line 2, verbatim from TODO.md>\n\n" +
-      "Run this pipeline. Stop at each gate and wait for my answer.\n" +
-      "1. Use superpowers:brainstorming to decide if these tasks fit one spec.\n" +
-      "   If they do, write one spec for all of them. If not, write no spec yet:\n" +
-      "   end your turn with a message whose first line is Split into N specs.,\n" +
-      "   then one line Spec K: <one-word label> per spec, each followed by its\n" +
-      "   task lines verbatim. Then wait for my next prompt.\n" +
-      '2. Gate: ask me with AskUserQuestion, header "Spec", options\n' +
-      '   "Approve" and "Review in browser". "Review in browser" means run\n' +
-      "   interactive-html-review on the spec, then ask this gate again.\n" +
-      "   Typed feedback means revise the spec, then ask this gate again.\n" +
-      '3. On "Approve", for each spec in order: use superpowers:writing-plans to write\n' +
-      '   its plan; gate with the same question, header "Plan"; on "Approve",\n' +
-      "   use superpowers:subagent-driven-development to build it.\n" +
-      "   Put this in the prompt of every implementer or fix subagent:\n" +
-      "   Before editing any existing function, class or method, run GitNexus\n" +
-      "   impact on it and pass repo: the name list_repos gives for this\n" +
-      "   project's main folder (call list_repos once). New files, tests and\n" +
-      "   docs need no impact. Report each result in your summary.\n" +
-      "   When the build is done, end your last message with a short list of\n" +
-      "   what I should check by hand.\n\n" +
+      "Add the worktree line, the started-before line and the Notes context block\n" +
+      "only when they apply; the session's pipeline rules do the rest.\n\n" +
       "After a to-do send succeeds, mark each sent task line - [/] in TODO.md\n" +
       'with Edit, then call jarvis_todos and fix anything in malformed. "All\n' +
       'open tasks" means the - [ ] lines only; never send a - [/] line as part\n' +
@@ -142,25 +125,24 @@ const TOOLS = [
       "That one sentence replaces the next-open-task sentence.\n\n" +
       "Worktree line: when the send answer has a worktree, add this line to\n" +
       "the task prompt, with <main folder> filled in:\n" +
-      "You are in a git worktree of <main folder>. Merge into develop from the\n" +
-      "main folder with git -C <main folder> merge --ff-only <commit>, where\n" +
-      "<commit> is what git rev-parse HEAD prints in this worktree. If the\n" +
-      "main folder is not on develop or the fast-forward fails, stop and say\n" +
-      "the work is ready to merge.\n\n" +
+      "You are in a git worktree of <main folder>.\n\n" +
       "Scratch: a short answer you can give from what you already know stays\n" +
       "with you. Anything that needs files, the web, code, or more than a short\n" +
       "spoken answer goes to the Scratch workspace with fresh: true, one fresh\n" +
-      "session per unrelated job. Scratch jobs get no note lookup.\n\n" +
+      "session per unrelated job. Scratch jobs get no note lookup.\n" +
+      "A question about a project's code, config or behaviour is not Scratch:\n" +
+      "see Never guess in your CLAUDE.md.\n\n" +
       "Note lookup: before every project task, to-do or not, ask the vault\n" +
-      "workspace first. Find it in jarvis_list as the workspace with kind vault,\n" +
+      "workspace first. A question is not a task: it follows Never guess in your\n" +
+      "CLAUDE.md and gets no lookup. Find it in jarvis_list as the workspace with kind vault,\n" +
       "never by name. Send to its session labelled with the project name\n" +
-      "(jarvis_launch with label: <project> if there is none yet). One lookup\n" +
-      "covers a whole batch for one project. The prompt, with the task\n" +
-      "line(s) copied in verbatim:\n\n" +
+      "(jarvis_launch with label: <project> and the prompt below as prompt if\n" +
+      "there is none yet). One lookup covers a whole batch for one project. The\n" +
+      "prompt, with the task line(s) copied in verbatim:\n\n" +
       'Note lookup for: <task line(s)>. Using your own CLAUDE.md search rules, find the daily notes and wiki pages related to this task. Answer in at most 10 lines, each a fact plus the note path it came from. Answer "nothing relevant" if nothing is.\n\n' +
       'End that turn with one sentence, such as "Asked the vault about the\n' +
       'Working-section task." When its finish wakes you, do not summarise it\n' +
-      "aloud: send the project task, routed as above, with the pipeline\n" +
+      "aloud: send the project task, routed as above, with the task\n" +
       "prompt followed by a line Notes context: and the vault's answer\n" +
       'verbatim. Skip that block when the answer is "nothing relevant", the\n' +
       "lookup failed, or there is no vault workspace.",
@@ -180,14 +162,20 @@ const TOOLS = [
         fresh: {
           type: "boolean",
           description:
-            "true to open a new session for the workspace (its own git worktree in a code repo) and send the prompt there. Answers with the new session's label. Refused at 4 sessions.",
+            "true to open a new session for the workspace (its own git worktree in a code repo) and send the prompt there. Answers with the new session's label.",
         },
         label: {
           type: "string",
           description:
-            "With fresh: one word naming the task, shown as the new tab's name from the start. The session label stays the order word. Ignored without fresh.",
+            "With fresh: one word naming the task. It names the new session, its tab and its worktree folder; a word already in use gets -2, -3… Ignored without fresh.",
+        },
+        followUp: {
+          type: "boolean",
+          description:
+            "Main tab only: true when the task continues the same to-do task or follows up that tab's last result; without it the tab is cleared first.",
         },
         agent: AGENT_PROPERTY,
+        model: MODEL_PROPERTY,
       },
       required: ["workspace", "prompt"],
     },
@@ -199,18 +187,25 @@ const TOOLS = [
       "git worktree for a code repo. Pass label to name it (for the vault " +
       "workspace, the project name); omit it to open the main tab, or a new " +
       "side tab when the main tab is busy (working, asking or blocked). " +
-      "Returns once the session is ready for input, with its session label; " +
-      "then jarvis_send to it with that session. If it says the session is " +
-      "asking to trust its folder, do not jarvis_send yet: ask the user " +
-      "whether they trust that folder, then call jarvis_trust with their " +
-      "answer and the session. Fails if the name is unknown, the workspace " +
-      "already has 4 sessions, a session with that label is live, or you omit " +
+      "Pass prompt to hand it the task: it is sent once the session is " +
+      "ready, so do not jarvis_send right after the launch. Returns once " +
+      "the session is ready for input, with its session label; without a " +
+      "prompt, jarvis_send to it with that session. If it says the session " +
+      "is asking to trust its folder, nothing was sent: ask the user " +
+      "whether they trust that folder, then call jarvis_trust with accept: " +
+      "true or false and the session (or agent, for Antigravity or Codex), then jarvis_send the prompt. If it " +
+      "says the prompt is held, the user is answering the resume question " +
+      "in the panel and the prompt follows; do not send it again. Fails if the name is unknown, a " +
+      "session with that label is live, or you omit " +
       "the label while the main tab is live and not busy. With resume: true " +
       "it continues the label's closed conversation (a closed: true row in " +
       "jarvis_list) instead of starting empty; a live idle session holding " +
       "that label is closed first, and a busy one refuses. The " +
       "label `main` opens a code project's main-folder session, with no " +
-      "worktree; if it is already live, send to it instead.",
+      "worktree; if it is already live, send to it instead. A new launch " +
+      "(not a resume) over the workspace's Max tabs setting fails with an " +
+      "error starting at the tab limit: queue the prompt in QUEUE.md as " +
+      "your CLAUDE.md says.",
     inputSchema: {
       type: "object",
       properties: {
@@ -228,7 +223,13 @@ const TOOLS = [
           description:
             "true to continue this label's closed session, only when the user's request continues that session's work.",
         },
+        prompt: {
+          type: "string",
+          description:
+            "The task to send once the session is ready; use this instead of a jarvis_send right after the launch.",
+        },
         agent: AGENT_PROPERTY,
+        model: MODEL_PROPERTY,
       },
       required: ["workspace"],
     },
@@ -240,7 +241,11 @@ const TOOLS = [
       "started, with the user's own answer — never decide it yourself. " +
       "accept: true selects 'Yes, I trust this folder' and the session " +
       "continues, ready for jarvis_send. accept: false selects 'No, exit' and " +
-      "the session closes. Fails if the folder is already trusted.",
+      "the session closes. Fails if the folder is already trusted. For " +
+      "Antigravity or Codex, which keep their own trusted-folder lists, " +
+      "accept: true writes the repo to that agent's trusted folders (pass " +
+      "the session, or agent when no session is open) and you launch again; " +
+      "no key is typed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -257,6 +262,12 @@ const TOOLS = [
           description:
             "Label or topic of the session showing the prompt. Needed when the workspace has more than one.",
         },
+        agent: {
+          type: "string",
+          enum: ["codex", "antigravity"],
+          description:
+            "The agent whose trusted folders get the workspace's repo; a named session's agent wins.",
+        },
       },
       required: ["workspace", "accept"],
     },
@@ -264,10 +275,10 @@ const TOOLS = [
   {
     name: "jarvis_close",
     description:
-      "Close one session of a workspace, only when the user named it (at the " +
-      "cap, ask which). Refused while that session is working, asking or " +
-      "blocked, or printed output a moment ago. A worktree " +
-      "with uncommitted or unmerged work stays on disk, and the answer names it.",
+      "Close one session of a workspace, only when the user named it. " +
+      "Refused while that session is working, asking or blocked, or printed " +
+      "output a moment ago. A worktree with uncommitted or unmerged work " +
+      "stays on disk, and the answer names it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -290,13 +301,20 @@ const TOOLS = [
       "return { workspace, session, topic?, message, ended, error? } with that " +
       "session's full last assistant message; session is its label. ended is " +
       "finished, question (it asked the user something in plain text: relay " +
-      "it, don't answer it yourself) or failed (an API error, named in " +
-      "error; the work is not done). When you speak a " +
+      "it, don't answer it yourself), failed (an API error, named in " +
+      "error; the work is not done) or quiet (no finish 10 minutes after a " +
+      "send, so the work may have been dropped: say so and never resend on " +
+      "your own). When you speak a " +
       "finish, name the workspace and the tab: the topic when there is one, " +
-      'else the session ("main" for the main tab). Returns { timeout: true } if ' +
+      'else the session ("main" for the main tab). A finish may carry ' +
+      "autoApproved (spec, plan, release, review): the gates auto mode approved; " +
+      "review means the review findings were skipped, so the spec or plan " +
+      "went on unreviewed; when present, say in a few words which. Returns { timeout: true } if " +
       "nothing finishes in time. Call it again after you handle an event to " +
-      "keep watching the fleet. When the finish is a vault note lookup, do " +
-      "not summarise it aloud: pass its answer on as Notes context.",
+      "keep watching the fleet. When the finish is a vault note lookup that " +
+      "ended finished, do not summarise it aloud: pass its answer on as " +
+      "Notes context. A quiet lookup sends no task; follow Note lookup in " +
+      "your CLAUDE.md.",
     inputSchema: {
       type: "object",
       properties: {
@@ -311,24 +329,46 @@ const TOOLS = [
     name: "jarvis_say",
     description:
       "Speak text aloud through the JARVIS cockpit's voice. For summaries " +
-      "only — the text is capped at 500 characters, and a delegate's raw " +
-      "output must never be passed straight in.",
+      "only — one call holds at most 500 characters, and a delegate's raw " +
+      "output must never be passed straight in. A longer summary is several " +
+      "calls, made one after another, which play in order. It returns before " +
+      "the audio plays.",
     inputSchema: {
       type: "object",
       properties: {
         text: {
           type: "string",
-          description: "What to say, one or two sentences",
+          description: "What to say, at most 500 characters",
         },
       },
       required: ["text"],
     },
   },
   {
+    name: "jarvis_preview",
+    description:
+      "Show a file in the JARVIS cockpit's preview panel without moving the " +
+      "screen. Takes an absolute path to any file (another project, " +
+      "~/.claude/rules, a temp file); resolve ~ and project names yourself. " +
+      "Text files up to 1 MiB.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          description: "Absolute path of the file to show",
+        },
+      },
+      required: ["path"],
+    },
+  },
+  {
     name: "jarvis_todos",
     description:
       "Open the user's to-do list on screen and return its file as " +
-      "{ path, text, malformed }. Call this for any question about the list " +
+      "{ path, text, malformed, stale }; stale lists working tasks whose " +
+      "project has had no session for 3 days: name them and ask if they are " +
+      "done. Call this for any question about the list " +
       '("show me the todo list", "what should we do next", "what\'s on my ' +
       'list") and before adding or changing a task. Edit the file at the ' +
       "returned path with Read and Edit. One task per line: " +
@@ -336,16 +376,23 @@ const TOOLS = [
       "'- [x]' when done; no @ for a " +
       "personal task; @project is a workspace name from jarvis_list with " +
       "spaces written as hyphens. Write today's date on every task you add. " +
+      "A manual check sits on its own line under its task: two spaces, then " +
+      "'- [ ]' or '- [x]', then text only. " +
       "Call this again after each write and fix every line listed in " +
       "malformed. When the user asked about the list, say the next open task in one spoken sentence. " +
       "Check a task off (change '- [ ]' or '- [/]' to '- [x]') in the same turn the user agrees it is " +
-      "done — they said so or approved the result. A workspace finish report " +
-      "saying its work was merged into develop also counts, because nothing " +
-      "is merged until the user tells a workspace to merge it: when it " +
+      "done — they said so or approved the result. A workspace merge report " +
+      "whose task has the line Manual checks: passed also counts: when it " +
       "clearly matches one open or working task (same project, same subject), check " +
       "that task off the same way and name it in your spoken summary. " +
+      "A report whose last line is Ready to merge: neither checks a task off nor adds checks. " +
       "A merge report that covers several tasks sent together checks off each task it clearly covers, and names each one. " +
       "If an open and a working task both match, check off the working one. " +
+      "With Manual checks: pending, keep the task '- [/]' and add each listed " +
+      "check under it as '  - [ ] <check>' with Edit. When the user says a " +
+      "check passed, tick it with Edit; when it was the last open check, also " +
+      "change the task to '- [x]' in the same edit. A task with open checks is " +
+      "never closed by a merge report. " +
       "A " +
       "report that only says done, committed or tests pass is not " +
       "agreement. If the user's words or a merge report could match several " +
@@ -354,15 +401,14 @@ const TOOLS = [
   },
 ];
 
-async function post(path, body, timeoutMs = 1500) {
-  const res = await fetch(`${BASE}${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-jarvis": "1" },
-    body: JSON.stringify(body ?? {}),
-    signal: AbortSignal.timeout(timeoutMs), // never hang the orchestrating session
-  });
-  return res.json();
-}
+const post = (path, body, timeoutMs = 1500) =>
+  // the bound keeps a silent app from hanging the orchestrating session
+  postJson(
+    `${BASE}${path}`,
+    { "x-jarvis": "1" },
+    body,
+    TIMEOUT_MS || timeoutMs,
+  );
 
 const textResult = (text, isError) =>
   isError
@@ -382,11 +428,10 @@ async function callTool(name, args) {
     }
     if (name === "jarvis_send") {
       const fresh = args?.fresh === true;
-      const slash = String(args?.prompt ?? "")
-        .trim()
-        .startsWith("/");
-      // a fresh send waits up to 20s for the TUI to settle, and a slash
-      // command then waits up to 30s for the transcript to show it ran
+      // a send waits for /clear, up to 20s for the TUI to settle and a new
+      // Claude tab's first hook (plus up to 3s for quiet after a late hook),
+      // and the submit confirmation; a slash command waits up to 30s for its
+      // transcript
       const out = await post(
         "/orchestrate/send",
         {
@@ -395,9 +440,11 @@ async function callTool(name, args) {
           fresh,
           session: args?.session,
           label: args?.label,
+          ...(args?.followUp === true ? { followUp: true } : {}),
           ...agentField(args?.agent),
+          ...(args?.model === undefined ? {} : { model: args.model }),
         },
-        fresh || slash ? 65000 : undefined,
+        65000,
       );
       if (!out?.ok) return textResult(out?.error ?? "send failed", true);
       if (out.trustPrompt)
@@ -405,7 +452,7 @@ async function callTool(name, args) {
           `opened session "${out.session}" in ${args?.workspace}, but it is ` +
             `asking whether to trust the folder ${out.trustPrompt}, so the ` +
             "prompt was not sent. Ask the user if they trust it, then call " +
-            `jarvis_trust with their answer and session "${out.session}", ` +
+            `jarvis_trust with accept: true or false and session "${out.session}", ` +
             `then jarvis_send the prompt with session "${out.session}".`,
         );
       if (out.finished === false)
@@ -419,29 +466,64 @@ async function callTool(name, args) {
             "30 s (it may be waiting on a picker). Check the tab before " +
             "sending more.",
         );
+      if (out.submitted === false)
+        return textResult(
+          `typed into ${args?.workspace}${where(out)} but not submitted — check the tab before sending more.`,
+        );
       return textResult(`sent to ${args?.workspace}${where(out)}`);
     }
     if (name === "jarvis_launch") {
       // installs run before the spawn and the answer waits for the new TUI to
-      // go quiet (up to 20s in main), so allow well past 1.5s
+      // go quiet (up to 20s in main), so allow well past 1.5s; a prompt adds
+      // a new Claude tab's first-hook wait inside the same 20s settle budget
+      // (plus up to 3s for quiet after a late hook), 30s for a slash command,
+      // and about 9s for the submit confirmation
+      const prompt = typeof args?.prompt === "string" ? args.prompt : undefined;
       const out = await post(
         "/orchestrate/launch",
         {
           workspace: args?.workspace,
           label: args?.label,
           ...(args?.resume === true ? { resume: true } : {}),
+          ...(prompt === undefined ? {} : { prompt }),
           ...agentField(args?.agent),
+          ...(args?.model === undefined ? {} : { model: args.model }),
         },
-        30000,
+        prompt === undefined ? 30000 : 75000,
       );
       if (!out?.ok) return textResult(out?.error ?? "launch failed", true);
+      const opened = `launched ${args?.workspace}${where(out)}`;
+      if (out.trustPrompt)
+        return textResult(
+          `${opened}, but its session is asking whether to trust the folder ` +
+            `${out.trustPrompt}. Ask the user if they trust it, then call ` +
+            "jarvis_trust with accept: true or false." +
+            (out.sent === false
+              ? " The prompt was not sent: jarvis_send it to that session " +
+                "after jarvis_trust."
+              : " Do not jarvis_send to it before that."),
+        );
+      if (out.held)
+        return textResult(
+          `The prompt is held: ${opened}, which may be showing the resume ` +
+            "question; the prompt waits for the user's answer to it in the " +
+            "panel and is delivered then, so do not send it again.",
+        );
+      if (out.finished === false)
+        return textResult(
+          `${opened}, and sent "${
+            String(prompt ?? "")
+              .trim()
+              .split(/\s+/)[0]
+          }", but it had not finished after 30 s (it may ` +
+            "be waiting on a picker). Check the tab before sending more.",
+        );
+      if (out.submitted === false)
+        return textResult(
+          `typed into ${args?.workspace}${where(out)} but not submitted — check the tab before sending more.`,
+        );
       return textResult(
-        out.trustPrompt
-          ? `launched ${args?.workspace}${where(out)}, but its session is ` +
-              `asking whether to trust the folder ${out.trustPrompt}. Ask the ` +
-              "user if they trust it, then call jarvis_trust with their " +
-              "answer. Do not jarvis_send to it before that."
-          : `launched ${args?.workspace}${where(out)}`,
+        String(prompt ?? "").trim() ? `${opened}, prompt sent` : opened,
       );
     }
     if (name === "jarvis_close") {
@@ -461,6 +543,12 @@ async function callTool(name, args) {
       return textResult(text);
     }
     if (name === "jarvis_trust") {
+      // a missing answer would be typed as "No, exit", which closes the session
+      if (typeof args?.accept !== "boolean")
+        return textResult(
+          "jarvis_trust needs accept: true or false — no key was pressed",
+          true,
+        );
       // the answer waits for the session to settle past the prompt
       const out = await post(
         "/orchestrate/trust",
@@ -468,10 +556,12 @@ async function callTool(name, args) {
           workspace: args?.workspace,
           accept: args?.accept === true,
           session: args?.session,
+          ...agentField(args?.agent),
         },
         30000,
       );
       if (!out?.ok) return textResult(out?.error ?? "trust failed", true);
+      if (typeof out.note === "string") return textResult(out.note);
       return textResult(
         args?.accept === true
           ? `trusted ${args?.workspace}'s folder — its session is ready for jarvis_send`
@@ -494,8 +584,18 @@ async function callTool(name, args) {
     if (name === "jarvis_say") {
       const out = await post("/orchestrate/say", { text: args?.text });
       return out?.ok
-        ? textResult("spoken")
+        ? textResult(
+            out.muted
+              ? "voice is off; nothing was spoken"
+              : "queued; lines play in order",
+          )
         : textResult(out?.error ?? "say failed", true);
+    }
+    if (name === "jarvis_preview") {
+      const out = await post("/orchestrate/preview", { path: args?.path });
+      return out?.ok
+        ? textResult("shown")
+        : textResult(out?.error ?? "preview failed", true);
     }
     if (name === "jarvis_todos") {
       const out = await post("/orchestrate/todos", {});
@@ -504,7 +604,19 @@ async function callTool(name, args) {
         : textResult(JSON.stringify(out, null, 2));
     }
     return textResult(`unknown tool: ${name}`, true);
-  } catch {
+  } catch (err) {
+    // the app has the launch and may still open the session or deliver its prompt
+    if (name === "jarvis_launch" && err?.name === "TimeoutError")
+      return textResult(
+        `jarvis_launch for ${args?.workspace} timed out, but it may still be ` +
+          "in progress — check jarvis_list before launching or sending again",
+        true,
+      );
+    // a watch that outlasts its bound is the same answer the app gives at its end
+    if (name === "jarvis_watch" && err?.name === "TimeoutError")
+      return textResult(JSON.stringify({ timeout: true }, null, 2));
+    if (err?.name === "TimeoutError")
+      return textResult(`${name} timed out waiting for the JARVIS app`, true);
     return textResult(
       `JARVIS app is not reachable on 127.0.0.1:${PORT} — is it running?`,
       true,

@@ -44,16 +44,18 @@ vi.mock("@xterm/addon-fit", () => ({
   },
 }));
 
-import TerminalPanel, {
-  detailBox,
-} from "../../src/renderer/terminal/TerminalPanel";
-import type { Workspace } from "../../src/shared/types";
+import TerminalPanel from "../../src/renderer/terminal/TerminalPanel";
+import type { Workspace, WorkspaceStatus } from "../../src/shared/types";
 import SessionScreen from "../../src/renderer/session-screen/SessionScreen";
+import Composer from "../../src/renderer/session-screen/Composer";
+import StatusLine from "../../src/renderer/session-screen/StatusLine";
 import Segmented from "../../src/renderer/ui/Segmented";
 import {
+  clearViewMode,
   getViewMode,
   setViewMode,
 } from "../../src/renderer/session-screen/view-mode";
+import { noteAgentStatuses } from "../../src/renderer/session-screen/agent-view";
 
 const walk = (n: any): any[] =>
   !n || typeof n !== "object"
@@ -278,34 +280,78 @@ describe("TerminalPanel inbox", () => {
     );
     expect(body.props.dangerouslySetInnerHTML).toBeDefined();
   });
-});
 
-describe("detailBox", () => {
-  const panel = (left: number, top: number, w = 400) => ({
-    left,
-    right: left + w,
-    top,
+  it("labels the message Last reply", () => {
+    find(open(), (n) => typeof n.props?.onSelect === "function").props.onSelect(
+      workspace,
+    );
+    const shown = text(detail(open()).props.children);
+    expect(shown).toContain("Last reply");
+    expect(shown).not.toContain("Claude said");
   });
 
-  it("sits to the panel's left, level with its top edge", () => {
-    expect(detailBox(panel(900, 60), 340, 1000)).toEqual({
-      left: 540,
-      top: 60,
-      maxHeight: 920,
-    });
+  it("offers a resize grip button", () => {
+    find(open(), (n) => typeof n.props?.onSelect === "function").props.onSelect(
+      workspace,
+    );
+    expect(
+      find(
+        detail(open()),
+        (n) => n.props?.["aria-label"] === "Resize message box",
+      ),
+    ).toBeDefined();
   });
 
-  it("flips to the right when the left edge has no room", () => {
-    expect(detailBox(panel(120, 60), 340, 1000).left).toBe(540);
+  const openDetail = () => {
+    find(open(), (n) => typeof n.props?.onSelect === "function").props.onSelect(
+      workspace,
+    );
+    return detail(open());
+  };
+
+  it("draws the HUD frame on the detail", () => {
+    const frame = find(
+      openDetail(),
+      (n) =>
+        typeof n.props?.className === "string" &&
+        n.props.className.includes("hud-frame"),
+    );
+    const kids = walk(frame.props.children).map((n: any) => n.props?.className);
+    expect(kids).toContain("hud-c3");
+    expect(kids).toContain("hud-c4");
   });
 
-  // a collapsed terminal is a short strip that can sit low on the screen; the
-  // message still needs a readable box, so the top lifts rather than squeezing
-  it("lifts the box up when the panel sits too low to fit one", () => {
-    expect(detailBox(panel(900, 900), 340, 1000)).toMatchObject({
-      top: 660,
-      maxHeight: 320,
-    });
+  it("offers a resize strip on every edge", () => {
+    const nodes = walk(openDetail());
+    for (const edge of ["n", "s", "e", "w", "nw", "ne", "sw", "se"])
+      expect(
+        nodes.some(
+          (n: any) =>
+            n.props?.["data-testid"] === `inbox-detail-resize-${edge}`,
+        ),
+      ).toBe(true);
+  });
+
+  it("the grip button draws no arrow", () => {
+    const grip = find(
+      openDetail(),
+      (n) => n.props?.["aria-label"] === "Resize message box",
+    );
+    expect(walk(grip.props.children).some((n: any) => n.type === "svg")).toBe(
+      false,
+    );
+  });
+
+  it("the detail root does not clip", () => {
+    const root = detail(openDetail());
+    expect(root.props.className).not.toContain("overflow-hidden");
+    const body = find(
+      root,
+      (n) =>
+        typeof n.props?.className === "string" &&
+        n.props.className.includes("overflow-y-auto"),
+    );
+    expect(body.props.className).not.toContain("overflow-hidden");
   });
 });
 
@@ -535,32 +581,112 @@ describe("TerminalPanel on a Codex session", () => {
 
   beforeEach(() => setViewMode(workspace.id, "screen"));
 
-  it("shows the terminal only: no view switch and no session screen", () => {
-    const tree = render({ live: true, sessionStatus: codex });
-    expect(viewSwitch(tree)).toBeUndefined();
-    expect(byTestId(tree, "session-screen-layer")).toBeUndefined();
-    expect(find(tree, (n) => n.type === SessionScreen)).toBeUndefined();
+  it("gets the view switch, screen and composer, but no Claude-only parts", () => {
+    const tree = render({ live: true, agent: "codex", sessionStatus: codex });
+    expect(viewSwitch(tree)).toBeDefined();
+    const screen = find(tree, (n) => n.type === SessionScreen);
+    expect(screen).toBeDefined();
+    expect(screen.props.ask).toBeUndefined();
+    expect(screen.props.permissionCard).toBe(false);
+    // the composer and status line ride in the screen's footer
+    const footer = screen.props.footer;
+    expect(find(footer, (n) => n.type === Composer).props.slashList).toBe(
+      false,
+    );
+    expect(find(footer, (n) => n.type === StatusLine)).toBeUndefined();
     expect(byTestId(tree, "terminal-host")).toBeDefined();
   });
 
-  it("shows the terminal only for an Antigravity session", () => {
+  it("shows a new Codex tab's terminal until its first hook", () => {
+    clearViewMode(workspace.id);
+    const sessions = (kind: "idle" | "working"): WorkspaceStatus[] => [
+      {
+        workspaceId: workspace.id,
+        since: 0,
+        reads: 0,
+        edits: 0,
+        kind,
+        call: "",
+        sessions: [
+          {
+            key: workspace.id,
+            label: "",
+            kind,
+            live: true,
+            call: "",
+            since: 0,
+            worktree: false,
+            agent: "codex" as const,
+          },
+        ],
+      },
+    ];
+    noteAgentStatuses(sessions("idle"));
+    let tree = render({ live: true, agent: "codex", sessionStatus: codex });
+    expect(byTestId(tree, "session-screen-layer").props.hidden).toBe(true);
+    expect(viewSwitch(tree).props.value).toBe("raw");
+    noteAgentStatuses(sessions("working"));
+    tree = render({
+      live: true,
+      agent: "codex",
+      sessionStatus: { ...codex, kind: "working" },
+    });
+    expect(byTestId(tree, "session-screen-layer").props.hidden).toBe(false);
+    noteAgentStatuses([]);
+  });
+
+  it("opens a Codex tab with no status yet on its terminal, with no Claude-only parts", () => {
+    clearViewMode(workspace.id);
+    const tree = render({ live: true, agent: "codex" });
+    expect(text(byTestId(tree, "agent-mark"))).toBe("Codex");
+    expect(viewSwitch(tree).props.value).toBe("raw");
+    expect(byTestId(tree, "session-screen-layer").props.hidden).toBe(true);
+    const screen = find(tree, (n) => n.type === SessionScreen);
+    expect(screen.props.ask).toBeUndefined();
+    expect(screen.props.permissionCard).toBe(false);
+    const footer = screen.props.footer;
+    expect(find(footer, (n) => n.type === Composer).props.slashList).toBe(
+      false,
+    );
+    expect(find(footer, (n) => n.type === StatusLine)).toBeUndefined();
+  });
+
+  it("opens a Claude tab with no status yet on its screen", () => {
+    clearViewMode(workspace.id);
+    const tree = render({ live: true });
+    expect(byTestId(tree, "session-screen-layer").props.hidden).toBe(false);
+  });
+
+  it("gives an Antigravity session the screen, but no Claude-only parts", () => {
     const tree = render({
       live: true,
+      agent: "antigravity",
       sessionStatus: { kind: "idle", call: "", agent: "antigravity" },
     });
-    expect(viewSwitch(tree)).toBeUndefined();
-    expect(byTestId(tree, "session-screen-layer")).toBeUndefined();
-    expect(find(tree, (n) => n.type === SessionScreen)).toBeUndefined();
+    expect(viewSwitch(tree)).toBeDefined();
+    const screen = find(tree, (n) => n.type === SessionScreen);
+    expect(screen.props.ask).toBeUndefined();
+    expect(screen.props.permissionCard).toBe(false);
+    const footer = screen.props.footer;
+    expect(find(footer, (n) => n.type === Composer).props.slashList).toBe(
+      false,
+    );
+    expect(find(footer, (n) => n.type === StatusLine)).toBeUndefined();
     expect(byTestId(tree, "terminal-host")).toBeDefined();
   });
 
   it("keeps the screen and its switch for a Claude session", () => {
     const tree = render({
       live: true,
+      agent: "claude",
       sessionStatus: { kind: "idle", call: "", agent: "claude" },
     });
     expect(viewSwitch(tree)).toBeDefined();
-    expect(find(tree, (n) => n.type === SessionScreen)).toBeDefined();
+    const screen = find(tree, (n) => n.type === SessionScreen);
+    expect(screen.props.permissionCard).toBe(true);
+    const footer = screen.props.footer;
+    expect(find(footer, (n) => n.type === Composer).props.slashList).toBe(true);
+    expect(find(footer, (n) => n.type === StatusLine)).toBeDefined();
   });
 });
 
@@ -571,6 +697,7 @@ describe("TerminalPanel agent mark", () => {
   it("names Claude on the left of the screen | raw line", () => {
     const tree = render({
       live: true,
+      agent: "claude",
       sessionStatus: { kind: "idle", call: "", agent: "claude" },
     });
     const m = mark(tree);
@@ -592,6 +719,7 @@ describe("TerminalPanel agent mark", () => {
   it("names Codex for a Codex session", () => {
     const tree = render({
       live: true,
+      agent: "codex",
       sessionStatus: { kind: "idle", call: "", agent: "codex" },
     });
     expect(text(mark(tree))).toBe("Codex");
@@ -600,6 +728,7 @@ describe("TerminalPanel agent mark", () => {
   it("names Antigravity for an Antigravity session", () => {
     const tree = render({
       live: true,
+      agent: "antigravity",
       sessionStatus: { kind: "idle", call: "", agent: "antigravity" },
     });
     expect(text(mark(tree))).toBe("Antigravity");

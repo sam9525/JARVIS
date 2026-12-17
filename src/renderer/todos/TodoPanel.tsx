@@ -1,15 +1,22 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   projectKey,
   type Todo,
   type TodoList,
   type TodoOp,
   type TodoOpResult,
+  type TodoProposal,
 } from "../../shared/types";
 import { groupTodos } from "./group-todos";
+import { useContentHeight } from "../ui/use-content-height";
 import { taskAge, type AgeTier } from "./task-age";
+import ProposedSection from "./ProposedSection";
 
 const NONE = "";
+// one identity across renders: it is a useContentHeight dep
+const NO_PROPOSALS: TodoProposal[] = [];
+// room under the last row for the absolutely placed "+" button (28px, 10px inset)
+const NEW_BUTTON_CLEARANCE_PX = 40;
 // display, not opacity: an idle row gives the icons' width to the text, and the
 // date stays put because it is the last, fixed-width item
 const ICON_BTN =
@@ -30,7 +37,9 @@ export default function TodoPanel({
   onEdit,
   onView,
   onOpenProject,
-  onOverflow,
+  onContentHeight,
+  proposals = NO_PROPOSALS,
+  onAnswerProposal,
 }: {
   list: TodoList;
   projects: string[];
@@ -45,47 +54,42 @@ export default function TodoPanel({
   /** a double-clicked row; `project` as for onEdit */
   onView?(todo: Todo, project: string): void;
   onOpenProject?(name: string): void;
-  /** the list is this many px taller than its box; the owner grows the panel.
-   *  Negative when folding DONE gives back the height its unfolding took. */
-  onOverflow?(px: number): void;
+  /** the height the list needs at its natural size; the owner fits the panel to it */
+  onContentHeight?(px: number): void;
+  /** tasks other sessions proposed, shown above TO DO */
+  proposals?: TodoProposal[];
+  onAnswerProposal?(id: string, accept: boolean): Promise<TodoOpResult>;
 }) {
   const [openFolded, setOpenFolded] = useState(false);
   const [workingFolded, setWorkingFolded] = useState(false);
   const [doneFolded, setDoneFolded] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [proposedFolded, setProposedFolded] = useState(false);
+  const [proposalErrors, setProposalErrors] = useState<Record<string, string>>(
+    {},
+  );
+  const [proposalBusy, setProposalBusy] = useState<Set<string>>(new Set());
   // a ref, not dataTransfer: the drop only needs to know which row left, and
   // the group key is what keeps a row inside its own project
   const dragged = useRef<{ todo: Todo; group: string } | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
-  // the owner's callback changes with every panel resize; as an effect dep it
-  // would re-measure mid-drag and grow the panel back past the user's edge
-  const overflowRef = useRef(onOverflow);
-  overflowRef.current = onOverflow;
+  const content = useRef<HTMLDivElement>(null);
+  const errorLine = useRef<HTMLDivElement>(null);
+  useContentHeight(content, onContentHeight, [
+    list,
+    openFolded,
+    workingFolded,
+    doneFolded,
+    error,
+    proposals,
+    proposedFolded,
+    proposalErrors,
+    proposalBusy,
+  ]);
 
-  // grow-only: a shorter list leaves the panel at the height it has, and only
-  // a change in the content grows it
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    const grow = overflowRef.current;
-    // a box that measures 0 is not laid out; growing it would never converge
-    if (!el || !grow || el.clientHeight === 0) return;
-    const over = el.scrollHeight - el.clientHeight;
-    if (over > 0) grow(over);
-  }, [list, openFolded, workingFolded, doneFolded, error]);
-
-  // the box height before DONE unfolded; folding it again shrinks back to it,
-  // but never grows a box the user made smaller meanwhile
-  const heightBeforeDone = useRef<number | null>(null);
-  const toggleDone = () => {
-    const el = scroller.current;
-    if (doneFolded) heightBeforeDone.current = el?.clientHeight ?? null;
-    else if (el && heightBeforeDone.current !== null) {
-      const extra = el.clientHeight - heightBeforeDone.current;
-      if (extra > 0) overflowRef.current?.(-extra);
-      heightBeforeDone.current = null;
-    }
-    setDoneFolded((v) => !v);
-  };
+  // the error sits below the rows, out of sight when the list scrolls
+  useEffect(() => {
+    if (error) errorLine.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
 
   // the chip for a task: the workspace's spelling when the token names one,
   // the token itself when it names nothing
@@ -102,6 +106,28 @@ export default function TodoPanel({
     return r.ok;
   };
 
+  const answerProposal = (id: string, accept: boolean) => {
+    if (!onAnswerProposal) return;
+    const settle = (failure: string | null) => {
+      setProposalBusy((b) => {
+        const next = new Set(b);
+        next.delete(id);
+        return next;
+      });
+      setProposalErrors((errs) => {
+        const next = { ...errs };
+        if (failure) next[id] = failure;
+        else delete next[id];
+        return next;
+      });
+    };
+    setProposalBusy((b) => new Set(b).add(id));
+    onAnswerProposal(id, accept).then(
+      (r) => settle(r.ok ? null : r.error),
+      () => settle("could not reach the app"),
+    );
+  };
+
   // ponytail: read at render, so an open panel keeps yesterday's ages until
   // the list or a fold next re-renders it
   const now = new Date();
@@ -109,90 +135,123 @@ export default function TodoPanel({
   const row = (t: Todo, group: string, n: number) => {
     const age = taskAge(t.created, now);
     const lit = editing?.line === t.line && editing.raw === t.raw;
+    const checksDone = t.checks.filter((c) => c.done).length;
     return (
-      <li
-        key={t.line}
-        data-testid="todo-row"
-        draggable
-        onDragStart={() => (dragged.current = { todo: t, group })}
-        onDragEnd={() => {
-          dragged.current = null;
-        }}
-        onDoubleClick={(e) => {
-          // two clicks on the checkbox or an icon are two of those clicks
-          if ((e.target as HTMLElement).closest("input, button")) return;
-          onView?.(t, projectValue(t));
-        }}
-        onDragOver={(e) => {
-          if (dragged.current?.group === group) e.preventDefault();
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          const from = dragged.current;
-          dragged.current = null;
-          if (!from || from.group !== group || from.todo.line === t.line)
-            return;
-          void send({
-            kind: "move",
-            line: from.todo.line,
-            raw: from.todo.raw,
-            toLine: t.line,
-            toRaw: t.raw,
-          });
-        }}
-        className={`group flex items-center gap-2 px-2 py-0.5 ${lit ? "bg-accent/10" : "hover:bg-edge/30"}`}
-      >
-        <span className="w-5 shrink-0 text-right text-[10px] text-ink-dim tabular-nums">
-          {n}.
-        </span>
-        <input
-          type="checkbox"
-          checked={t.done}
-          aria-label={`Done: ${t.text}`}
-          onChange={() =>
-            void send({ kind: "toggle", line: t.line, raw: t.raw })
-          }
-          className="cursor-pointer accent-cyan-400"
-        />
-        <span
-          className={`min-w-0 flex-1 truncate ${t.done ? "text-ink-dim line-through" : age?.tier === "stale" ? "text-ink-muted" : "text-ink"}`}
+      <li key={t.line}>
+        <div
+          data-testid="todo-row"
+          draggable
+          onDragStart={() => (dragged.current = { todo: t, group })}
+          onDragEnd={() => {
+            dragged.current = null;
+          }}
+          onDoubleClick={(e) => {
+            // two clicks on the checkbox or an icon are two of those clicks
+            if ((e.target as HTMLElement).closest("input, button")) return;
+            onView?.(t, projectValue(t));
+          }}
+          onDragOver={(e) => {
+            if (dragged.current?.group === group) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            const from = dragged.current;
+            dragged.current = null;
+            if (!from || from.group !== group || from.todo.line === t.line)
+              return;
+            void send({
+              kind: "move",
+              line: from.todo.line,
+              raw: from.todo.raw,
+              toLine: t.line,
+              toRaw: t.raw,
+            });
+          }}
+          className={`group flex items-center gap-2 px-2 py-0.5 ${lit ? "bg-accent/10" : "hover:bg-edge/30"}`}
         >
-          {t.text}
-        </span>
-        {!t.done && (
+          <span className="w-5 shrink-0 text-right text-[10px] text-ink-dim tabular-nums">
+            {n}.
+          </span>
+          <input
+            type="checkbox"
+            checked={t.done}
+            aria-label={`Done: ${t.text}`}
+            onChange={() =>
+              void send({ kind: "toggle", line: t.line, raw: t.raw })
+            }
+            className="cursor-pointer accent-cyan-400"
+          />
+          <span
+            className={`min-w-0 flex-1 truncate ${t.done ? "text-ink-dim line-through" : age?.tier === "stale" ? "text-ink-muted" : "text-ink"}`}
+          >
+            {t.text}
+          </span>
+          {!t.done && (
+            <button
+              title={t.working ? "Back to to do" : "Start working"}
+              className={ICON_BTN}
+              onClick={() =>
+                void send({ kind: "work", line: t.line, raw: t.raw })
+              }
+            >
+              {t.working ? "⏸" : "▶"}
+            </button>
+          )}
           <button
-            title={t.working ? "Back to to do" : "Start working"}
+            title="Edit"
+            className={ICON_BTN}
+            onClick={() => onEdit(t, projectValue(t))}
+          >
+            ✎
+          </button>
+          <button
+            title="Delete"
             className={ICON_BTN}
             onClick={() =>
-              void send({ kind: "work", line: t.line, raw: t.raw })
+              void send({ kind: "delete", line: t.line, raw: t.raw })
             }
           >
-            {t.working ? "⏸" : "▶"}
+            🗑
           </button>
-        )}
-        <button
-          title="Edit"
-          className={ICON_BTN}
-          onClick={() => onEdit(t, projectValue(t))}
-        >
-          ✎
-        </button>
-        <button
-          title="Delete"
-          className={ICON_BTN}
-          onClick={() =>
-            void send({ kind: "delete", line: t.line, raw: t.raw })
-          }
-        >
-          🗑
-        </button>
-        {age && (
-          <span
-            title={t.created ?? undefined}
-            className={`w-8 shrink-0 text-right text-[10px] tabular-nums ${AGE_CLASS[age.tier]}`}
-          >
-            {age.label}
-          </span>
+          {t.checks.length > 0 && (
+            <span className="shrink-0 text-[10px] text-ink-dim tabular-nums">
+              {checksDone}/{t.checks.length}
+            </span>
+          )}
+          {age && (
+            <span
+              title={t.created ?? undefined}
+              className={`w-8 shrink-0 text-right text-[10px] tabular-nums ${AGE_CLASS[age.tier]}`}
+            >
+              {age.label}
+            </span>
+          )}
+        </div>
+        {t.checks.length > 0 && (
+          <ul className="pl-9">
+            {t.checks.map((c) => (
+              <li
+                key={c.line}
+                data-testid="todo-check"
+                className="flex items-start gap-2 px-2 py-0.5"
+              >
+                <input
+                  type="checkbox"
+                  checked={c.done}
+                  aria-label={`Check: ${c.text}`}
+                  onChange={() =>
+                    void send({ kind: "check", line: c.line, raw: c.raw })
+                  }
+                  className="mt-0.5 cursor-pointer accent-cyan-400"
+                />
+                <span
+                  className={`min-w-0 flex-1 break-words ${c.done ? "text-ink-dim line-through" : "text-ink"}`}
+                >
+                  {c.text}
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
       </li>
     );
@@ -271,14 +330,36 @@ export default function TodoPanel({
       }}
     >
       <div className="relative min-h-0 flex-1">
-        <div ref={scroller} className="h-full overflow-y-auto">
-          {section("open", "TO DO", open, openFolded, () =>
-            setOpenFolded((v) => !v),
-          )}
-          {section("working", "WORKING", working, workingFolded, () =>
-            setWorkingFolded((v) => !v),
-          )}
-          {section("done", "DONE", done, doneFolded, toggleDone)}
+        <div className="h-full overflow-y-auto">
+          <div ref={content} style={{ paddingBottom: NEW_BUTTON_CLEARANCE_PX }}>
+            <ProposedSection
+              proposals={proposals}
+              folded={proposedFolded}
+              onFold={() => setProposedFolded((v) => !v)}
+              errors={proposalErrors}
+              busy={proposalBusy}
+              onAnswer={answerProposal}
+            />
+            {section("open", "TO DO", open, openFolded, () =>
+              setOpenFolded((v) => !v),
+            )}
+            {section("working", "WORKING", working, workingFolded, () =>
+              setWorkingFolded((v) => !v),
+            )}
+            {section("done", "DONE", done, doneFolded, () =>
+              setDoneFolded((v) => !v),
+            )}
+            {error && (
+              <div
+                ref={errorLine}
+                data-testid="todo-error"
+                role="alert"
+                className="px-2 pt-1 text-[11.5px] text-ink-dim"
+              >
+                {error}
+              </div>
+            )}
+          </div>
         </div>
         <button
           title="New task (N)"
@@ -288,15 +369,6 @@ export default function TodoPanel({
           +
         </button>
       </div>
-      {error && (
-        <div
-          data-testid="todo-error"
-          role="alert"
-          className="px-2 pt-1 text-[11.5px] text-ink-dim"
-        >
-          {error}
-        </div>
-      )}
     </div>
   );
 }

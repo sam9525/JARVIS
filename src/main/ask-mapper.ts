@@ -1,6 +1,8 @@
 import { resolveSessionKey, type RawHookEvent } from "./event-mapper";
 import type { Workspace } from "../shared/types";
 import { resolveWorkspace } from "./workspaces";
+import { trustedRootOf } from "./trust-answers";
+import type { DocKind } from "../shared/doc-kind";
 
 export { docKindOf, type DocKind } from "../shared/doc-kind";
 
@@ -18,6 +20,7 @@ export interface AskQuestion {
   header: string;
   multiSelect: boolean;
   options: AskOption[];
+  aside?: true;
 }
 
 export interface AskAnswer {
@@ -32,14 +35,22 @@ export interface AskPrompt {
   questions: AskQuestion[];
   // set only on a clear: the offered option each question was answered with
   answers?: AskAnswer[];
+  // set only on a clear: every question that got an answer, offered label or not
+  answeredHeaders?: string[];
+  // set only on a PostToolUse clear that answered Trust for an Antigravity root
+  trustRoot?: string;
   ts: number;
   // main answered this question through the hook reply; the renderer holds its panel
   offered?: true;
   // "text" marks a question read from a plain reply, not an AskUserQuestion
   // call; "confirm" marks a TUI confirm that lists only its own options
   source?: "text" | "confirm";
+  // the question came from a session this app started
+  fromApp?: true;
   // the renderer fills this from the session's writes; main never sets it
-  docs?: Partial<Record<"spec" | "plan", string>>;
+  docs?: Partial<Record<DocKind, string>>;
+  // Haiku's short account of the output that led to the question
+  summary?: string;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -81,16 +92,42 @@ export function toQuestions(v: unknown): AskQuestion[] {
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 
+function answersSource(raw: RawHookEvent): {
+  questions: AskQuestion[];
+  answers: Record<string, unknown> | null;
+} {
+  const response = isRecord(raw.tool_response) ? raw.tool_response : {};
+  const input = isRecord(raw.tool_input) ? raw.tool_input : {};
+  const questions = toQuestions(response.questions ?? input.questions);
+  const answers = isRecord(response.answers)
+    ? response.answers
+    : isRecord(input.answers)
+      ? input.answers
+      : null;
+  return { questions, answers };
+}
+
+const hasReply = (v: unknown): boolean =>
+  (typeof v === "string" && v.trim().length > 0) ||
+  (Array.isArray(v) && v.length > 0);
+
+function toAnsweredHeaders(raw: RawHookEvent): string[] {
+  const { questions, answers } = answersSource(raw);
+  if (!answers) return [];
+  const out: string[] = [];
+  for (const q of questions) {
+    if (hasReply(answers[q.question])) out.push(q.header);
+  }
+  return out;
+}
+
 // Claude Code reports the answers as { [question text]: chosen label } in
 // tool_response and echoes them in tool_input. A reply that is not exactly one
 // of the question's offered labels (free text, a multi-select join) is dropped,
 // so a caller can trust every label it gets.
-function toAnswers(raw: RawHookEvent): AskAnswer[] {
-  const response = isRecord(raw.tool_response) ? raw.tool_response : {};
-  const input = isRecord(raw.tool_input) ? raw.tool_input : {};
-  const questions = toQuestions(response.questions ?? input.questions);
-  const answers = isRecord(response.answers) ? response.answers : input.answers;
-  if (!isRecord(answers)) return [];
+export function toAnswers(raw: RawHookEvent): AskAnswer[] {
+  const { questions, answers } = answersSource(raw);
+  if (!answers) return [];
   const out: AskAnswer[] = [];
   for (const q of questions) {
     const label = answers[q.question];
@@ -118,24 +155,31 @@ export function mapAskEvent(
   if (!raw.session_id || !raw.cwd) return undefined;
   const ws = resolveWorkspace(workspaces, raw.cwd);
   if (!ws) return undefined;
-  if (raw.hook_event_name === "PostToolUse")
+  if (raw.hook_event_name === "PostToolUse") {
+    const trustRoot = trustedRootOf(raw);
+    const answeredHeaders = toAnsweredHeaders(raw);
     return {
       workspaceId: ws.id,
       sessionKey: resolveSessionKey(raw, ws),
       sessionId: raw.session_id,
       questions: [],
       answers: toAnswers(raw),
+      ...(answeredHeaders.length > 0 ? { answeredHeaders } : {}),
+      ...(trustRoot !== null ? { trustRoot } : {}),
       ts: Date.now(),
     };
+  }
   if (raw.hook_event_name !== "PreToolUse") return undefined;
   const questions = toQuestions((raw.tool_input ?? {}).questions);
   // an empty panel is worse than no panel
   if (questions.length === 0) return undefined;
+  const sessionKey = resolveSessionKey(raw, ws);
   return {
     workspaceId: ws.id,
-    sessionKey: resolveSessionKey(raw, ws),
+    sessionKey,
     sessionId: raw.session_id,
     questions,
+    ...(raw.jarvis_session === sessionKey ? { fromApp: true as const } : {}),
     ts: Date.now(),
   };
 }

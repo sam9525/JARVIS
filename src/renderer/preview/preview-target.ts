@@ -1,13 +1,28 @@
 import type { ToolEvent, VaultGraph, Workspace } from "../../shared/types";
 import { isEditOf } from "./preview-opener";
 
-export type PreviewTarget = { workspaceId: string; nodeId: string };
+// `pinned` marks a preview opened from a question: it draws above every panel.
+// `line` opens it at a line; `seq` tells a repeat click on the same line apart.
+export type NodeTarget = {
+  workspaceId: string;
+  nodeId: string;
+  pinned?: true;
+  line?: { n: number; seq: number };
+};
+// a file shown by absolute path, outside any workspace
+export type PreviewTarget = NodeTarget | { path: string; pinned?: true };
+
+export function isPathTarget(
+  target: PreviewTarget | null,
+): target is { path: string; pinned?: true } {
+  return target !== null && "path" in target;
+}
 
 export function previewWorkspace(
   target: PreviewTarget | null,
   workspaces: Workspace[],
 ): Workspace | null {
-  if (!target) return null;
+  if (!target || isPathTarget(target)) return null;
   return workspaces.find((w) => w.id === target.workspaceId) ?? null;
 }
 
@@ -17,7 +32,13 @@ export function focusedPreviewNode(
   activeId: string | undefined,
   showHome: boolean,
 ): string | null {
-  if (!target || showHome || target.workspaceId !== activeId) return null;
+  if (
+    !target ||
+    isPathTarget(target) ||
+    showHome ||
+    target.workspaceId !== activeId
+  )
+    return null;
   return target.nodeId;
 }
 
@@ -27,6 +48,7 @@ export function isPreviewEdit(
 ): boolean {
   return (
     target !== null &&
+    !isPathTarget(target) &&
     e.workspaceId === target.workspaceId &&
     isEditOf(e, target.nodeId)
   );
@@ -35,7 +57,7 @@ export function isPreviewEdit(
 // A non-active workspace resolves links against its cached card graph; with no
 // cache, links do not resolve.
 export function previewNoteIds(
-  target: PreviewTarget,
+  target: NodeTarget,
   activeId: string | undefined,
   activeGraph: VaultGraph,
   cardGraphs: Map<string, VaultGraph>,

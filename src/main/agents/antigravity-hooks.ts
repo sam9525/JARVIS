@@ -1,6 +1,10 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isSessionId } from "../../shared/session-id";
+import { isSafeModel } from "../peer-models-store";
+
+/** The name of the folder in userData that holds JARVIS's agy hooks. */
+export const HOOKS_DIR_NAME = "antigravity-hooks";
 
 const PLAIN_EVENTS = ["SessionStart", "PreInvocation", "Stop"];
 const TOOL_EVENTS = ["PreToolUse", "PostToolUse"];
@@ -40,18 +44,27 @@ export async function ensureAntigravityHooks(
   return true;
 }
 
-/** The `agy` arguments: `--add-dir` loads the hooks folder, and the
+/** The `agy` arguments: a read-only launch runs in plan mode and every other
+ * launch skips permissions, `--add-dir` loads the hooks folder, and the
  * notifications setting makes `agy` send its OSC 9 texts. */
 export function antigravityArgs(opts: {
-  dangerous: boolean;
   resume: boolean | string;
   hooksRoot: string;
+  readOnly?: boolean;
+  model?: string;
+  workspaceRoot?: string;
 }): string[] {
-  const { dangerous, resume, hooksRoot } = opts;
+  const { resume, hooksRoot, readOnly, model, workspaceRoot } = opts;
   return [
-    ...(dangerous ? ["--dangerously-skip-permissions"] : []),
+    ...(readOnly ? ["--mode", "plan"] : ["--dangerously-skip-permissions"]),
+    // only a review peer carries a chosen model; every other launch arrives
+    // with Claude's default name, which agy would not know
+    ...(readOnly && model && isSafeModel(model) ? ["--model", model] : []),
     "--add-dir",
     hooksRoot,
+    // plan mode asks before reading outside the workspace, and a review peer
+    // sits in a worktree while its prompt names files in the main folder
+    ...(readOnly && workspaceRoot ? ["--add-dir", workspaceRoot] : []),
     "--settings",
     JSON.stringify({ notifications: true }),
     ...(typeof resume === "string" && isSessionId(resume)

@@ -11,6 +11,7 @@ import {
   todayLocal,
   transcriptDir,
   writeBriefing,
+  yesterdayLocal,
 } from "../../src/main/briefing";
 
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), "jarvis-brief-"));
@@ -152,6 +153,7 @@ describe("readBriefing / writeBriefing", () => {
   it("reads both nulls when the file is not there", async () => {
     expect(await readBriefing(await tmp())).toEqual({
       notesDir: null,
+      distillDir: null,
       lastBriefed: null,
     });
   });
@@ -160,6 +162,7 @@ describe("readBriefing / writeBriefing", () => {
     const userData = await tmp();
     const b = {
       notesDir: "D:\\Obsidian-valut\\memory\\raw",
+      distillDir: "D:\\distiller",
       lastBriefed: "2026-09-14",
     };
     await writeBriefing(userData, b);
@@ -175,7 +178,30 @@ describe("readBriefing / writeBriefing", () => {
     );
     expect(await readBriefing(userData)).toEqual({
       notesDir: null,
+      distillDir: null,
       lastBriefed: null,
     });
+  });
+});
+
+describe("distillDir and yesterdayLocal", () => {
+  it("reads distillDir from the file and keeps it across a notesDir write", async () => {
+    const userData = await tmp();
+    await fs.writeFile(
+      path.join(userData, "jarvis-briefing.json"),
+      JSON.stringify({ distillDir: "D:\\distiller" }),
+      "utf8",
+    );
+    expect((await readBriefing(userData)).distillDir).toBe("D:\\distiller");
+    await writeBriefing(userData, {
+      ...(await readBriefing(userData)),
+      notesDir: "X",
+    });
+    expect((await readBriefing(userData)).distillDir).toBe("D:\\distiller");
+  });
+
+  it("gives yesterday across month and year edges", () => {
+    expect(yesterdayLocal(new Date(2026, 11, 1, 9))).toBe("2026-11-30");
+    expect(yesterdayLocal(new Date(2026, 0, 1, 9))).toBe("2025-12-31");
   });
 });

@@ -243,6 +243,60 @@ describe("forward.mjs", () => {
     });
   });
 
+  const agyStdin = JSON.stringify({
+    hookEventName: "PreToolUse",
+    toolCall: { name: "run_command", args: { CommandLine: "rg x" } },
+  });
+  const agyEnv = { JARVIS_SESSION: "s", JARVIS_AGENT: "antigravity" };
+
+  it("prints an antigravity PreToolUse reply", async () => {
+    const allow = '{"decision":"allow"}';
+    await withReply(allow, async (port) => {
+      const r = await runForwardWithOutput(port, agyStdin, agyEnv);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toBe(allow);
+    });
+  });
+
+  it("prints nothing for an antigravity event that is not PreToolUse", async () => {
+    await withReply('{"decision":"allow"}', async (port) => {
+      const r = await runForwardWithOutput(
+        port,
+        JSON.stringify({ hookEventName: "PostToolUse" }),
+        agyEnv,
+      );
+      expect(r.stdout).toBe("");
+    });
+  });
+
+  it("prints nothing for an antigravity reply without a known decision", async () => {
+    for (const bad of ["{}", '{"decision":"ask"}', "[]", "null"]) {
+      await withReply(bad, async (port) => {
+        const r = await runForwardWithOutput(port, agyStdin, agyEnv);
+        expect(r.stdout).toBe("");
+      });
+    }
+  });
+
+  it("sends agy's raw body with jarvis_agent attached", async () => {
+    const body = JSON.parse(await captureBody(agyStdin, agyEnv));
+    expect(body.hookEventName).toBe("PreToolUse");
+    expect(body.toolCall.args.CommandLine).toBe("rg x");
+    expect(body.jarvis_session).toBe("s");
+    expect(body.jarvis_agent).toBe("antigravity");
+  });
+
+  it("does not print an agy-shaped reply for Claude", async () => {
+    await withReply('{"decision":"allow"}', async (port) => {
+      const r = await runForwardWithOutput(
+        port,
+        '{"hook_event_name":"PreToolUse","tool_name":"Bash"}',
+        { JARVIS_SESSION: "s" },
+      );
+      expect(r.stdout).toBe("");
+    });
+  });
+
   it("prints nothing when the app is not running", async () => {
     const r = await runForwardWithOutput(1, '{"tool_name":"Read"}');
     expect(r.code).toBe(0);

@@ -93,4 +93,102 @@ describe("TodoView", () => {
       "stale",
     );
   });
+
+  describe("content height", () => {
+    let observers: { cb: () => void; disconnect: ReturnType<typeof vi.fn> }[];
+    let textHeight: number;
+    const mount = (onContentHeight: (px: number) => void) =>
+      act(() =>
+        root.render(
+          <TodoView
+            todo={todo}
+            project="JARVIS"
+            colors={{}}
+            onOp={vi.fn()}
+            onEdit={vi.fn()}
+            onClose={vi.fn()}
+            onContentHeight={onContentHeight}
+          />,
+        ),
+      );
+
+    beforeEach(() => {
+      observers = [];
+      textHeight = 100;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          disconnect = vi.fn();
+          constructor(cb: () => void) {
+            observers.push({ cb, disconnect: this.disconnect });
+          }
+          observe = vi.fn();
+        },
+      );
+      vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
+        () => textHeight,
+      );
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(
+        20,
+      );
+      vi.spyOn(window, "getComputedStyle").mockReturnValue({
+        rowGap: "8px",
+        paddingTop: "8px",
+        paddingBottom: "10px",
+      } as CSSStyleDeclaration);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    // text 100 + chips 20 + buttons 20 + 2 gaps 16 + padding 18
+    it("reports the height nothing scrolls at, once", () => {
+      const report = vi.fn();
+      mount(report);
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledWith(174);
+    });
+
+    it("stays quiet when the observer fires with the same size", () => {
+      const report = vi.fn();
+      mount(report);
+      act(() => observers[0].cb());
+      expect(report).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports a new size", () => {
+      const report = vi.fn();
+      mount(report);
+      textHeight = 160;
+      act(() => observers[0].cb());
+      expect(report).toHaveBeenLastCalledWith(234);
+    });
+
+    it("disconnects on unmount", () => {
+      mount(vi.fn());
+      const { disconnect } = observers[0];
+      act(() => root.render(<div />));
+      expect(disconnect).toHaveBeenCalled();
+    });
+
+    it("reports once without ResizeObserver", () => {
+      vi.stubGlobal("ResizeObserver", undefined);
+      const report = vi.fn();
+      mount(report);
+      expect(report).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe("TodoView checks", () => {
+  it("lists the task's checks", () => {
+    render(
+      undefined,
+      parseTodos("- [ ] Ship it\n  - [ ] one\n  - [x] two\n").todos[0],
+    );
+    const items = [...container.querySelectorAll('[data-testid="todo-check"]')];
+    expect(items.map((e) => e.textContent)).toEqual(["one", "two"]);
+    expect(items[1].className).toContain("line-through");
+  });
 });

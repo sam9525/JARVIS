@@ -1,14 +1,16 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { ScreenEntry } from "../shared/screen-types";
 import type {
   CardLayout,
   LineChanges,
+  Pipeline,
   Settings,
   StatusLineView,
   StoredSnapshot,
   TodoList,
   TodoOp,
   TodoOpResult,
+  TodoProposal,
   ToolEvent,
   VaultGraph,
   Workspace,
@@ -16,8 +18,12 @@ import type {
 } from "../shared/types";
 import type { AskPrompt } from "./ask-mapper";
 import type { TtsOption } from "./tts";
+import type { PeerCompany } from "./peer-models-store";
+import type { ModelOption } from "./peer-model-lists";
 import type { SlashCommand } from "./slash-commands";
 import type { TranscriptSummary } from "./transcript-list";
+import type { RunningSubagent } from "./subagent-watch";
+import type { CommitSummary, GitResult } from "./git-history";
 
 // Every subscription hands back its own disposer. Without one, a second mount
 // (StrictMode, or any remount) silently doubles the listener.
@@ -45,14 +51,22 @@ const api = {
     ipcRenderer.invoke("get-symbol-graph", workspaceId),
   onGraph: (cb: (g: VaultGraph) => void) =>
     subscribe<[VaultGraph]>("graph", cb),
+  onWorkspacesChanged: (cb: () => void) =>
+    subscribe<[]>("workspaces-changed", cb),
   onToolEvent: (cb: (e: ToolEvent) => void) =>
     subscribe<[ToolEvent]>("tool-event", cb),
+  getPipelines: (): Promise<Pipeline[]> => ipcRenderer.invoke("get-pipelines"),
+  onPipelines: (cb: (p: Pipeline[]) => void) =>
+    subscribe<[Pipeline[]]>("pipelines", cb),
   onStatus: (cb: (s: WorkspaceStatus[]) => void) =>
     subscribe<[WorkspaceStatus[]]>("status", cb),
   onAsk: (cb: (p: AskPrompt) => void) => subscribe<[AskPrompt]>("ask", cb),
   // jarvis_say → main → here. The renderer owns playback, so both mouths and
   // the dedupe against the turn-end message live in one place.
   onSay: (cb: (text: string) => void) => subscribe<[string]>("tts-say", cb),
+  // jarvis_preview → main → here: an absolute path for the preview panel
+  onPreviewPath: (cb: (path: string) => void) =>
+    subscribe<[string]>("preview-path", cb),
   // TODO.md: read, one op at a time, a push on every write, and the agent's
   // jarvis_todos asking the panel to open
   getTodos: (): Promise<TodoList> => ipcRenderer.invoke("get-todos"),
@@ -60,8 +74,22 @@ const api = {
     ipcRenderer.invoke("todo-op", op),
   onTodos: (cb: (l: TodoList) => void) => subscribe<[TodoList]>("todos", cb),
   onShowTodos: (cb: () => void) => subscribe<[]>("show-todos", cb),
+  // the daily MCP server update's one line, or null once there is nothing to say
+  getMcpUpdate: (): Promise<string | null> =>
+    ipcRenderer.invoke("get-mcp-update"),
+  onMcpUpdate: (cb: (note: string | null) => void) =>
+    subscribe<[string | null]>("mcp-update", cb),
+  // tasks a session proposed through jarvis_todo_add, waiting on the user
+  getTodoProposals: (): Promise<TodoProposal[]> =>
+    ipcRenderer.invoke("get-todo-proposals"),
+  answerTodoProposal: (id: string, accept: boolean): Promise<TodoOpResult> =>
+    ipcRenderer.invoke("todo-proposal-answer", id, accept),
+  onTodoProposals: (cb: (list: TodoProposal[], added: string[]) => void) =>
+    subscribe<[TodoProposal[], string[]]>("todo-proposals", cb),
   readNote: (workspaceId: string, nodeId: string): Promise<string | null> =>
     ipcRenderer.invoke("read-note", workspaceId, nodeId),
+  readFile: (path: string): Promise<string | null> =>
+    ipcRenderer.invoke("read-file", path),
   lineChanges: (workspaceId: string, nodeId: string): Promise<LineChanges> =>
     ipcRenderer.invoke("line-changes", workspaceId, nodeId),
   getAutoAnswer: (): Promise<boolean> => ipcRenderer.invoke("get-auto-answer"),
@@ -82,7 +110,7 @@ const api = {
   staleReindexCommand: (workspaceId: string): Promise<string | null> =>
     ipcRenderer.invoke("stale-reindex-command", workspaceId),
   // label "main" is the main-folder session; null opens the next numbered
-  // one. `error: "cap"` means the workspace already has its maximum.
+  // one.
   ptyLaunch: (
     workspaceId: string,
     label: string | null,
@@ -124,8 +152,17 @@ const api = {
   // keyboard (voice) can report a send into a dead session
   ptyInput: (key: string, data: string): Promise<boolean> =>
     ipcRenderer.invoke("pty-input", key, data),
+  setVoiceOn: (on: boolean): void => {
+    ipcRenderer.send("voice-on", on);
+  },
   draftState: (key: string, has: boolean): void => {
     ipcRenderer.send("draft-state", key, has);
+  },
+  askSkip: (key: string): void => {
+    ipcRenderer.send("ask-skip", key);
+  },
+  askShown: (sessionKey: string, ts: number): void => {
+    ipcRenderer.send("ask-shown", sessionKey, ts);
   },
   hasUnsentInput: (key: string): Promise<boolean> =>
     ipcRenderer.invoke("has-unsent-input", key),
@@ -151,6 +188,15 @@ const api = {
     ipcRenderer.invoke("pick-notes-dir"),
   clearNotesDir: (): Promise<string | null> =>
     ipcRenderer.invoke("clear-notes-dir"),
+  // the review peer's model per company: the live list plus the one in force
+  getPeerModels: (): Promise<
+    Record<PeerCompany, { list: ModelOption[]; chosen: string }>
+  > => ipcRenderer.invoke("get-peer-models"),
+  setPeerModel: (
+    company: PeerCompany,
+    model: string,
+  ): Promise<{ error?: string }> =>
+    ipcRenderer.invoke("set-peer-model", company, model),
   ttsModels: (): Promise<TtsOption[]> => ipcRenderer.invoke("tts-models"),
   // the session screen's data: transcript entries (reset = replace, else
   // append), the status line, and a prompt having been submitted
@@ -164,6 +210,9 @@ const api = {
   // null: the session closed or exited, so its status line is gone
   onStatusLine: (cb: (key: string, view: StatusLineView | null) => void) =>
     subscribe<[string, StatusLineView | null]>("statusline", cb),
+  // a session's running subagents; an empty list clears them
+  onSubagents: (cb: (key: string, list: RunningSubagent[]) => void) =>
+    subscribe<[string, RunningSubagent[]]>("subagents", cb),
   onPromptSubmitted: (cb: (key: string) => void) =>
     subscribe<[string]>("prompt-submitted", cb),
   onUserSubmitted: (cb: (key: string) => void) =>
@@ -172,10 +221,26 @@ const api = {
     ipcRenderer.invoke("list-transcripts", key),
   listCommands: (key: string): Promise<SlashCommand[]> =>
     ipcRenderer.invoke("list-commands", key),
+  gitLog: (
+    key: string,
+    opts: { limit: number; since?: number; allBranches?: boolean },
+  ): Promise<GitResult<{ branch: string; commits: CommitSummary[] }>> =>
+    ipcRenderer.invoke("git-log", key, opts),
+  gitShow: (
+    key: string,
+    hash: string,
+  ): Promise<GitResult<{ subject: string; body: string; diff: string }>> =>
+    ipcRenderer.invoke("git-show", key, hash),
+  gitWorking: (
+    key: string,
+  ): Promise<GitResult<{ diff: string; untracked: string[]; files: number }>> =>
+    ipcRenderer.invoke("git-working", key),
   savePastedImage: (
     bytes: Uint8Array,
     ext: "png" | "jpg" | "gif" | "webp",
   ): Promise<string> => ipcRenderer.invoke("save-pasted-image", bytes, ext),
+  // "" when the file has no path on disk (e.g. dragged from a browser)
+  pathForFile: (file: File): string => webUtils.getPathForFile(file),
   onPtyData: (cb: (key: string, data: string) => void) =>
     subscribe<[string, string]>("pty-data", cb),
   onPtyExit: (cb: (key: string, exitCode: number) => void) =>

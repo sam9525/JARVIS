@@ -34,14 +34,30 @@ export const SETTINGS_Z = Z_BASE + 10;
  * never demote it. You cannot configure your way out of being asked.
  */
 export const ASK_Z = SETTINGS_Z + 10;
+/**
+ * A preview the user opened from a question outranks that question, but only
+ * while focused, so clicking the question hands the top back.
+ */
+export const PREVIEW_Z = ASK_Z + 1;
+
+export function previewZ(
+  pinned: boolean,
+  focused: boolean,
+  storedZ: number,
+): number {
+  return pinned && focused ? PREVIEW_Z : storedZ;
+}
 
 /** the ask panel is a fixed box; a question reads the same at any window size */
 const ASK_W = 560;
 const ASK_H = 420;
 const TODOS_W = 380;
+const GIT_W = 860;
+const GIT_H = 520;
+const PROGRESS_W = 640;
+const PROGRESS_H = 360;
 export const COMPOSE_W = 340;
-const VIEW_W = 380;
-const VIEW_H = 240;
+export const VIEW_W = 380;
 /** tall enough for the text box and a few rows of project chips */
 const COMPOSE_MIN_H = 320;
 /** the space between the to-do list and its composer */
@@ -71,7 +87,6 @@ const FIXED_W: Partial<Record<PanelId, number>> = {
   ask: ASK_W,
   todos: TODOS_W,
   compose: COMPOSE_W,
-  view: VIEW_W,
 };
 /** the picker is a fixed 520px canvas, so its panel is sized in pixels too */
 const MOUTH_W = 720;
@@ -97,7 +112,7 @@ export function defaultPanel(id: PanelId, vp: Viewport): PanelState {
       vp,
     );
   if (id === "todos") {
-    // half height, centred; TodoPanel grows it as the list outgrows it
+    // half height, centred; TodoPanel fits it to the list
     const h = Math.round(vp.height * 0.5);
     return clampToViewport(
       {
@@ -111,11 +126,37 @@ export function defaultPanel(id: PanelId, vp: Viewport): PanelState {
       vp,
     );
   }
+  if (id === "git")
+    return clampToViewport(
+      {
+        x: Math.round((vp.width - GIT_W) / 2),
+        y: Math.round((vp.height - GIT_H) / 2),
+        w: GIT_W,
+        h: GIT_H,
+        collapsed: false,
+        z: Z_BASE,
+      },
+      vp,
+    );
+  if (id === "progress")
+    return clampToViewport(
+      {
+        x: Math.round((vp.width - PROGRESS_W) / 2),
+        y: Math.round((vp.height - PROGRESS_H) / 2),
+        w: PROGRESS_W,
+        h: PROGRESS_H,
+        collapsed: false,
+        z: Z_BASE,
+      },
+      vp,
+    );
   const w =
     id === "mouth"
       ? MOUTH_W
-      : (FIXED_W[id] ??
-        Math.round(vp.width * WIDTH[id as "terminal" | "preview"]));
+      : id === "view"
+        ? VIEW_W
+        : (FIXED_W[id] ??
+          Math.round(vp.width * WIDTH[id as "terminal" | "preview"]));
   return clampToViewport(
     {
       x:
@@ -155,19 +196,43 @@ export function besideTodos(todos: PanelState, vp: Viewport): PanelState {
   );
 }
 
-/** The to-do view opens in the middle of the window. */
-export function centredView(todos: PanelState, vp: Viewport): PanelState {
+/**
+ * The task view opens in the middle of the window, as wide as asked and as
+ * tall as its content plus the title bar; clampToViewport holds it between the
+ * top line and the bezel.
+ */
+export function fittedView(
+  width: number,
+  contentHeight: number,
+  vp: Viewport,
+  z: number,
+): PanelState {
+  const w = Math.min(width, vp.width - BEZEL_INSET * 2);
+  const h = Math.max(MIN_H, contentHeight + TITLE_BAR_H);
   return clampToViewport(
     {
-      x: Math.round((vp.width - VIEW_W) / 2),
-      y: Math.round((vp.height - VIEW_H) / 2),
-      w: VIEW_W,
-      h: VIEW_H,
+      x: Math.round((vp.width - w) / 2),
+      y: Math.round((vp.height - h) / 2),
+      w,
+      h,
       collapsed: false,
-      z: todos.z,
+      z,
     },
     vp,
   );
+}
+
+/**
+ * A panel as tall as its content plus the title bar, left where it is.
+ * clampToViewport holds it between the top line and the bezel.
+ */
+export function fitHeight(
+  p: PanelState,
+  contentHeight: number,
+  vp: Viewport,
+): PanelState {
+  const h = Math.max(MIN_H, contentHeight + TITLE_BAR_H);
+  return clampToViewport(p.h === h ? p : { ...p, h }, vp);
 }
 
 /**

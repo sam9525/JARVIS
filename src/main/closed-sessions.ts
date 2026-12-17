@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isSessionId } from "./pty-manager";
+import type { SessionInfo } from "./sessions";
 
 /** A project session that closed, kept so the main agent can choose to
  * `--resume` it when the user goes back to the same work. */
@@ -13,9 +14,14 @@ export interface ClosedSession {
   closedAt: number;
 }
 
-/** The newest closes kept per workspace; one workspace holds at most 4 live
- * sessions, so this covers a full set closing at once. */
-export const MAX_CLOSED_PER_WORKSPACE = 4;
+/** Only a Claude tab is offered for resume. A review peer never is: a resume
+ * would reopen it as an ordinary tab, with edit rights. */
+export function isResumable(info: SessionInfo): boolean {
+  return (info.agent ?? "claude") === "claude" && !info.peerOf;
+}
+
+/** The newest closes kept per workspace. */
+export const MAX_CLOSED_PER_WORKSPACE = 10;
 
 /** A file of its own for the same reason as jarvis-sessions.json: the renderer
  * writes the whole settings object back and would clobber it. */

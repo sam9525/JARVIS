@@ -2,11 +2,16 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AskPrompt } from "../../main/ask-mapper";
 import type { StatusKind, TurnEnd } from "../../shared/types";
 import { displayKind } from "../../shared/turn-end";
+import CodeLines from "../git/CodeLines";
 import { renderNote } from "../preview/markdown";
 import AskPanel, { type ReplyResult } from "../ui/AskPanel";
+import type { DocKind } from "../ui/ask-doc";
 import PermissionCard from "./PermissionCard";
 import TaskRow from "./TaskRow";
 import ToolRow from "./ToolRow";
+import { diffRowsOf } from "./diff-rows";
+import type { GitTarget } from "./git-target";
+import { splitFences } from "./split-fences";
 import { isDrawn, openCalls, type ScreenItem } from "./screen-state";
 
 export const KNOWN_GAPS = [
@@ -24,7 +29,7 @@ const LIVE_LABEL: Partial<Record<StatusKind, string>> = {
 // no vault to link into, so both link deps are dead ends
 const NOTE_DEPS = { resolveLink: () => null, loadNote: async () => null };
 
-function NoteText({ markdown }: { markdown: string }) {
+function ProseText({ markdown }: { markdown: string }) {
   const [html, setHtml] = useState("");
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -53,12 +58,71 @@ function NoteText({ markdown }: { markdown: string }) {
   );
 }
 
+function CodeBlock({
+  lang,
+  text,
+  onOpenGit,
+}: {
+  lang: string;
+  text: string;
+  onOpenGit?: (target: GitTarget) => void;
+}) {
+  const diff = lang === "diff" || lang === "patch" ? diffRowsOf(text) : [];
+  return (
+    <div className="max-w-[92%] rounded-md border border-edge bg-abyss px-2 py-1.5">
+      {diff.length > 0 ? (
+        <>
+          <CodeLines diff={diff} />
+          {onOpenGit && (
+            <button
+              type="button"
+              onClick={() => onOpenGit({ kind: "working" })}
+              className="mt-1.5 cursor-pointer bg-transparent p-0 font-mono text-[10px] uppercase tracking-widest text-accent-soft"
+            >
+              OPEN IN GIT PANEL
+            </button>
+          )}
+        </>
+      ) : (
+        <CodeLines code={text} />
+      )}
+    </div>
+  );
+}
+
+function NoteText({
+  markdown,
+  onOpenGit,
+}: {
+  markdown: string;
+  onOpenGit?: (target: GitTarget) => void;
+}) {
+  return (
+    <>
+      {splitFences(markdown).map((segment, i) =>
+        segment.kind === "code" ? (
+          <CodeBlock
+            key={i}
+            lang={segment.lang}
+            text={segment.text}
+            onOpenGit={onOpenGit}
+          />
+        ) : (
+          <ProseText key={i} markdown={segment.text} />
+        ),
+      )}
+    </>
+  );
+}
+
 function Item({
   item,
   onShowRaw,
+  onOpenGit,
 }: {
   item: ScreenItem;
   onShowRaw: () => void;
+  onOpenGit?: (target: GitTarget) => void;
 }) {
   switch (item.kind) {
     case "prompt":
@@ -68,7 +132,7 @@ function Item({
         </div>
       );
     case "text":
-      return <NoteText markdown={item.markdown} />;
+      return <NoteText markdown={item.markdown} onOpenGit={onOpenGit} />;
     case "thinking":
       return <div className="text-xs italic text-ink-dim">Thinking…</div>;
     case "notice":
@@ -86,8 +150,18 @@ function Item({
           </button>
         </div>
       );
-    case "tool":
-      return <ToolRow item={item} />;
+    case "tool": {
+      const spoken =
+        item.name === "mcp__jarvis__jarvis_say" ? item.input.text : undefined;
+      if (typeof spoken === "string" && spoken.trim() !== "") {
+        return (
+          <div className="max-w-[92%] whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-ink">
+            {spoken.trim()}
+          </div>
+        );
+      }
+      return <ToolRow item={item} onOpenGit={onOpenGit} />;
+    }
     case "task":
       return <TaskRow item={item} />;
   }
@@ -98,8 +172,12 @@ type SessionScreenProps = {
   items: ScreenItem[];
   status: { kind: StatusKind; call: string; ended?: TurnEnd };
   ask?: AskPrompt;
+  // false for an agent whose permission prompt has no card; it is answered in the terminal
+  permissionCard?: boolean;
   onAskAnswer: (writes: string[]) => void | Promise<boolean | ReplyResult>;
-  onOpenDoc?: (nodeId: string) => void;
+  onAskSkip?: () => void;
+  onOpenDoc?: (id: string, kind: DocKind, line?: number) => void;
+  onOpenGit?: (target: GitTarget) => void;
   onWrite: (data: string) => void;
   onShowRaw: () => void;
   footer: React.ReactNode;
@@ -110,8 +188,11 @@ export default function SessionScreen({
   items,
   status,
   ask,
+  permissionCard = true,
   onAskAnswer,
+  onAskSkip,
   onOpenDoc,
+  onOpenGit,
   onWrite,
   onShowRaw,
   footer,
@@ -183,7 +264,12 @@ export default function SessionScreen({
         >
           {items.map((item, i) =>
             isDrawn(items, i, status.kind) ? (
-              <Item key={item.id || i} item={item} onShowRaw={onShowRaw} />
+              <Item
+                key={item.id || i}
+                item={item}
+                onShowRaw={onShowRaw}
+                onOpenGit={onOpenGit}
+              />
             ) : null,
           )}
           {/* whatever the status: a Notification can move it off "asking"
@@ -197,11 +283,12 @@ export default function SessionScreen({
                 prompt={ask}
                 workspaceName="Question"
                 onAnswer={onAskAnswer}
+                onSkip={onAskSkip}
                 onOpenDoc={onOpenDoc}
               />
             </div>
           )}
-          {status.kind === "blocked" && (
+          {permissionCard && status.kind === "blocked" && (
             <PermissionCard
               calls={openCalls(items)}
               onWrite={onWrite}

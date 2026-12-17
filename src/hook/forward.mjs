@@ -1,7 +1,8 @@
 // Claude Code hook forwarder: pipes the hook's stdin JSON to the X-Ray listener.
 // Prints the listener's reply body, when there is one, as the hook output (an
-// automatic answer). Must always exit 0 and fast — a failing/slow hook would
-// block Claude Code.
+// automatic answer): a hookSpecificOutput reply to Claude's AskUserQuestion
+// PreToolUse, or a {"decision": ...} reply to an Antigravity PreToolUse.
+// Must always exit 0 and fast — a failing/slow hook would block the agent.
 const PORT = process.env.JARVIS_PORT ?? 4599;
 
 let body = "";
@@ -25,11 +26,24 @@ if (process.env.JARVIS_SESSION) {
   }
 }
 
-// Only a PreToolUse hook output may reach Claude Code's stdout; any other
-// body would be read as the hook's own output.
+const AGY_DECISIONS = ["allow", "auto_approve", "deny"];
+const isAntigravity = process.env.JARVIS_AGENT === "antigravity";
+
+// Only a reply of the agent's own shape may reach stdout (Claude's
+// hookSpecificOutput, Antigravity's decision object); the agent reads stdout
+// as the hook's output.
 function isHookReply(text) {
   try {
-    return JSON.parse(text)?.hookSpecificOutput?.hookEventName === "PreToolUse";
+    const parsed = JSON.parse(text);
+    if (isAntigravity) {
+      return (
+        parsed !== null &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
+        AGY_DECISIONS.includes(parsed.decision)
+      );
+    }
+    return parsed?.hookSpecificOutput?.hookEventName === "PreToolUse";
   } catch {
     return false;
   }
@@ -40,8 +54,9 @@ let wantsReply = false;
 try {
   const event = JSON.parse(body);
   wantsReply =
-    event.hook_event_name === "PreToolUse" &&
-    event.tool_name === "AskUserQuestion";
+    (isAntigravity && event.hookEventName === "PreToolUse") ||
+    (event.hook_event_name === "PreToolUse" &&
+      event.tool_name === "AskUserQuestion");
 } catch {
   // not JSON — nothing to answer
 }

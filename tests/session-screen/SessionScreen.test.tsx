@@ -27,6 +27,53 @@ const render = (items: ScreenItem[], kind: StatusKind, call = "") =>
   );
 
 describe("SessionScreen", () => {
+  const say = (text: unknown, isError = false): ScreenItem => ({
+    kind: "tool",
+    id: "say",
+    name: "mcp__jarvis__jarvis_say",
+    input: { text },
+    result: { isError, text: isError ? "voice is off" : "queued" },
+  });
+
+  it("shows a jarvis_say line as its full text", () => {
+    const long = "a".repeat(500);
+    const html = render([say(long)], "idle");
+    expect(html).toContain(long);
+    expect(html).not.toContain("jarvis_say(");
+  });
+
+  it("shows a failed jarvis_say line too", () => {
+    expect(render([say("Good morning.", true)], "idle")).toContain(
+      "Good morning.",
+    );
+  });
+
+  it("shows spoken text literally, not as markdown", () => {
+    const html = render([say("**bold**")], "idle");
+    expect(html).toContain("**bold**");
+    expect(html).not.toContain("<strong>");
+  });
+
+  it("falls back to a tool row for a blank or missing jarvis_say text", () => {
+    expect(render([say("   ")], "idle")).toContain("jarvis_say(");
+    expect(render([say(undefined)], "idle")).toContain("jarvis_say(");
+  });
+
+  it("keeps other MCP tools as tool rows", () => {
+    const html = render(
+      [
+        {
+          kind: "tool",
+          id: "t",
+          name: "mcp__jarvis__jarvis_send",
+          input: { text: "hi" },
+        },
+      ],
+      "idle",
+    );
+    expect(html).toContain("jarvis_send(");
+  });
+
   it("drops an earlier Thinking line once output follows it", () => {
     const html = render(
       [
@@ -62,6 +109,23 @@ describe("SessionScreen", () => {
     expect(html).toContain("Permission");
     expect(html).toContain(">Yes<");
     expect(html).toContain("waiting on you · Bash(npm test)");
+  });
+
+  it("leaves the permission card out when the agent has none", () => {
+    const html = renderToStaticMarkup(
+      <SessionScreen
+        sessionKey="s"
+        items={[]}
+        status={{ kind: "blocked", call: "" }}
+        permissionCard={false}
+        onAskAnswer={noop}
+        onWrite={noop}
+        onShowRaw={noop}
+        footer={<div>FOOTER</div>}
+      />,
+    );
+    expect(html).not.toContain(">Yes<");
+    expect(html).toContain("waiting on you");
   });
 
   // a Notification can move the status off "asking" while the question is

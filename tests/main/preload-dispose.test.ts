@@ -34,10 +34,11 @@ describe("preload subscriptions", () => {
     expect(handlers.get("status")!.size).toBe(0);
   });
 
-  it("onTranscript, onStatusLine and onPromptSubmitted return disposers", async () => {
+  it("onTranscript, onStatusLine, onPromptSubmitted and onWorkspacesChanged return disposers", async () => {
     await import("../../src/main/preload");
 
     const subscriptions = {
+      onWorkspacesChanged: "workspaces-changed",
       onTranscript: "transcript",
       onStatusLine: "statusline",
       onPromptSubmitted: "prompt-submitted",

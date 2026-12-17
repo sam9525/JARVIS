@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import Preview from "../../src/renderer/preview/Preview";
+import { renderMermaidBlocks } from "../../src/renderer/preview/mermaid-blocks";
 import type { Workspace } from "../../src/shared/types";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,6 +13,10 @@ vi.mock("../../src/renderer/preview/code-highlight", async (orig) => ({
   ...(await orig<typeof import("../../src/renderer/preview/code-highlight")>()),
   highlightCode: async (code: string, path: string, changes: any) =>
     `<pre data-path="${path}" data-added="${changes.added.join(",")}">${code}</pre>`,
+}));
+
+vi.mock("../../src/renderer/preview/mermaid-blocks", () => ({
+  renderMermaidBlocks: vi.fn(async () => undefined),
 }));
 
 const ws: Workspace = {
@@ -52,10 +57,14 @@ const show = (nodeId: string, revision: number) =>
   });
 
 beforeEach(() => {
+  vi.mocked(renderMermaidBlocks)
+    .mockReset()
+    .mockImplementation(async () => undefined);
   files = { "a.ts": "old text", "b.ts": "other file" };
   added = [];
   (window as any).jarvis = {
     readNote: vi.fn(async (_ws: string, id: string) => files[id] ?? null),
+    readFile: vi.fn(async (p: string) => files[p] ?? null),
     lineChanges: vi.fn(async () => ({ added, modified: [], removedAfter: [] })),
   };
   // jsdom has no layout, so it ships no scrollTo
@@ -101,16 +110,16 @@ describe("Preview refresh", () => {
 describe("Preview note source view", () => {
   const vault: Workspace = { ...ws, kind: "vault", sourceId: "vault" };
 
-  const showNote = () =>
+  const showNote = (nodeId = "notes/a", onClose = noop) =>
     act(() => {
       root.render(
         <Preview
-          nodeId="notes/a"
+          nodeId={nodeId}
           revision={0}
           workspace={vault}
           resolveLink={resolveLink}
           onNavigate={noop}
-          onClose={noop}
+          onClose={onClose}
         />,
       );
     });
@@ -122,30 +131,291 @@ describe("Preview note source view", () => {
     act(() => button?.click());
   };
 
-  it("shows a note's source by default and remembers the toggle across opens", async () => {
+  it("shows a note rendered by default and remembers the toggle across opens", async () => {
     files["notes/a"] = "# Title";
     added = [1];
     showNote();
+    await flush();
+    expect(container.querySelector("h1")?.textContent).toBe("Title");
+    expect(container.querySelector(".code-preview")).toBeNull();
+
+    clickView("Source");
     await flush();
     const pre = container.querySelector(".code-preview pre");
     expect(pre?.textContent).toBe("# Title");
     expect((pre as HTMLElement).dataset.added).toBe("1");
     expect((pre as HTMLElement).dataset.path).toBe("notes/a.md");
 
-    clickView("Rendered");
-    await flush();
-    expect(container.querySelector("h1")?.textContent).toBe("Title");
-    expect(container.querySelector(".code-preview")).toBeNull();
-
     act(() => root.unmount());
     root = createRoot(container);
     showNote();
     await flush();
-    expect(container.querySelector("h1")?.textContent).toBe("Title");
+    expect(container.querySelector(".code-preview pre")).not.toBeNull();
 
-    // leaves the session default at Source for any later test
+    // leaves the session default at Rendered for any later test
+    clickView("Rendered");
+    await flush();
+  });
+
+  it("runs the mermaid pass on the rendered note", async () => {
+    files["notes/a"] = "# Title";
+    showNote();
+    await flush();
+    expect(renderMermaidBlocks).toHaveBeenCalledTimes(1);
+    const [el, isStale] = vi.mocked(renderMermaidBlocks).mock.calls[0];
+    expect(el).toBe(container.querySelector(".preview-body"));
+    expect(typeof isStale).toBe("function");
+  });
+
+  it("skips the mermaid pass in the Source view", async () => {
+    files["notes/a"] = "# Title";
+    showNote();
+    await flush();
+    const calls = vi.mocked(renderMermaidBlocks).mock.calls.length;
     clickView("Source");
     await flush();
-    expect(container.querySelector(".code-preview pre")).not.toBeNull();
+    expect(vi.mocked(renderMermaidBlocks).mock.calls.length).toBe(calls);
+    clickView("Rendered");
+  });
+
+  it("marks the pass stale when the note changes", async () => {
+    files["notes/a"] = "# Title";
+    files["notes/b"] = "# Other";
+    showNote();
+    await flush();
+    const isStale = vi.mocked(renderMermaidBlocks).mock.calls[0][1];
+    expect(isStale()).toBe(false);
+    showNote("notes/b");
+    await flush();
+    expect(isStale()).toBe(true);
+  });
+
+  // mirror the real module: blocks are collected before any await
+  const findBlocks = (el: HTMLElement) => {
+    const blocks = [...el.querySelectorAll("pre > code.language-mermaid")];
+    if (blocks.length === 0) throw new Error("no mermaid block in the note");
+    return blocks;
+  };
+  const drawDiagrams = (blocks: Element[]) =>
+    blocks.forEach((code) => {
+      const diagram = document.createElement("div");
+      diagram.className = "mermaid-diagram";
+      code.parentElement?.replaceWith(diagram);
+    });
+
+  describe("with a mermaid block", () => {
+    beforeEach(() => {
+      files["notes/a"] = "# T\n\n```mermaid\nflowchart TD\n  A-->B\n```\n";
+    });
+
+    it("keeps a drawn diagram when the preview re-renders", async () => {
+      vi.mocked(renderMermaidBlocks).mockImplementation(async (el) =>
+        drawDiagrams(findBlocks(el)),
+      );
+      showNote();
+      await flush();
+      expect(
+        container.querySelector(".preview-body .mermaid-diagram"),
+      ).not.toBeNull();
+      showNote("notes/a", () => undefined);
+      await flush();
+      expect(container.querySelector(".mermaid-diagram")).not.toBeNull();
+      expect(container.querySelector("code.language-mermaid")).toBeNull();
+    });
+
+    it("keeps the block in place while mermaid is still drawing", async () => {
+      let resolve: () => void = noop;
+      const promise = new Promise<void>((r) => (resolve = r));
+      vi.mocked(renderMermaidBlocks).mockImplementation(async (el) => {
+        const blocks = findBlocks(el);
+        await promise;
+        drawDiagrams(blocks);
+      });
+      showNote();
+      await flush();
+      showNote("notes/a", () => undefined);
+      await flush();
+      resolve();
+      await flush();
+      expect(
+        container.querySelector(".preview-body .mermaid-diagram"),
+      ).not.toBeNull();
+    });
+
+    it("draws the diagram again after Source and back", async () => {
+      vi.mocked(renderMermaidBlocks).mockImplementation(async (el) => {
+        if (el.querySelector("pre > code.language-mermaid"))
+          drawDiagrams(findBlocks(el));
+      });
+      showNote();
+      await flush();
+      clickView("Source");
+      await flush();
+      const calls = vi.mocked(renderMermaidBlocks).mock.calls.length;
+      clickView("Rendered");
+      await flush();
+      const all = vi.mocked(renderMermaidBlocks).mock.calls;
+      expect(all.length).toBeGreaterThan(calls);
+      expect(all[all.length - 1][0]).toBe(
+        container.querySelector(".preview-body"),
+      );
+      expect(container.querySelector(".mermaid-diagram")).not.toBeNull();
+    });
+  });
+});
+
+describe("Preview of a path", () => {
+  const showPath = (path: string, onClose = noop) =>
+    act(() => {
+      root.render(<Preview path={path} revision={0} onClose={onClose} />);
+    });
+  const clickView = (label: string) => {
+    const button = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === label,
+    );
+    act(() => button?.click());
+  };
+
+  it("reads through readFile and renders markdown without line changes", async () => {
+    files["C:/x/rules/git-merge.md"] = "# Merge";
+    showPath("C:/x/rules/git-merge.md");
+    await flush();
+    expect((window as any).jarvis.readFile).toHaveBeenCalledWith(
+      "C:/x/rules/git-merge.md",
+    );
+    expect((window as any).jarvis.readNote).not.toHaveBeenCalled();
+    expect((window as any).jarvis.lineChanges).not.toHaveBeenCalled();
+    expect(container.querySelector("h1")?.textContent).toBe("Merge");
+    clickView("Source");
+    await flush();
+    expect(container.textContent).toContain("# Merge");
+    clickView("Rendered");
+    await flush();
+  });
+
+  it("shows the full path as a line, and a workspace target shows none", async () => {
+    files["C:/x/rules/git-merge.md"] = "# Merge";
+    showPath("C:/x/rules/git-merge.md");
+    await flush();
+    expect(
+      container.querySelector('[data-testid="preview-path"]')?.textContent,
+    ).toBe("C:/x/rules/git-merge.md");
+    show("a.ts", 0);
+    await flush();
+    expect(container.querySelector('[data-testid="preview-path"]')).toBeNull();
+  });
+
+  it("shows a non-markdown path as code", async () => {
+    files["C:/x/a.ts"] = "const a = 1;";
+    showPath("C:/x/a.ts");
+    await flush();
+    const pre = container.querySelector(".code-preview pre") as HTMLElement;
+    expect(pre.dataset.path).toBe("C:/x/a.ts");
+    expect(container.textContent).not.toContain("Rendered");
+  });
+
+  it("says so when the file cannot be read", async () => {
+    showPath("C:/x/missing.md");
+    await flush();
+    expect(container.textContent).toContain("file not found");
+  });
+
+  it("closes on Escape", async () => {
+    const onClose = vi.fn();
+    showPath("C:/x/a.ts", onClose);
+    await flush();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe("Preview at a line", () => {
+  const vault: Workspace = { ...ws, kind: "vault", sourceId: "vault" };
+  const scrollIntoView = vi.fn();
+  const lines =
+    '<span class="line">one</span><span class="line">two</span><span class="line">three</span>';
+
+  const showAt = (line: { n: number; seq: number } | undefined, revision = 0) =>
+    act(() => {
+      root.render(
+        <Preview
+          nodeId="notes/spec"
+          revision={revision}
+          workspace={vault}
+          resolveLink={resolveLink}
+          onNavigate={noop}
+          onClose={noop}
+          line={line}
+        />,
+      );
+    });
+  const clickView = (label: string) => {
+    const button = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === label,
+    );
+    act(() => button?.click());
+  };
+  const lineEls = () => [...container.querySelectorAll(".code-preview .line")];
+
+  beforeEach(() => {
+    files["notes/spec"] = lines;
+    Element.prototype.scrollIntoView = scrollIntoView as any;
+    scrollIntoView.mockClear();
+  });
+
+  it("shows the source, scrolls to the line and marks it", async () => {
+    showAt({ n: 3, seq: 1 });
+    await flush();
+    expect(container.querySelector(".code-preview")).not.toBeNull();
+    const third = lineEls()[2];
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(third);
+    expect(third.classList.contains("line-target")).toBe(true);
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    showAt({ n: 2, seq: 2 });
+    await flush();
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(scrollIntoView.mock.contexts[1]).toBe(lineEls()[1]);
+    expect(lineEls()[1].classList.contains("line-target")).toBe(true);
+    expect(lineEls()[2].classList.contains("line-target")).toBe(false);
+  });
+
+  it("keeps the mark across a parent re-render and does not scroll on a re-read", async () => {
+    showAt({ n: 3, seq: 5 });
+    await flush();
+    showAt({ n: 3, seq: 5 });
+    await flush();
+    expect(lineEls()[2].classList.contains("line-target")).toBe(true);
+    showAt({ n: 3, seq: 5 }, 1);
+    await flush();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a line past the end", async () => {
+    showAt({ n: 9, seq: 7 });
+    await flush();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(container.querySelector(".line-target")).toBeNull();
+  });
+
+  it("Rendered drops the line, and a line preview leaves the session default alone", async () => {
+    showAt({ n: 1, seq: 8 });
+    await flush();
+    clickView("Rendered");
+    await flush();
+    expect(container.querySelector(".code-preview")).toBeNull();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    showAt({ n: 1, seq: 9 });
+    await flush();
+    act(() => root.unmount());
+    root = createRoot(container);
+    showAt(undefined);
+    await flush();
+    expect(container.querySelector(".code-preview")).toBeNull();
   });
 });

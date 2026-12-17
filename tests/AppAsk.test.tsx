@@ -34,7 +34,10 @@ vi.mock("../src/renderer/terminal/TerminalPanel", () => ({
     return () => undefined;
   },
 }));
-vi.mock("../src/renderer/preview/Preview", () => nullComponent);
+vi.mock("../src/renderer/preview/Preview", () => ({
+  default: ({ path }: { path?: string }) =>
+    path ? <div data-testid="preview-path">{path}</div> : null,
+}));
 vi.mock("../src/renderer/session/Timeline", () => nullComponent);
 vi.mock("../src/renderer/graph/GraphSlot", () => ({
   default: ({
@@ -49,13 +52,28 @@ vi.mock("../src/renderer/hands/hand-tracker", () => ({
 vi.mock("../src/renderer/voice/voice-tracker", () => ({
   startVoiceTracker: () => Promise.resolve(() => undefined),
 }));
+const speakSpy = vi.hoisted(() => vi.fn());
+const stopSpeakingSpy = vi.hoisted(() => vi.fn());
+vi.mock("../src/renderer/voice/speak", async () => {
+  const actual = await vi.importActual<
+    typeof import("../src/renderer/voice/speak")
+  >("../src/renderer/voice/speak");
+  return { ...actual, speak: speakSpy, stopSpeaking: stopSpeakingSpy };
+});
 
 import App from "../src/renderer/App";
+import {
+  ASK_Z,
+  PREVIEW_Z,
+  SETTINGS_Z,
+  TITLE_BAR_H,
+} from "../src/renderer/ui/panel-layout";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 (HTMLCanvasElement.prototype as any).getContext = () => null;
 
 let askListener: ((prompt: any) => void) | null = null;
+let previewPathListener: ((path: string) => void) | null = null;
 let autoAnswerListener: ((on: boolean) => void) | null = null;
 let toolListener: ((e: any) => void) | null = null;
 let resolveWorkspaces: ((list: Workspace[]) => void) | null = null;
@@ -89,12 +107,14 @@ beforeEach(async () => {
     getCardSnapshots: () => Promise.resolve([]),
     ptyInput: () => Promise.resolve(true),
     onGraph: () => () => undefined,
+    onWorkspacesChanged: () => () => undefined,
     onToolEvent: (cb: (e: any) => void) => {
       toolListener = cb;
       return () => undefined;
     },
     onStatus: () => () => undefined,
     onSay: () => () => undefined,
+    setVoiceOn: () => undefined,
     onAsk: (cb: (prompt: any) => void) => {
       askListener = cb;
       return () => {
@@ -117,9 +137,21 @@ beforeEach(async () => {
     getTodos: () => Promise.resolve({ todos: [], malformed: [] }),
     todoOp: () => Promise.resolve({ ok: true }),
     onTodos: () => () => undefined,
+    getMcpUpdate: () => Promise.resolve(null),
+    onMcpUpdate: () => () => undefined,
+    getTodoProposals: () => Promise.resolve([]),
+    onTodoProposals: () => () => undefined,
     onShowTodos: () => () => undefined,
+    onPreviewPath: (cb: (path: string) => void) => {
+      previewPathListener = cb;
+      return () => {
+        previewPathListener = null;
+      };
+    },
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
+    onSubagents: () => () => undefined,
+    askShown: vi.fn(),
   };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -229,7 +261,129 @@ describe("App: an offered ask is held before it shows", () => {
     expect(shown("Beta?")).toBe(true);
     expect(shown("Alpha?")).toBe(false);
     await advance(2000);
+    expect(shown("Beta?")).toBe(true);
+    expect(shown("Alpha?")).toBe(false);
+    await act(async () => captured.typed!("ws-self#1"));
     expect(shown("Alpha?")).toBe(true);
+  });
+});
+
+describe("App: questions wait in a queue", () => {
+  const queued = (question: string, sessionKey: string, ts: number) => ({
+    ...ask(question, sessionKey),
+    ts,
+  });
+  const A = queued("Alpha?", "ws-self#1", 1);
+  const B = queued("Beta?", "ws-self#2", 2);
+  const C = queued("Gamma?", "ws-self#3", 3);
+  const type = (key: string) => act(async () => captured.typed!(key));
+
+  it("a second question waits for the first", async () => {
+    await send(A);
+    await send(B);
+    expect(shown("Alpha?")).toBe(true);
+    expect(shown("Beta?")).toBe(false);
+  });
+
+  it("a newer question does not replace the shown one", async () => {
+    await send(B);
+    await send(A);
+    expect(shown("Beta?")).toBe(true);
+    expect(shown("Alpha?")).toBe(false);
+  });
+
+  it("several queued questions open one after another", async () => {
+    await send(A);
+    await send(B);
+    await send(C);
+    await type(A.sessionKey);
+    expect(shown("Beta?")).toBe(true);
+    expect(shown("Gamma?")).toBe(false);
+    await type(B.sessionKey);
+    expect(shown("Gamma?")).toBe(true);
+  });
+
+  it("typing in a waiting session drops only that question", async () => {
+    await send(A);
+    await send(B);
+    await send(C);
+    await type(B.sessionKey);
+    expect(shown("Alpha?")).toBe(true);
+    await type(A.sessionKey);
+    expect(shown("Gamma?")).toBe(true);
+    expect(shown("Beta?")).toBe(false);
+  });
+
+  it("the X opens the next question", async () => {
+    await send(A);
+    await send(B);
+    await act(async () => {
+      (
+        container.querySelector(
+          '[data-testid="panel-close-ask"]',
+        ) as HTMLElement
+      ).click();
+    });
+    await advance(500);
+    expect(shown("Alpha?")).toBe(false);
+    expect(shown("Beta?")).toBe(true);
+  });
+
+  it("the shown session re-asks in place", async () => {
+    await send(A);
+    await send(B);
+    await send(queued("Alpha again?", A.sessionKey, 3));
+    expect(shown("Alpha again?")).toBe(true);
+    expect(shown("Beta?")).toBe(false);
+  });
+
+  it("the session clears the head and the next opens", async () => {
+    await send(A);
+    await send(B);
+    await send(clear(A.sessionKey));
+    expect(shown("Beta?")).toBe(true);
+  });
+
+  it("askShown is sent once per shown question", async () => {
+    const askShown = (window as any).jarvis.askShown as ReturnType<
+      typeof vi.fn
+    >;
+    await send(A);
+    await send(B);
+    expect(askShown.mock.calls).toEqual([[A.sessionKey, 1]]);
+    await type(A.sessionKey);
+    expect(askShown.mock.calls).toEqual([
+      [A.sessionKey, 1],
+      [B.sessionKey, 2],
+    ]);
+  });
+
+  it('"No, go back" on a confirm opens the next', async () => {
+    await send({
+      ...A,
+      source: "confirm" as const,
+      questions: [
+        {
+          question: "Switch model?",
+          header: "",
+          multiSelect: false,
+          options: [
+            { label: "Yes, switch", description: "", keys: "1" },
+            { label: "No, go back", description: "", keys: "2" },
+          ],
+        },
+      ],
+    });
+    await send(B);
+    expect(shown("Switch model?")).toBe(true);
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-option-1"]') as HTMLElement
+      ).click();
+    });
+    await advance(200);
+    expect(shown("Switch model?")).toBe(false);
+    expect(shown("Beta?")).toBe(true);
   });
 });
 
@@ -300,10 +454,275 @@ describe("App: a plain-text question's reply", () => {
   });
 });
 
+describe("App: Skip on an aside text question", () => {
+  it("drops the panel, calls askSkip once and types nothing", async () => {
+    const askSkip = vi.fn();
+    const ptyInput = vi.fn(() => Promise.resolve(true));
+    (window as any).jarvis.askSkip = askSkip;
+    (window as any).jarvis.ptyInput = ptyInput;
+    const base = ask("Aside?");
+    await send({
+      ...base,
+      source: "text" as const,
+      questions: [
+        {
+          ...base.questions[0],
+          aside: true,
+          options: [{ label: "Fast", description: "", reply: "1. Fast" }],
+        },
+      ],
+    });
+    expect(shown("Aside?")).toBe(true);
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-skip"]') as HTMLElement
+      ).click();
+    });
+    await advance(200);
+    expect(shown("Aside?")).toBe(false);
+    expect(askSkip).toHaveBeenCalledTimes(1);
+    expect(askSkip).toHaveBeenCalledWith("ws-self");
+    expect(ptyInput).not.toHaveBeenCalled();
+  });
+});
+
 describe("App: the auto-answer button follows main", () => {
   it("turns to AUTO ON when main pushes true", async () => {
     expect(container.textContent).not.toContain("AUTO ON");
     await act(async () => autoAnswerListener!(true));
     expect(container.textContent).toContain("AUTO ON");
+  });
+});
+
+describe("App: the release note gate", () => {
+  const NOTE = "C:/tmp/rn-0.7.0.md";
+  const gate = (question: string, answer?: string) => ({
+    ...ask(question),
+    questions: [
+      {
+        question,
+        header: "Release note",
+        multiSelect: false,
+        options: [
+          { label: "Approve", description: "" },
+          { label: "Edit", description: "" },
+        ],
+      },
+    ],
+    ...(answer ? { answers: [{ header: "Release note", label: answer }] } : {}),
+  });
+  const previewed = () =>
+    container.querySelector('[data-testid="preview-path"]')?.textContent;
+
+  it("opens the note named in the question without leaving home", async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    expect(shown("Preview the release note")).toBe(true);
+    expect(previewed()).toBeUndefined();
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+      ).click();
+    });
+    expect(previewed()).toBe(NOTE);
+  });
+
+  it("closes the preview when the gate is cleared with Approve", async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+      ).click();
+    });
+    expect(previewed()).toBe(NOTE);
+    await send({
+      ...clear(),
+      answers: [{ header: "Release note", label: "Approve" }],
+    });
+    expect(previewed()).toBeUndefined();
+  });
+
+  it("keeps the preview when the answer is Edit", async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+      ).click();
+    });
+    await send({
+      ...clear(),
+      answers: [{ header: "Release note", label: "Edit" }],
+    });
+    expect(previewed()).toBe(NOTE);
+  });
+
+  it("shows no note button when a later gate names no path", async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    expect(container.querySelector('[data-testid="ask-doc"]')).not.toBeNull();
+    await send(gate("Approve the release note?"));
+    expect(container.querySelector('[data-testid="ask-doc"]')).toBeNull();
+  });
+
+  const openNote = async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+      ).click();
+    });
+  };
+  const zOf = (id: string) =>
+    Number(
+      (container.querySelector(`[data-testid="panel-${id}"]`) as HTMLElement)
+        .style.zIndex,
+    );
+  const click = (testId: string) =>
+    act(async () => {
+      (
+        container.querySelector(`[data-testid="${testId}"]`) as HTMLElement
+      ).click();
+    });
+
+  it("the previewed note draws above the question", async () => {
+    await openNote();
+    expect(zOf("preview")).toBe(PREVIEW_Z);
+    expect(zOf("preview")).toBeGreaterThan(zOf("ask"));
+  });
+
+  it("a new question drops the preview below it", async () => {
+    await openNote();
+    await send({ ...gate("Second gate?"), ts: 2 });
+    expect(zOf("preview")).toBeLessThan(ASK_Z);
+  });
+
+  it("a minimised preview opens expanded", async () => {
+    await openNote();
+    await click("panel-collapse-preview");
+    await click("panel-close-preview");
+    expect(previewed()).toBeUndefined();
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+      ).click();
+    });
+    expect(previewed()).toBe(NOTE);
+  });
+
+  it("a panel change keeps the stored z", async () => {
+    const setSettings = vi.fn(() => Promise.resolve());
+    (window as any).jarvis.setSettings = setSettings;
+    await openNote();
+    await click("panel-collapse-preview");
+    await advance(400);
+    const saved = (setSettings.mock.calls.at(-1) as any[])[0];
+    expect(saved.panels.home.preview.z).toBeLessThan(SETTINGS_Z);
+  });
+});
+
+describe("App: jarvis_preview over a cleared deck", () => {
+  it("un-hides the deck when a path arrives", async () => {
+    const toggle = () =>
+      container.querySelector(
+        'button[title="Show panels"], button[title="Clear the deck"]',
+      ) as HTMLElement;
+    await act(async () => toggle().click());
+    expect(toggle().title).toBe("Show panels");
+    await act(async () => previewPathListener!("C:/x/a.md"));
+    expect(toggle().title).toBe("Clear the deck");
+    expect(
+      container.querySelector('[data-testid="preview-path"]')?.textContent,
+    ).toBe("C:/x/a.md");
+  });
+});
+
+describe("App: the ask panel fits its content", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  const heightOf = () =>
+    parseFloat(
+      (container.querySelector('[data-testid="panel-ask"]') as HTMLElement)
+        .style.height,
+    );
+  const stubQuestionHeight = (px: number) =>
+    vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.dataset.testid === "ask-question" ? px : 0;
+      });
+
+  it("the ask panel height follows the reported content height", async () => {
+    stubQuestionHeight(100);
+    await send(ask("Fits?"));
+    expect(heightOf()).toBe(100 + TITLE_BAR_H);
+  });
+
+  it("it stays clamped to the viewport for a very long question", async () => {
+    stubQuestionHeight(50000);
+    await send(ask("Long?"));
+    expect(heightOf()).toBeLessThan(window.innerHeight);
+    expect(heightOf()).toBeGreaterThan(0);
+  });
+});
+
+describe("App: the question readout speaks the summary and the last paragraph", () => {
+  beforeEach(async () => {
+    speakSpy.mockClear();
+    stopSpeakingSpy.mockClear();
+    act(() => root.unmount());
+    (window as any).jarvis.getSettings = () =>
+      Promise.resolve({ ...defaultSettings(), voiceControl: true });
+    act(() => {
+      root = createRoot(container);
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await act(async () => {
+      resolveWorkspaces!([ORCHESTRATOR]);
+    });
+  });
+
+  const askWithOptions = (question: string, labels: string[]) => ({
+    ...ask(question),
+    questions: [
+      {
+        question,
+        header: "",
+        multiSelect: false,
+        options: labels.map((label) => ({ label, description: "" })),
+      },
+    ],
+  });
+
+  it("reads the summary and the last paragraph of a long question", async () => {
+    await send(
+      askWithOptions(
+        "Summary one.\n\nSummary two.\n\nWhich sessions should I resume?",
+        ["A", "B"],
+      ),
+    );
+    expect(speakSpy).toHaveBeenCalledTimes(1);
+    const spoken = speakSpy.mock.calls[0][0] as string;
+    expect(spoken).toBe(
+      "Self asks: Summary one. Summary two. Which sessions should I resume?. Options: A, B.",
+    );
+  });
+
+  it("reads a one-paragraph question as before", async () => {
+    await send(askWithOptions("Which sessions should I resume?", ["A", "B"]));
+    expect(speakSpy).toHaveBeenCalledTimes(1);
+    expect(speakSpy).toHaveBeenCalledWith(
+      "Self asks: Which sessions should I resume?. Options: A, B.",
+    );
+  });
+});
+
+describe("App: question summary", () => {
+  it("shows a summary from the ask message", async () => {
+    await send({ ...ask("Which?"), summary: "Did X." });
+    expect(shown("Did X.")).toBe(true);
+    expect(
+      container.querySelector('[data-testid="ask-summary"]')?.textContent,
+    ).toBe("Did X.");
   });
 });

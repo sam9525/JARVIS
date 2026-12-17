@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import type { Workspace } from "../../../src/shared/types";
 import { describe, expect, it } from "vitest";
 import { createAntigravityAdapter } from "../../../src/main/agents/antigravity";
-import { antigravityArgs } from "../../../src/main/agents/antigravity-hooks";
 import type { RawHookEvent } from "../../../src/main/event-mapper";
 
 const UUID = "ceda3445-c9db-4ba8-9f3f-4971079c008c";
@@ -34,7 +35,7 @@ const adapter = createAntigravityAdapter({
 const normalizeBody = (body: Record<string, unknown>) => {
   const out = adapter.normalize({ ...body, ...JARVIS_FIELDS });
   for (const payload of out) {
-    expect(payload).not.toHaveProperty("transcript_path");
+    expect(payload.transcript_path).toBe(body.transcriptPath);
     expect(payload).not.toHaveProperty("transcriptPath");
     expect(payload.session_id).toBe(body.conversationId);
     expect(payload.cwd).toBe("C:\\work\\demo");
@@ -332,7 +333,6 @@ describe("antigravity adapter", () => {
   it("has the id and features of an agent with no panels", () => {
     expect(adapter.id).toBe("antigravity");
     expect(adapter.features).toEqual({
-      transcript: false,
       askPanel: false,
       permissionCard: false,
       statusLine: false,
@@ -343,20 +343,37 @@ describe("antigravity adapter", () => {
   });
 
   it("spawns the located program with the agy arguments", async () => {
-    const cmd = await adapter.command({
-      ...opts,
-      dangerous: true,
-      resume: UUID,
-    });
-    expect(cmd).toEqual({
-      file: "C:/x/agy.exe",
-      args: antigravityArgs({
-        dangerous: true,
+    for (const dangerous of [false, true]) {
+      const cmd = await adapter.command({
+        ...opts,
+        dangerous,
         resume: UUID,
-        hooksRoot: opts.hooksRoot,
-      }),
-    });
-    expect(cmd?.args).not.toContain("--model");
+      });
+      expect(cmd).toEqual({
+        file: "C:/x/agy.exe",
+        args: [
+          "--dangerously-skip-permissions",
+          "--add-dir",
+          opts.hooksRoot,
+          "--settings",
+          JSON.stringify({ notifications: true }),
+          `--conversation=${UUID}`,
+        ],
+      });
+      expect(cmd?.args).not.toContain("--model");
+    }
+  });
+
+  it("a read-only launch gets no skip flag even when dangerous", async () => {
+    for (const dangerous of [false, true]) {
+      const cmd = await adapter.command({
+        ...opts,
+        dangerous,
+        readOnly: true,
+      });
+      expect(cmd?.args).not.toContain("--dangerously-skip-permissions");
+      expect(cmd?.args.slice(0, 2)).toEqual(["--mode", "plan"]);
+    }
   });
 
   it("gives null when agy is not found", async () => {
@@ -376,5 +393,66 @@ describe("antigravity adapter", () => {
     expect(full.trusted).toBe(trusted);
     expect(adapter.enrich).toBeUndefined();
     expect(adapter.trusted).toBeUndefined();
+  });
+
+  it("trusts the session's folder against its repo before the hooks, and a failed write does not fail prepare", async () => {
+    const hooksRoot = mkdtempSync(path.join(os.tmpdir(), "jarvis-agy-prep-"));
+    const calls: string[][] = [];
+    const withTrust = createAntigravityAdapter({
+      locate: async () => null,
+      trustWorktree: async (root, cwd) => {
+        calls.push([root, cwd]);
+        throw new Error("disk full");
+      },
+    });
+    try {
+      const ok = await withTrust.prepare({
+        cwd: "D:\\repo\\.worktrees\\peer",
+        ws: { rootPath: "D:\\repo" } as Workspace,
+        forwardPath: "C:/x/forward.mjs",
+        mcpPath: "C:/x/mcp.mjs",
+        hooksRoot,
+      });
+      expect(calls).toEqual([["D:\\repo", "D:\\repo\\.worktrees\\peer"]]);
+      expect(ok).toBe(true);
+    } finally {
+      rmSync(hooksRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("antigravity normalize with the hooks folder sorted first", () => {
+  // agy sorts its workspace folders and reports the first as cwd, so a
+  // project that sorts after JARVIS's hooks folder arrives under that folder
+  const real = fixture("stop-real");
+  const project = "D:\\work\\demo\\.worktrees\\agy";
+
+  it("reports the project folder as cwd for every Stop", () => {
+    for (const fields of [
+      { lastAssistantMessage: "pong" },
+      { error: "boom" },
+      { terminationReason: "USER_CANCELED" },
+    ]) {
+      const [out] = adapter.normalize({ ...real, ...fields });
+      expect(out.cwd).toBe(project);
+    }
+  });
+
+  it("reports the project folder as cwd for a tool call", () => {
+    const [out] = adapter.normalize({
+      ...fixture("pre-read"),
+      cwd: real.cwd,
+      workspacePaths: real.workspacePaths,
+    });
+    expect(out.cwd).toBe(project);
+  });
+
+  it("keeps a cwd that is not the hooks folder", () => {
+    const [out] = adapter.normalize({
+      ...real,
+      cwd: "C:\\work\\demo",
+      workspacePaths: ["C:\\work\\demo", "C:\\work\\hooks"],
+    });
+    expect(out.cwd).toBe("C:\\work\\demo");
   });
 });

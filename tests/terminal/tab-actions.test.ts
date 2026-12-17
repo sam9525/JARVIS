@@ -106,14 +106,6 @@ describe("openSessionTab", () => {
     expect(d.notify).not.toHaveBeenCalled();
   });
 
-  it("says so at the cap", async () => {
-    ptyLaunch.mockResolvedValue({ ok: false, hooksOk: false, error: "cap" });
-    const d = deps();
-    await openSessionTab("w", { cols: 80, rows: 24 }, d);
-    expect(d.select).not.toHaveBeenCalled();
-    expect(d.notify).toHaveBeenCalledWith("4 sessions are already open");
-  });
-
   it("passes any other refusal on", async () => {
     ptyLaunch.mockResolvedValue({ ok: false, hooksOk: false, error: "nope" });
     const d = deps();

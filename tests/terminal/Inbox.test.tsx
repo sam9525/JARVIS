@@ -188,7 +188,7 @@ describe("Inbox", () => {
     expect(screen.queryByTestId("inbox-delegated-w2")).toBeNull();
   });
 
-  it("lets the main agent's idle message wrap, and truncates every other row", () => {
+  it("gives the main agent no row, idle or asking", () => {
     const fleet: Workspace[] = [
       {
         id: "self",
@@ -206,6 +206,7 @@ describe("Inbox", () => {
         sourceId: "gitnexus",
       },
     ];
+
     render(
       <Inbox
         workspaces={fleet}
@@ -218,6 +219,47 @@ describe("Inbox", () => {
           status({
             workspaceId: "w1",
             kind: "idle",
+            message: "done",
+          }),
+        ]}
+        activeId={null}
+        onSelect={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId("inbox-row-self")).toBeNull();
+    expect(screen.queryByTestId("inbox-row-w1")).not.toBeNull();
+
+    render(
+      <Inbox
+        workspaces={fleet}
+        statuses={[
+          status({
+            workspaceId: "self",
+            kind: "asking",
+            call: "AskUserQuestion",
+          }),
+          status({
+            workspaceId: "w1",
+            kind: "idle",
+            message: "done",
+          }),
+        ]}
+        activeId={null}
+        onSelect={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId("inbox-row-self")).toBeNull();
+    expect(screen.queryByTestId("inbox-row-w1")).not.toBeNull();
+  });
+
+  it("truncates every row's preview", () => {
+    render(
+      <Inbox
+        workspaces={workspaces}
+        statuses={[
+          status({
+            workspaceId: "w1",
+            kind: "idle",
             message: "a long summary",
           }),
         ]}
@@ -225,40 +267,7 @@ describe("Inbox", () => {
         onSelect={() => {}}
       />,
     );
-    expect(screen.getByTestId("inbox-preview-self").className).not.toContain(
-      "truncate",
-    );
     expect(screen.getByTestId("inbox-preview-w1").className).toContain(
-      "truncate",
-    );
-  });
-
-  it("keeps the main agent's working call line on one line", () => {
-    const fleet: Workspace[] = [
-      {
-        id: "self",
-        name: "JARVIS",
-        rootPath: "D:\\main",
-        kind: "vault",
-        sourceId: "vault",
-        isSelf: true,
-      },
-    ];
-    render(
-      <Inbox
-        workspaces={fleet}
-        statuses={[
-          status({
-            workspaceId: "self",
-            kind: "working",
-            call: "Bash(npm test)",
-          }),
-        ]}
-        activeId={null}
-        onSelect={() => {}}
-      />,
-    );
-    expect(screen.getByTestId("inbox-preview-self").className).toContain(
       "truncate",
     );
   });

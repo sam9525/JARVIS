@@ -29,6 +29,14 @@ export function todayLocal(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/** The local day before `now` as YYYY-MM-DD, built from calendar fields so a
+ * month, year or DST edge cannot shift it. */
+export function yesterdayLocal(now = new Date()): string {
+  return todayLocal(
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1),
+  );
+}
+
 /** Every *.md in `dir` whose filename carries the latest YYYY-MM-DD, absolute
  *  and sorted — one per machine when each writes its own note for the day
  *  (`2026-10-12.md`, `2026-10-12-Mac.md`). Empty when the folder is missing
@@ -70,6 +78,7 @@ export function pullNotes(dir: string, timeoutMs = 15_000): Promise<void> {
 
 export interface Briefing {
   notesDir: string | null;
+  distillDir: string | null;
   lastBriefed: string | null;
 }
 
@@ -88,9 +97,13 @@ export async function readBriefing(userData: string): Promise<Briefing> {
       typeof parsed === "object" && parsed !== null ? parsed : {}
     ) as Record<string, unknown>;
     const str = (v: unknown) => (typeof v === "string" && v ? v : null);
-    return { notesDir: str(p.notesDir), lastBriefed: str(p.lastBriefed) };
+    return {
+      notesDir: str(p.notesDir),
+      distillDir: str(p.distillDir),
+      lastBriefed: str(p.lastBriefed),
+    };
   } catch {
-    return { notesDir: null, lastBriefed: null }; // missing or unreadable → off
+    return { notesDir: null, distillDir: null, lastBriefed: null }; // missing or unreadable → off
   }
 }
 

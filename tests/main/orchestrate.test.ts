@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   createOrchestrator,
@@ -5,10 +8,17 @@ import {
   MAX_SAY,
   MODEL_CONFIRM_MS,
   QUEUE_MAX,
+  QUIET_MS,
   sendPayload,
+  submitPrompt,
+  type TabOptions,
 } from "../../src/main/orchestrate";
+import { reconcileWorkspaces } from "../../src/main/workspace-reconcile";
+import { freeLabel } from "../../src/shared/session-key";
+import type { Finish } from "../../src/main/orchestrate";
 import type { ClosedSession } from "../../src/main/closed-sessions";
 import type { AskPrompt } from "../../src/main/ask-mapper";
+import type { TrustWrite } from "../../src/main/agents/antigravity-trust-root";
 import {
   createReadyGate,
   type ReadyState,
@@ -18,6 +28,7 @@ import type {
   SessionStatus,
   Workspace,
   WorkspaceStatus,
+  StatusKind,
 } from "../../src/shared/types";
 
 const PASTED = (body: string) => "\x1b[200~" + body + "\x1b[201~";
@@ -70,6 +81,10 @@ interface Sess {
   worktree: boolean;
   delegated: boolean;
   agent?: AgentId;
+  peerOf?: string;
+  model?: string;
+  dangerous?: boolean;
+  readOnly?: boolean;
 }
 
 const mainOf = (id: string): Sess => {
@@ -129,13 +144,18 @@ function setup(
     dead?: string[]; // registered keys whose PTY has exited
     writeFails?: boolean; // PTY died between the probe and the write
     sayFails?: boolean; // no renderer window listening
+    voiceOff?: boolean; // the renderer's mic is off
+    previewFails?: boolean; // no renderer window listening
     launchFails?: boolean; // spawn threw — no claude on PATH
     launchError?: string; // the failed launch's error; "spawn ENOENT" if unset
     trusted?: boolean | null; // ~/.claude.json's answer for every folder
     exitsOnKeys?: boolean; // the session exits while JARVIS waits on it
     settles?: boolean; // waitQuiet's result; false = the deadline passed
+    quiet?: () => Promise<boolean> | undefined; // overrides waitQuiet's result
     commandFinishes?: boolean | Promise<boolean>; // waitCommand's result
     outputAgoMs?: number; // msSinceOutput's answer; Infinity = no output seen
+    outputAgo?: () => number; // overrides outputAgoMs
+    started?: "now" | "never" | "gone" | "closed" | (() => Promise<boolean>); // waitStarted's answer; unset = "now"
     kept?: string; // the folder close leaves on disk
     damaged?: string; // the link target the removal emptied
     workspaces?: Workspace[]; // the registry; defaults to the module's list
@@ -145,30 +165,66 @@ function setup(
     resumeMenu?: boolean; // resumeMenuLikely's answer
     readyStates?: Record<string, ReadyState>; // Codex sessions' gate states
     agentTrusted?: boolean | null; // an agent's own trust list; null = it has none
+    agentTrustedFor?: (cwd: string) => boolean | null; // per-folder answer, wins over agentTrusted
+    trustWrite?: TrustWrite | null; // trustRoot's answer; null = the agent keeps no list
+    closeFails?: boolean; // close answers ok: false and leaves the session live
+    initialQueue?: Finish[]; // finishes saved by the last run
+    submits?: "never" | "now" | "afterRetry"; // waitSubmit's answer; unset = null
+    statusKind?: StatusKind; // session "2"'s status in `statuses`
+    maxTabs?: number; // the tab limit; unset = 10
   } = {},
 ) {
   const writes: Array<[string, string]> = [];
   const attempted: string[] = []; // every write, delivered or not
   const delegated: Array<[string, string]> = [];
   const said: string[] = [];
+  const previewed: string[] = [];
   const nudges: Array<[string, string]> = [];
   const named: Array<[string, string]> = [];
   const namedAtWrites: number[] = [];
   const launched: Array<[string, string | undefined]> = [];
   const resumedIds: Array<string | undefined> = [];
   const launchedAgents: Array<AgentId | undefined> = [];
+  const launchedTabs: Array<TabOptions | undefined> = [];
+  const launchedModels: Array<string | undefined> = [];
+  const launchedUnique: Array<boolean | undefined> = [];
   const closed: string[] = [];
+  const closedAgainst: Array<string | undefined> = [];
   const trustChecked: string[] = [];
   const agentTrustChecked: Array<[AgentId | undefined, string]> = [];
+  const agentTrustLaunches: Array<{ dangerous: boolean; readOnly: boolean }> =
+    [];
+  const trustRoots: Array<[AgentId | undefined, string]> = [];
   const delivered: string[] = [];
   const asked: AskPrompt[] = [];
+  const saves: Finish[][] = [];
+  const commandWaits: Array<[string, string]> = [];
+  const startWaits: string[] = [];
+  const statuses: WorkspaceStatus[] =
+    over.statuses ??
+    (over.statusKind
+      ? [
+          status({
+            sessions: [
+              sessionRow({
+                key: "d:/aero#2",
+                label: "2",
+                kind: over.statusKind,
+                worktree: true,
+              }),
+            ],
+          }),
+        ]
+      : []);
+  const crWrites = new Map<string, number>();
+  const retryResolvers = new Map<string, () => void>();
   const registered: Sess[] = [...(over.sessions ?? [mainOf("d:/aero")])];
   const live = new Set(
     registered.map((s) => s.key).filter((k) => !over.dead?.includes(k)),
   );
   const orch = createOrchestrator({
     getWorkspaces: () => over.workspaces ?? workspaces,
-    snapshot: () => over.statuses ?? [],
+    snapshot: () => statuses,
     sessionsOf: (id) => registered.filter((s) => s.workspaceId === id),
     hasPty: (key) => live.has(key),
     hasPendingInput: (key) => over.pendingInput?.includes(key) ?? false,
@@ -177,6 +233,11 @@ function setup(
       attempted.push(data);
       if (over.writeFails) return false;
       writes.push([key, data]);
+      if (data === "\r") {
+        const count = (crWrites.get(key) ?? 0) + 1;
+        crWrites.set(key, count);
+        if (count === 2) retryResolvers.get(key)?.();
+      }
       return true;
     },
     markDelegated: (key, by) => {
@@ -192,23 +253,38 @@ function setup(
       said.push(text);
       return true;
     },
+    voiceOn: () => !over.voiceOff,
+    previewPath: (path: string) => {
+      if (over.previewFails) return false;
+      previewed.push(path);
+      return true;
+    },
     nudgeMain: (workspace, tab) => nudges.push([workspace, tab]),
-    // the real launch: next free number, a worktree in a code workspace,
-    // refused as "cap" at four live sessions
+    initialQueue: over.initialQueue,
+    saveQueue: (list) => saves.push(list),
+    // the real launch: next free number, a worktree in a code workspace
     closedOf: (id) =>
       (over.closedSessions ?? []).filter((c) => c.workspaceId === id),
-    launch: async (ws, label, resumeId, agent) => {
+    launch: async (ws, label, resumeId, agent, tab, model, unique) => {
       launched.push([ws.id, label]);
+      launchedUnique.push(unique);
+      launchedModels.push(model);
+      launchedTabs.push(tab);
       resumedIds.push(resumeId);
       launchedAgents.push(agent);
       if (over.launchFails)
         return { ok: false, error: over.launchError ?? "spawn ENOENT" };
       const mine = registered.filter((s) => s.workspaceId === ws.id);
-      if (mine.filter((s) => live.has(s.key)).length >= 4)
-        return { ok: false, error: "cap" };
       let n = 1;
       while (mine.some((s) => s.label === String(n))) n++;
-      const name = label ?? String(n);
+      const name =
+        unique && label
+          ? freeLabel(
+              label,
+              mine.map((m) => m.label),
+              [],
+            )
+          : (label ?? String(n));
       const s =
         label === "main"
           ? mainOf(ws.id)
@@ -231,8 +307,10 @@ function setup(
         ...(s.worktree ? { worktree: s.cwd } : {}),
       };
     },
-    close: async (key) => {
+    close: async (key, against) => {
       closed.push(key);
+      closedAgainst.push(against);
+      if (over.closeFails) return { ok: false };
       live.delete(key);
       const at = registered.findIndex((s) => s.key === key);
       if (at !== -1) registered.splice(at, 1);
@@ -246,21 +324,53 @@ function setup(
       trustChecked.push(folder);
       return over.trusted === undefined ? true : over.trusted;
     },
-    agentTrusted: async (agent, cwd) => {
+    agentTrusted: async (agent, cwd, launch) => {
       agentTrustChecked.push([agent, cwd]);
-      return over.agentTrusted ?? null;
+      agentTrustLaunches.push(launch);
+      return over.agentTrustedFor?.(cwd) ?? over.agentTrusted ?? null;
+    },
+    trustRoot: async (agent, root) => {
+      trustRoots.push([agent, root]);
+      return over.trustWrite === undefined
+        ? { ok: true, already: false }
+        : over.trustWrite;
     },
     waitQuiet: async (key) => {
       // a marker, so tests pin where the wait starts among the writes
       writes.push([key, "<wait>"]);
       if (over.exitsOnKeys) live.delete(key);
-      return over.settles ?? true;
+      return over.quiet?.() ?? over.settles ?? true;
     },
-    msSinceOutput: () => over.outputAgoMs ?? Infinity,
+    msSinceOutput: () => over.outputAgo?.() ?? over.outputAgoMs ?? Infinity,
+    waitStarted: (key: string) => {
+      startWaits.push(key);
+      if (typeof over.started === "function") return over.started();
+      if (over.started === "never")
+        return new Promise<boolean>(() => undefined);
+      if (over.started === "gone") return Promise.resolve(false);
+      if (over.started === "closed") {
+        live.delete(key);
+        const at = registered.findIndex((s) => s.key === key);
+        if (at !== -1) registered.splice(at, 1);
+        return Promise.resolve(false);
+      }
+      return Promise.resolve(true);
+    },
     readyState: (key) => over.readyStates?.[key],
-    waitCommand: async (key) => {
+    waitCommand: async (key, word) => {
+      commandWaits.push([key, word]);
       writes.push([key, "<cmd-wait>"]);
       return over.commandFinishes ?? true;
+    },
+    waitSubmit: (key) => {
+      if (!over.submits) return null;
+      writes.push([key, "<submit-wait>"]);
+      if (over.submits === "now") return Promise.resolve(true);
+      if (over.submits === "never")
+        return new Promise<boolean>(() => undefined);
+      return new Promise<boolean>((resolve) =>
+        retryResolvers.set(key, () => resolve(true)),
+      );
     },
     noteDelivered: (key) => {
       delivered.push(key);
@@ -269,24 +379,38 @@ function setup(
       asked.push(p);
     },
     resumeMenuLikely: async () => over.resumeMenu ?? false,
+    maxTabs: async () => over.maxTabs ?? 10,
+    worktreeMerged: async () => false,
   });
   return {
     orch,
+    statuses,
+    live,
     writes,
     attempted,
     delegated,
     named,
     namedAtWrites,
     said,
+    previewed,
     nudges,
     launched,
     resumedIds,
     launchedAgents,
+    launchedTabs,
+    launchedModels,
+    launchedUnique,
     closed,
+    closedAgainst,
     trustChecked,
     agentTrustChecked,
+    agentTrustLaunches,
+    trustRoots,
     delivered,
     asked,
+    saves,
+    commandWaits,
+    startWaits,
   };
 }
 
@@ -338,6 +462,39 @@ describe("orchestrate.list", () => {
       delegatedBy: "",
       agent: "claude",
     });
+  });
+
+  it("lists and launches a workspace added to the live array after the orchestrator was built", async () => {
+    const live = [...workspaces];
+    // launchFails stops the mock after it records the workspace it was handed
+    const { orch, launched } = setup({
+      sessions: [],
+      workspaces: live,
+      launchFails: true,
+    });
+    const added: Workspace = {
+      id: "d:/new",
+      name: "NewRepo",
+      rootPath: "D:\\new",
+      kind: "code",
+      sourceId: "gitnexus",
+    };
+    reconcileWorkspaces(live, [...live, added], () => false);
+    expect(orch.list().some((row) => row.name === "NewRepo")).toBe(true);
+    await orch.launch("NewRepo");
+    expect(launched).toEqual([["d:/new", "main"]]);
+  });
+
+  it("shows a session's model only when the registry knows it", () => {
+    const { orch } = setup({
+      sessions: [
+        mainOf("d:/aero"),
+        { ...worktreeOf("d:/aero", "1"), model: "sonnet" },
+      ],
+    });
+    const rows = orch.list().filter((r) => r.name === "AeroGraph");
+    expect("model" in rows[0]).toBe(false);
+    expect(rows[1]).toMatchObject({ model: "sonnet" });
   });
 
   it("gives one row per live session, with its own status and worktree", () => {
@@ -455,7 +612,9 @@ describe("orchestrate.send", () => {
   // the CR is a separate, later write so the TUI reads it as Enter, not paste
   it("writes the prompt, then the CR, into the only live session", async () => {
     const { orch, writes, delegated } = setup();
-    const out = await orch.send("AeroGraph", "run the packaging fix");
+    const out = await orch.send("AeroGraph", "run the packaging fix", {
+      followUp: true,
+    });
     expect(out).toEqual({ ok: true, session: "main" });
     expect(delegated).toEqual([["d:/aero", "JARVIS"]]);
     expect(writes).toEqual([["d:/aero", "run the packaging fix"]]);
@@ -507,7 +666,9 @@ describe("orchestrate.send", () => {
 
   it("resolves the target name case-insensitively", async () => {
     const { orch, writes } = setup();
-    expect((await orch.send("aerograph", "x")).ok).toBe(true);
+    expect((await orch.send("aerograph", "x", { followUp: true })).ok).toBe(
+      true,
+    );
     expect(writes).toHaveLength(1);
   });
 
@@ -569,7 +730,7 @@ describe("orchestrate.send", () => {
     const { orch, writes, delegated } = setup({
       sessions: [mainOf("d:/vault")],
     });
-    expect(await orch.send("Obsidian-vault", "x")).toEqual({
+    expect(await orch.send("Obsidian-vault", "x", { followUp: true })).toEqual({
       ok: true,
       session: "main",
     });
@@ -584,7 +745,7 @@ describe("orchestrate.send", () => {
   // hasPty passes, then the session dies before the write lands
   it("reports failure and marks nothing when the write is not delivered", async () => {
     const { orch, delegated } = setup({ writeFails: true });
-    const out = await orch.send("AeroGraph", "x");
+    const out = await orch.send("AeroGraph", "x", { followUp: true });
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.error).toContain("ended before delivery");
     expect(delegated).toEqual([]);
@@ -592,7 +753,7 @@ describe("orchestrate.send", () => {
 
   it("writes a multi-line prompt as one paste block, then the CR", async () => {
     const { orch, writes, delegated } = setup();
-    await orch.send("AeroGraph", "a\nb");
+    await orch.send("AeroGraph", "a\nb", { followUp: true });
     expect(writes).toEqual([["d:/aero", PASTED("a\nb")]]);
     vi.runAllTimers();
     expect(writes[1]).toEqual(["d:/aero", "\r"]);
@@ -610,7 +771,9 @@ describe("orchestrate.send", () => {
 
   it("sends no Enter and marks nothing when the paste block fails to write", async () => {
     const { orch, writes, delegated, attempted } = setup({ writeFails: true });
-    expect((await orch.send("AeroGraph", "a\nb")).ok).toBe(false);
+    expect((await orch.send("AeroGraph", "a\nb", { followUp: true })).ok).toBe(
+      false,
+    );
     vi.runAllTimers();
     expect(writes).toEqual([]);
     expect(delegated).toEqual([]);
@@ -623,6 +786,166 @@ describe("orchestrate.send", () => {
     expect(out.ok).toBe(false);
     expect(writes).toEqual([]);
     expect(delegated).toEqual([]);
+  });
+});
+
+describe("orchestrate.send clears the main tab", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("runs /clear and waits for it before the task", async () => {
+    const { orch, writes, commandWaits } = setup();
+    const out = await orch.send("AeroGraph", "run the fix");
+    expect(out).toEqual({ ok: true, session: "main" });
+    expect(commandWaits).toEqual([["d:/aero", "/clear"]]);
+    await vi.runAllTimersAsync();
+    const sent = writes.map(([, data]) => data);
+    const task = sent.indexOf("run the fix");
+    expect(sent.indexOf("<cmd-wait>")).toBeLessThan(sent.indexOf("/clear"));
+    expect(sent.indexOf("/clear")).toBeLessThan(task);
+    expect(sent.indexOf("<wait>")).toBeLessThan(task);
+    expect(sent.at(-1)).toBe("\r");
+    // the fake waits resolve before the 80 ms timers, so the /clear's own CR
+    // lands after the task text and the task's CR is last
+    expect(sent).toEqual([
+      "<cmd-wait>",
+      "/clear",
+      "<wait>",
+      "run the fix",
+      "\r",
+      "\r",
+    ]);
+  });
+
+  it("sends a follow-up without clearing", async () => {
+    const { orch, writes, commandWaits } = setup();
+    await orch.send("AeroGraph", "and then this", { followUp: true });
+    await vi.runAllTimersAsync();
+    expect(commandWaits).toEqual([]);
+    expect(writes).toEqual([
+      ["d:/aero", "and then this"],
+      ["d:/aero", "\r"],
+    ]);
+  });
+
+  it("does not send the task when /clear has not finished", async () => {
+    const { orch, attempted } = setup({ commandFinishes: false });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out).toEqual({
+      ok: false,
+      error:
+        "/clear on AeroGraph's main tab had not finished — task not sent; check the tab",
+    });
+    expect(attempted).not.toContain("run the fix");
+  });
+
+  it("leaves a numbered tab alone", async () => {
+    const { orch, commandWaits, writes } = setup({
+      sessions: [mainOf("d:/aero"), worktreeOf("d:/aero", "2")],
+    });
+    await orch.send("AeroGraph", "next", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(commandWaits).toEqual([]);
+    expect(writes.map(([, data]) => data)).not.toContain("/clear");
+  });
+
+  it("leaves a Codex main tab alone", async () => {
+    const { orch, commandWaits, writes } = setup({
+      sessions: [{ ...mainOf("d:/aero"), agent: "codex" }],
+    });
+    await orch.send("AeroGraph", "go");
+    await vi.runAllTimersAsync();
+    expect(commandWaits).toEqual([]);
+    expect(writes.map(([, data]) => data)).not.toContain("/clear");
+  });
+
+  it("adds no /clear to a slash command", async () => {
+    const { orch, commandWaits, writes } = setup();
+    await orch.send("AeroGraph", "/compact");
+    await vi.runAllTimersAsync();
+    expect(commandWaits).toEqual([["d:/aero", "/compact"]]);
+    expect(writes.map(([, data]) => data)).not.toContain("/clear");
+  });
+
+  const mainRow = (kind: StatusKind) => [
+    status({
+      workspaceId: "d:/aero",
+      sessions: [sessionRow({ key: "d:/aero", kind })],
+    }),
+  ];
+
+  it("refuses a forced /clear into a working main tab before writing", async () => {
+    const { orch, attempted } = setup({ statuses: mainRow("working") });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out).toEqual({
+      ok: false,
+      error:
+        "AeroGraph's main tab is working — send with fresh: true, or followUp: true to queue on it",
+    });
+    expect(attempted).toEqual([]);
+  });
+
+  it("refuses the task when the user types during the clear wait", async () => {
+    const pendingInput: string[] = [];
+    const { orch, attempted } = setup({
+      pendingInput,
+      quiet: () => {
+        pendingInput.push("d:/aero");
+        return undefined;
+      },
+    });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out).toEqual({
+      ok: false,
+      error:
+        'AeroGraph\'s session "main" has text the user has not sent — send with fresh: true instead (the tab was cleared; the task was not sent)',
+    });
+    expect(attempted).not.toContain("run the fix");
+  });
+
+  it("refuses the task when the main tab turns asking during the clear wait", async () => {
+    const statuses = mainRow("idle");
+    const { orch, attempted } = setup({
+      statuses,
+      quiet: () => {
+        statuses[0].sessions[0].kind = "asking";
+        return undefined;
+      },
+    });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out).toEqual({
+      ok: false,
+      error:
+        'AeroGraph\'s session "main" is asking, waiting on the user — ask them to answer it, or send with fresh: true (the tab was cleared; the task was not sent)',
+    });
+    expect(attempted).not.toContain("run the fix");
+  });
+
+  it("refuses the task when the main tab ends during the clear wait", async () => {
+    const { orch, attempted } = setup({ exitsOnKeys: true });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out).toEqual({
+      ok: false,
+      error:
+        "AeroGraph's session ended before delivery (the tab was cleared; the task was not sent)",
+    });
+    expect(attempted).not.toContain("run the fix");
+  });
+
+  it("writes nothing, not even /clear, when a refusal applies", async () => {
+    const { orch, attempted, commandWaits } = setup({
+      pendingInput: ["d:/aero"],
+    });
+    const out = await orch.send("AeroGraph", "run the fix");
+    await vi.runAllTimersAsync();
+    expect(out.ok).toBe(false);
+    expect(attempted).toEqual([]);
+    expect(commandWaits).toEqual([]);
   });
 });
 
@@ -710,7 +1033,7 @@ describe("orchestrate.send with a slash command", () => {
 
   it("does not wait for a plain prompt", async () => {
     const { orch, writes } = setup();
-    const out = await orch.send("AeroGraph", "run the fix");
+    const out = await orch.send("AeroGraph", "run the fix", { followUp: true });
     expect(writes.map((w) => w[1])).not.toContain("<cmd-wait>");
     expect(out).toEqual({ ok: true, session: "main" });
     expect("finished" in out).toBe(false);
@@ -727,7 +1050,7 @@ describe("orchestrate.send with a slash command", () => {
 
   it("marks the delivery", async () => {
     const { orch, delivered } = setup();
-    await orch.send("AeroGraph", "run the fix");
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
     expect(delivered).toEqual(["d:/aero"]);
   });
 });
@@ -767,15 +1090,21 @@ describe("orchestrate.send with fresh", () => {
     ]);
   });
 
-  it("names the new tab with the cleaned label before the wait", async () => {
-    const { orch, named, namedAtWrites, writes, launched } = setup();
+  it("names the session, its folder and its tab after the cleaned label", async () => {
+    const { orch, named, namedAtWrites, writes, launched, launchedUnique } =
+      setup();
     const out = orch.send("AeroGraph", "x", { fresh: true, label: "Tabs now" });
     await vi.runAllTimersAsync();
-    expect((await out).ok).toBe(true);
-    expect(launched).toEqual([["d:/aero", undefined]]); // key keeps the number
-    expect(named).toEqual([["d:/aero#1", "tabs"]]);
+    expect(await out).toMatchObject({
+      ok: true,
+      session: "tabs",
+      worktree: "D:\\aero\\.worktrees\\tabs",
+    });
+    expect(launched).toEqual([["d:/aero", "tabs"]]);
+    expect(launchedUnique).toEqual([true]);
+    expect(named).toEqual([["d:/aero#tabs", "tabs"]]);
     expect(namedAtWrites).toEqual([0]);
-    expect(writes[0]).toEqual(["d:/aero#1", "<wait>"]);
+    expect(writes[0]).toEqual(["d:/aero#tabs", "<wait>"]);
   });
 
   it.each([
@@ -817,10 +1146,10 @@ describe("orchestrate.send with fresh", () => {
       ok: true,
       trustPrompt: expect.any(String),
     });
-    expect(named).toEqual([["d:/aero#1", "tabs"]]);
+    expect(named).toEqual([["d:/aero#tabs", "tabs"]]);
   });
 
-  it("names two fresh sessions with the same word under different keys", async () => {
+  it("suffixes a second fresh session with the same word", async () => {
     const { orch, named } = setup();
     for (let i = 0; i < 2; i++) {
       const out = orch.send("AeroGraph", "x", { fresh: true, label: "auth" });
@@ -828,8 +1157,8 @@ describe("orchestrate.send with fresh", () => {
       await out;
     }
     expect(named).toEqual([
-      ["d:/aero#1", "auth"],
-      ["d:/aero#2", "auth"],
+      ["d:/aero#auth", "auth"],
+      ["d:/aero#auth-2", "auth-2"],
     ]);
   });
 
@@ -856,8 +1185,8 @@ describe("orchestrate.send with fresh", () => {
     expect(writes.every(([key]) => key === "d:/aero#1")).toBe(true);
   });
 
-  it("at the cap writes nothing and lists the sessions with their status", async () => {
-    const { orch, attempted, delegated } = setup({
+  it("fresh send opens a fifth session", async () => {
+    const { orch, launched } = setup({
       sessions: [
         mainOf("d:/aero"),
         worktreeOf("d:/aero", "1"),
@@ -877,13 +1206,8 @@ describe("orchestrate.send with fresh", () => {
     });
     const out = orch.send("AeroGraph", "x", { fresh: true });
     await vi.runAllTimersAsync();
-    expect(await out).toEqual({
-      ok: false,
-      error:
-        "AeroGraph has 4 sessions: main (idle), 1 (working), 2 (asking), 3 (idle) — ask the user which to close",
-    });
-    expect(attempted).toEqual([]);
-    expect(delegated).toEqual([]);
+    expect(await out).toMatchObject({ ok: true });
+    expect(launched.map(([id]) => id)).toEqual(["d:/aero"]);
   });
 
   it("into an untrusted new worktree returns trustPrompt and writes nothing", async () => {
@@ -943,6 +1267,179 @@ describe("orchestrate.send with fresh", () => {
     expect((await orch.send("JARVIS", "x", { fresh: true })).ok).toBe(false);
     expect((await orch.send("AeroGraph", " ", { fresh: true })).ok).toBe(false);
     expect(launched).toEqual([]);
+  });
+
+  const typed = (writes: Array<[string, string]>) =>
+    writes
+      .filter(([k, d]) => k === "d:/aero#1" && !d.startsWith("<"))
+      .map(([, d]) => d);
+
+  it("fails with did not start when no hook comes in 20 s", async () => {
+    const { orch, writes, closed } = setup({ started: "never" });
+    const out = orch.send("AeroGraph", "do x", { fresh: true });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await out).toEqual({
+      ok: false,
+      error:
+        'AeroGraph\'s new session "1" did not start: the tab ended or no hook was heard within 20 s — prompt not sent',
+    });
+    expect(typed(writes)).toEqual([]);
+    expect(closed).toEqual([]);
+  });
+
+  it.each(["gone", "closed"] as const)(
+    "fails at once when the tab ends before its hook (%s)",
+    async (started) => {
+      const { orch, writes, closed } = setup({ started });
+      const res = await orch.send("AeroGraph", "do x", { fresh: true });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toContain("did not start");
+      expect(typed(writes)).toEqual([]);
+      expect(closed).toEqual([]);
+    },
+  );
+
+  it("types only after SETTLE_MS of quiet after the hook", async () => {
+    let ago = 0;
+    const { orch, writes } = setup({ outputAgo: () => ago });
+    const out = orch.send("AeroGraph", "do x", { fresh: true });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(typed(writes)).toEqual([]);
+    ago = 1_000;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(typed(writes)).toEqual([sendPayload("do x")]);
+    await vi.runAllTimersAsync();
+    expect((await out).ok).toBe(true);
+  });
+
+  it("types at the cap when output never stops after the hook", async () => {
+    const { orch, writes } = setup({ outputAgo: () => 0 });
+    const out = orch.send("AeroGraph", "do x", { fresh: true });
+    await vi.advanceTimersByTimeAsync(19_900);
+    expect(typed(writes)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(typed(writes)).toContain(sendPayload("do x"));
+    expect((await out).ok).toBe(true);
+  });
+
+  it("reports submitted after the hook", async () => {
+    const { orch } = setup({ submits: "now" });
+    const out = orch.send("AeroGraph", "do x", { fresh: true });
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: true });
+  });
+
+  it("registers one start wait", async () => {
+    const { orch, startWaits } = setup();
+    const out = orch.send("AeroGraph", "do x", { fresh: true });
+    await vi.runAllTimersAsync();
+    await out;
+    expect(startWaits).toEqual(["d:/aero#1"]);
+  });
+
+  it("never waits for a Codex or Antigravity tab", async () => {
+    const codex = setup({ started: "never" });
+    const a = codex.orch.send("AeroGraph", "do x", {
+      fresh: true,
+      agent: "codex",
+    });
+    await vi.runAllTimersAsync();
+    expect((await a).ok).toBe(true);
+    expect(codex.startWaits).toEqual([]);
+
+    const agy = setup({ started: "never", agentTrusted: true });
+    const b = agy.orch.send("AeroGraph", "do x", {
+      fresh: true,
+      agent: "antigravity",
+    });
+    await vi.runAllTimersAsync();
+    expect((await b).ok).toBe(true);
+    expect(agy.startWaits).toEqual([]);
+  });
+});
+
+describe("orchestrate finish queue persistence", () => {
+  const saved: Finish = {
+    workspace: "AeroGraph",
+    session: "main",
+    message: "built the panel",
+    ended: "finished",
+  };
+
+  it("hands a finish saved by the last run to the first watch", async () => {
+    const { orch } = setup({ initialQueue: [saved] });
+    await expect(orch.watch(1)).resolves.toEqual(saved);
+  });
+
+  it("saves the queue when a finish waits in it", () => {
+    const { orch, saves } = setup();
+    orch.publishFinish("d:/aero", "built the panel");
+    expect(saves).toEqual([[saved]]);
+  });
+
+  it("saves the queue empty once watch takes the finish", async () => {
+    const { orch, saves } = setup({ initialQueue: [saved] });
+    await orch.watch(1);
+    expect(saves).toEqual([[]]);
+  });
+});
+
+describe("orchestrate re-nudges until the queue is read", () => {
+  const first: Finish = {
+    workspace: "AeroGraph",
+    session: "main",
+    message: "built the panel",
+    ended: "finished",
+  };
+
+  it("nudges for the next finish when the main turn ends after a watch", async () => {
+    const { orch, nudges } = setup();
+    orch.publishFinish("d:/aero", "built the panel");
+    orch.publishFinish("d:/aero#1", "fixed the test");
+    expect(nudges).toHaveLength(2);
+    await orch.watch(1);
+    orch.mainTurnEnded();
+    expect(nudges).toHaveLength(3);
+    expect(nudges[2]).toEqual(["AeroGraph", "1"]);
+  });
+
+  it("does not nudge again when the turn ended without a watch", () => {
+    const { orch, nudges } = setup();
+    orch.publishFinish("d:/aero", "built the panel");
+    orch.publishFinish("d:/aero#1", "fixed the test");
+    orch.mainTurnEnded();
+    expect(nudges).toHaveLength(2);
+  });
+
+  it("counts a watch only once per turn", async () => {
+    const { orch, nudges } = setup();
+    orch.publishFinish("d:/aero", "a");
+    orch.publishFinish("d:/aero#1", "b");
+    orch.publishFinish("d:/aero#2", "c");
+    await orch.watch(1);
+    orch.mainTurnEnded();
+    orch.mainTurnEnded();
+    expect(nudges).toHaveLength(4);
+  });
+
+  it("nudges nothing once the queue is empty", async () => {
+    const { orch, nudges } = setup();
+    orch.publishFinish("d:/aero", "built the panel");
+    await orch.watch(1);
+    orch.mainTurnEnded();
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("nudges for a finish saved by the last run on nudgeIfQueued", () => {
+    const { orch, nudges } = setup({ initialQueue: [first] });
+    orch.nudgeIfQueued();
+    expect(nudges).toEqual([["AeroGraph", "main"]]);
+  });
+
+  it("nudgeIfQueued does nothing on an empty queue", () => {
+    const { orch, nudges } = setup();
+    orch.nudgeIfQueued();
+    expect(nudges).toEqual([]);
   });
 });
 
@@ -1158,6 +1655,17 @@ describe("orchestrate.publishFinish nudges the main agent", () => {
       await expect(orch.watch(1)).resolves.toMatchObject({ topic: "review" });
     });
 
+    it("names a session once when its label and topic are the same", async () => {
+      const { orch } = setup({
+        sessions: [mainOf("d:/aero"), worktreeOf("d:/aero", "tabs")],
+        statuses: topicStatus({ tabs: "tabs" }),
+      });
+      const out = await orch.send("AeroGraph", "go", { session: "nope" });
+      expect(out).toMatchObject({ ok: false });
+      expect((out as { error: string }).error).toContain("tabs");
+      expect((out as { error: string }).error).not.toContain("tabs (tabs)");
+    });
+
     it("lists the topic", () => {
       const { orch } = setup({
         sessions: aeroSessions,
@@ -1285,10 +1793,79 @@ describe("orchestrate.watch", () => {
   });
 });
 
+const ask = (
+  sessionKey: string,
+  extra: Partial<AskPrompt> = {},
+): AskPrompt => ({
+  workspaceId: sessionKey.split("#")[0],
+  sessionKey,
+  sessionId: "s1",
+  ts: 1,
+  fromApp: true,
+  questions: [
+    {
+      question: "Approve the spec?",
+      header: "Spec",
+      multiSelect: false,
+      options: [
+        { label: "Approve", description: "" },
+        { label: "Review in browser", description: "" },
+      ],
+    },
+  ],
+  ...extra,
+});
+
+describe("orchestrate.publishQuestion tells the main agent a question is open", () => {
+  it("nudges with a question finish holding summary, question and options", async () => {
+    const { orch, nudges } = setup();
+    orch.publishQuestion(ask("d:/aero#2", { summary: "It wrote the spec." }));
+    expect(nudges).toEqual([["AeroGraph", "2"]]);
+    await expect(orch.watch(1)).resolves.toEqual({
+      workspace: "AeroGraph",
+      session: "2",
+      ended: "question",
+      message:
+        "It wrote the spec.\n\nApprove the spec?\nOptions: Approve, Review in browser.",
+    });
+  });
+
+  it("leaves the summary out when Haiku gave none", async () => {
+    const { orch } = setup();
+    orch.publishQuestion(ask("d:/aero"));
+    await expect(orch.watch(1)).resolves.toMatchObject({
+      message: "Approve the spec?\nOptions: Approve, Review in browser.",
+    });
+  });
+
+  it("publishes nothing for the main agent's own question", () => {
+    const { orch, nudges } = setup();
+    orch.publishQuestion(ask("d:/jarvis"));
+    expect(nudges).toEqual([]);
+  });
+
+  it("still delivers the tab's real finish afterwards", async () => {
+    const { orch } = setup();
+    orch.publishQuestion(ask("d:/aero"));
+    orch.publishFinish("d:/aero", "built it");
+    await expect(orch.watch(1)).resolves.toMatchObject({ ended: "question" });
+    await expect(orch.watch(1)).resolves.toMatchObject({
+      message: "built it",
+      ended: "finished",
+    });
+  });
+});
+
 describe("orchestrate.say", () => {
   it("speaks the text", () => {
     const { orch, said } = setup();
-    expect(orch.say("build is green")).toEqual({ ok: true });
+    expect(orch.say("build is green")).toEqual({ ok: true, muted: false });
+    expect(said).toEqual(["build is green"]);
+  });
+
+  it("reports muted when voice is off, still handing the text to the window", () => {
+    const { orch, said } = setup({ voiceOff: true });
+    expect(orch.say("build is green")).toEqual({ ok: true, muted: true });
     expect(said).toEqual(["build is green"]);
   });
 
@@ -1309,6 +1886,39 @@ describe("orchestrate.say", () => {
   it("errors rather than going silent when no renderer is listening", () => {
     const { orch } = setup({ sayFails: true });
     expect(orch.say("hello").ok).toBe(false);
+  });
+});
+
+describe("orchestrate.preview", () => {
+  it("refuses a relative path without asking the window", async () => {
+    const { orch, previewed } = setup();
+    expect(await orch.preview("rel.md")).toEqual({
+      ok: false,
+      error: "not absolute",
+    });
+    expect(previewed).toEqual([]);
+  });
+
+  it("sends an existing file's path to the window", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-preview-"));
+    const file = join(dir, "note.md");
+    writeFileSync(file, "# hi");
+    const { orch, previewed } = setup();
+    expect(await orch.preview(file)).toEqual({ ok: true });
+    expect(previewed).toEqual([file]);
+    rmSync(dir, { recursive: true });
+  });
+
+  it("errors rather than going silent when no renderer is listening", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-preview-"));
+    const file = join(dir, "note.md");
+    writeFileSync(file, "# hi");
+    const { orch } = setup({ previewFails: true });
+    expect(await orch.preview(file)).toEqual({
+      ok: false,
+      error: "no JARVIS window is listening",
+    });
+    rmSync(dir, { recursive: true });
   });
 });
 
@@ -1455,26 +2065,6 @@ describe("orchestrate.launch", () => {
     expect(launched).toEqual([["d:/aero", undefined]]);
   });
 
-  it("at the cap refuses and lists the sessions", async () => {
-    const { orch } = setup({
-      sessions: [
-        mainOf("d:/aero"),
-        worktreeOf("d:/aero", "1"),
-        worktreeOf("d:/aero", "2"),
-        worktreeOf("d:/aero", "3"),
-      ],
-      statuses: [
-        status({ sessions: [sessionRow({ key: "d:/aero", kind: "working" })] }),
-      ],
-    });
-    const out = await orch.launch("AeroGraph");
-    expect(out).toEqual({
-      ok: false,
-      error:
-        "AeroGraph has 4 sessions: main (working), 1 (none), 2 (none), 3 (none) — ask the user which to close",
-    });
-  });
-
   it("names the rail's workspaces when the target is unknown", async () => {
     const { orch, launched } = setup({ sessions: [] });
     const out = await orch.launch("Nope");
@@ -1505,6 +2095,375 @@ describe("orchestrate.launch", () => {
       trustPrompt: "D:\\fin",
     });
     expect(trustChecked).toEqual(["D:\\fin"]);
+  });
+});
+
+describe("launch with prompt", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const SID = "0b5e6c1a-7f3d-4e2b-9a8c-1d2e3f4a5b6c";
+  const closedMain: ClosedSession = {
+    workspaceId: "d:/fin",
+    label: "main",
+    sessionId: SID,
+    cwd: "D:\\fin",
+    topic: "",
+    closedAt: 0,
+  };
+  const typed = (writes: Array<[string, string]>) =>
+    writes
+      .filter(([k, d]) => k === "d:/fin" && !d.startsWith("<"))
+      .map(([, d]) => d);
+
+  // a resume whose menu is likely: the prompt is held until the user answers
+  const held = async (over: Parameters<typeof setup>[0] = {}) => {
+    const t = setup({
+      sessions: [],
+      closedSessions: [closedMain],
+      resumeMenu: true,
+      ...over,
+    });
+    const out = await t.orch.launch(
+      "FinPulse",
+      "main",
+      true,
+      undefined,
+      "do x",
+    );
+    expect(out).toEqual({ ok: true, session: "main", held: true });
+    expect(typed(t.writes)).toEqual([]);
+    return t;
+  };
+
+  it("delivers the prompt to a settled fresh session", async () => {
+    const { orch, writes } = setup({ sessions: [] });
+    const out = await orch.launch(
+      "FinPulse",
+      undefined,
+      false,
+      undefined,
+      "do x",
+    );
+    expect(out).toEqual({ ok: true, session: "main" });
+    expect(typed(writes)).toEqual([sendPayload("do x")]);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
+  it("refuses a session that did not settle", async () => {
+    const { orch, writes } = setup({ sessions: [], settles: false });
+    expect(
+      await orch.launch("FinPulse", undefined, false, undefined, "do x"),
+    ).toEqual({
+      ok: false,
+      error: `FinPulse's session "main" did not settle — prompt not sent`,
+    });
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+  });
+
+  it("refuses an unsettled session without a prompt as not ready", async () => {
+    const { orch } = setup({ sessions: [], settles: false });
+    expect(await orch.launch("FinPulse")).toEqual({
+      ok: false,
+      error: `FinPulse's session "main" did not settle — not ready`,
+    });
+  });
+
+  it("holds the prompt while the resume menu may be open", async () => {
+    const { orch, writes } = await held();
+    orch.resumeMenuKeyed("d:/fin", "\x1b[A");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes.filter(([k]) => k === "d:/fin").slice(-2)).toEqual([
+      ["d:/fin", "<wait>"],
+      ["d:/fin", sendPayload("do x")],
+    ]);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
+  it("drops a held prompt when the session ends", async () => {
+    // the PTY stays live here, so only the dropped prompt keeps the key silent
+    const { orch, writes } = await held();
+    orch.resumeMenuEnded("d:/fin");
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+  });
+
+  it("drops a release whose session ends while it waits for quiet", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let hold = false;
+    let resolveQuiet: (settled: boolean) => void = () => undefined;
+    const { orch, writes } = await held({
+      quiet: () =>
+        hold
+          ? new Promise<boolean>((r) => {
+              resolveQuiet = r;
+            })
+          : undefined,
+    });
+    hold = true;
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    orch.resumeMenuEnded("d:/fin");
+    // a new session's open() on the same key ends the old wait with false,
+    // and the key has a live PTY again
+    resolveQuiet(false);
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+    err.mockRestore();
+  });
+
+  it("releases a held prompt when the quiet misses its deadline", async () => {
+    let hold = false;
+    const { orch, writes } = await held({
+      quiet: () => (hold ? Promise.resolve(false) : undefined),
+    });
+    hold = true;
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
+  it("does not deliver a held prompt over typed text", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { orch, writes } = await held({ pendingInput: ["d:/fin"] });
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it("refuses a send while a prompt is held", async () => {
+    const { orch, writes } = await held();
+    const out = await orch.send("FinPulse", "y", {
+      session: "main",
+      followUp: true,
+    });
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.error).toContain("resume menu");
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
+  it("reports the resume menu open until a key answers it", async () => {
+    const { orch } = await held();
+    expect(orch.resumeMenuOpen("d:/fin")).toBe(true);
+    orch.resumeMenuKeyed("d:/fin", "\x1b[B");
+    expect(orch.resumeMenuOpen("d:/fin")).toBe(true);
+    orch.resumeMenuKeyed("d:/fin", "1");
+    expect(orch.resumeMenuOpen("d:/fin")).toBe(false);
+    await vi.runAllTimersAsync();
+  });
+
+  it("leaves a session waiting on its resume menu open on an idle close", async () => {
+    const { orch, closed, writes } = await held();
+    expect(await orch.closeIfIdle("d:/fin")).toBe(false);
+    expect(closed).toEqual([]);
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
+  it.each(["asking", "blocked"] as const)(
+    "does not deliver a held prompt to a session that is %s",
+    async (kind) => {
+      const err = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      const { orch, writes } = await held({
+        statuses: [
+          status({
+            workspaceId: "d:/fin",
+            kind,
+            sessions: [sessionRow({ key: "d:/fin", label: "main", kind })],
+          }),
+        ],
+      });
+      orch.resumeMenuKeyed("d:/fin", "\x1b");
+      await vi.runAllTimersAsync();
+      expect(typed(writes)).toEqual([]);
+      expect(err).toHaveBeenCalled();
+      err.mockRestore();
+    },
+  );
+
+  it("holds the prompt of a menu-likely launch that did not settle", async () => {
+    const { orch, writes } = await held({ settles: false });
+    orch.resumeMenuKeyed("d:/fin", "\x1b");
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
+  });
+
+  it("does not write into a trust question", async () => {
+    const { orch, writes } = setup({ sessions: [], trusted: false });
+    expect(
+      await orch.launch("FinPulse", undefined, false, undefined, "do x"),
+    ).toEqual({
+      ok: true,
+      session: "main",
+      trustPrompt: "D:\\fin",
+      sent: false,
+    });
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+  });
+
+  it("waits for a slash command", async () => {
+    const { orch, writes, commandWaits } = setup({
+      sessions: [],
+      commandFinishes: false,
+    });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "/clear");
+    await vi.runAllTimersAsync();
+    expect(await out).toEqual({ ok: true, session: "main", finished: false });
+    expect(commandWaits).toEqual([["d:/fin", "/clear"]]);
+    expect(typed(writes)).toEqual([sendPayload("/clear"), "\r"]);
+  });
+
+  it("launch without prompt is unchanged", async () => {
+    const { orch, writes } = setup({ sessions: [] });
+    expect(await orch.launch("FinPulse")).toEqual({
+      ok: true,
+      session: "main",
+    });
+    await vi.runAllTimersAsync();
+    expect(typed(writes)).toEqual([]);
+  });
+
+  it("fails with did not start when no hook comes in 20 s", async () => {
+    const { orch, writes, closed } = setup({ sessions: [], started: "never" });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "do x");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await out).toEqual({
+      ok: false,
+      error:
+        'FinPulse\'s session "main" did not start: the tab ended or no hook was heard within 20 s — prompt not sent',
+    });
+    expect(typed(writes)).toEqual([]);
+    expect(closed).toEqual([]);
+  });
+
+  it.each(["gone", "closed"] as const)(
+    "fails at once when the tab ends before its hook (%s)",
+    async (started) => {
+      const { orch, writes, closed } = setup({ sessions: [], started });
+      const res = await orch.launch(
+        "FinPulse",
+        undefined,
+        false,
+        undefined,
+        "do x",
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toContain("did not start");
+      expect(typed(writes)).toEqual([]);
+      expect(closed).toEqual([]);
+    },
+  );
+
+  it("types only after SETTLE_MS of quiet after the hook", async () => {
+    let ago = 0;
+    const { orch, writes } = setup({ sessions: [], outputAgo: () => ago });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "do x");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(typed(writes)).toEqual([]);
+    ago = 1_000;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(typed(writes)).toEqual([sendPayload("do x")]);
+    await vi.runAllTimersAsync();
+    expect((await out).ok).toBe(true);
+  });
+
+  it("types at the cap when output never stops after the hook", async () => {
+    const { orch, writes } = setup({ sessions: [], outputAgo: () => 0 });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "do x");
+    await vi.advanceTimersByTimeAsync(19_900);
+    expect(typed(writes)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(typed(writes)).toContain(sendPayload("do x"));
+    expect((await out).ok).toBe(true);
+  });
+
+  it("reports submitted after the hook", async () => {
+    const { orch } = setup({ sessions: [], submits: "now" });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "do x");
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: true });
+  });
+
+  it("registers one start wait", async () => {
+    const { orch, startWaits } = setup({ sessions: [] });
+    const out = orch.launch("FinPulse", undefined, false, undefined, "do x");
+    await vi.runAllTimersAsync();
+    await out;
+    expect(startWaits).toEqual(["d:/fin"]);
+  });
+
+  it("waits for the hook on a resume without a menu", async () => {
+    const { orch } = setup({
+      sessions: [],
+      closedSessions: [closedMain],
+      resumeMenu: false,
+      started: "never",
+    });
+    const out = orch.launch("FinPulse", "main", true, undefined, "do x");
+    await vi.advanceTimersByTimeAsync(20_000);
+    const res = await out;
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toContain("did not start");
+  });
+
+  it("no task: no start wait", async () => {
+    const { orch, startWaits } = setup({ sessions: [], started: "never" });
+    expect(await orch.launch("FinPulse")).toEqual({
+      ok: true,
+      session: "main",
+    });
+    expect(startWaits).toEqual([]);
+  });
+
+  it("returns at once when nothing will be typed", async () => {
+    const untrusted = setup({
+      sessions: [],
+      trusted: false,
+      started: "never",
+    });
+    const a = await untrusted.orch.launch(
+      "FinPulse",
+      undefined,
+      false,
+      undefined,
+      "do x",
+    );
+    expect(a).toMatchObject({
+      ok: true,
+      trustPrompt: "D:\\fin",
+      sent: false,
+    });
+
+    const unsettled = setup({
+      sessions: [],
+      settles: false,
+      started: "never",
+    });
+    const b = await unsettled.orch.launch(
+      "FinPulse",
+      undefined,
+      false,
+      undefined,
+      "do x",
+    );
+    expect(b.ok).toBe(false);
+    if (!b.ok) expect(b.error).toContain("did not settle");
+
+    await held({ started: "never" });
   });
 });
 
@@ -1768,6 +2727,18 @@ describe("orchestrate.trust", () => {
     if (!out.ok) expect(out.error).toContain("launch it first");
   });
 
+  it("sends no keys to a session whose terminal has exited", async () => {
+    const { orch, attempted } = setup({
+      sessions: [mainOf("d:/fin")],
+      trusted: false,
+      dead: ["d:/fin"],
+    });
+    const out = await orch.trust("FinPulse", false);
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.error).toContain("has no session");
+    expect(attempted).toEqual([]);
+  });
+
   it("reports a session that exited instead of continuing", async () => {
     const { orch } = setup({
       sessions: [mainOf("d:/fin")],
@@ -1950,7 +2921,9 @@ describe("closed sessions", () => {
     it("raises nothing when the menu is unlikely", async () => {
       const { orch, asked } = await resumed(false);
       expect(asked).toEqual([]);
-      expect((await orch.send("FinPulse", "hi")).ok).toBe(true);
+      expect((await orch.send("FinPulse", "hi", { followUp: true })).ok).toBe(
+        true,
+      );
     });
 
     it("raises nothing for a launch without resume", async () => {
@@ -1977,7 +2950,9 @@ describe("closed sessions", () => {
       const { orch, asked } = await resumed(true);
       orch.resumeMenuKeyed("d:/fin", "\x1b");
       expect(asked[1]).toMatchObject({ sessionKey: "d:/fin", questions: [] });
-      expect((await orch.send("FinPulse", "hi")).ok).toBe(true);
+      expect((await orch.send("FinPulse", "hi", { followUp: true })).ok).toBe(
+        true,
+      );
     });
 
     it("a key in another session changes nothing", async () => {
@@ -1989,7 +2964,9 @@ describe("closed sessions", () => {
     it("the session's exit opens the gate", async () => {
       const { orch } = await resumed(true);
       orch.resumeMenuEnded("d:/fin");
-      expect((await orch.send("FinPulse", "hi")).ok).toBe(true);
+      expect((await orch.send("FinPulse", "hi", { followUp: true })).ok).toBe(
+        true,
+      );
     });
   });
 });
@@ -2182,7 +3159,7 @@ describe("orchestrate after the final Codex fixes", () => {
     expect(await orch.trust("FinPulse", true)).toEqual({
       ok: false,
       error:
-        'FinPulse\'s session "main" runs Codex, which answers its own trust question in its terminal',
+        'FinPulse\'s session "main" runs Codex — ask the user whether they trust D:\\fin for Codex, then call jarvis_trust with agent: "codex" and accept',
     });
     expect(writes).toEqual([]);
     expect(trustChecked).toEqual([]);
@@ -2224,8 +3201,8 @@ describe("orchestrate with an Antigravity session", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  const TRUST = (ws: string, label: string) =>
-    `${ws}'s Antigravity session "${label}" shows its trust question — ask the user to answer it in the terminal, then send again`;
+  const TRUST = (ws: string, label: string, root: string) =>
+    `${ws}'s Antigravity session "${label}" shows its trust question — ask the user in the question panel whether they trust ${root} for Antigravity, then call jarvis_trust with agent: "antigravity", session: "${label}" and accept`;
 
   const liveAgy = (
     over: {
@@ -2258,7 +3235,7 @@ describe("orchestrate with an Antigravity session", () => {
     const res = await out;
     expect(res).toEqual({
       ok: false,
-      error: TRUST("FinPulse", "main"),
+      error: TRUST("FinPulse", "main", "D:\\fin"),
       session: "main",
     });
     expect(res).not.toHaveProperty("trustPrompt");
@@ -2279,7 +3256,7 @@ describe("orchestrate with an Antigravity session", () => {
     const res = await out;
     expect(res).toEqual({
       ok: false,
-      error: TRUST("AeroGraph", "1"),
+      error: TRUST("AeroGraph", "1", "D:\\aero"),
       session: "1",
       worktree: "D:\\aero\\.worktrees\\1",
     });
@@ -2345,9 +3322,27 @@ describe("orchestrate with an Antigravity session", () => {
     });
     expect(await orch.send("AeroGraph", "go")).toEqual({
       ok: false,
-      error: TRUST("AeroGraph", "main"),
+      error: TRUST("AeroGraph", "main", "D:\\aero"),
     });
     expect(attempted).toEqual([]);
+  });
+
+  it("reads a send's trust with the flags its session was launched with", async () => {
+    const { orch, agentTrustLaunches } = setup({
+      sessions: [{ ...mainOf("d:/aero"), agent: "codex", dangerous: true }],
+      agentTrusted: true,
+      readyStates: { "d:/aero": "used" },
+      statuses: [
+        status({
+          workspaceId: "d:/aero",
+          sessions: [
+            sessionRow({ key: "d:/aero", kind: "idle", ended: "finished" }),
+          ],
+        }),
+      ],
+    });
+    await orch.send("AeroGraph", "go");
+    expect(agentTrustLaunches).toEqual([{ dangerous: true, readOnly: false }]);
   });
 
   it("delivers to a trusted open session whose turn ended", async () => {
@@ -2385,7 +3380,7 @@ describe("orchestrate with an Antigravity session", () => {
     expect(await orch.trust("FinPulse", true)).toEqual({
       ok: false,
       error:
-        'FinPulse\'s session "main" runs Antigravity, which answers its own trust question in its terminal',
+        'FinPulse\'s session "main" runs Antigravity — ask the user whether they trust D:\\fin for Antigravity, then call jarvis_trust with agent: "antigravity" and accept',
     });
     expect(attempted).toEqual([]);
     expect(trustChecked).toEqual([]);
@@ -2404,5 +3399,877 @@ describe("orchestrate with an Antigravity session", () => {
       error:
         "FinPulse's session failed to start — Antigravity not found: install the Antigravity CLI (agy)",
     });
+  });
+});
+
+describe("orchestrate.checkQuiet", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const T0 = 1_000_000;
+  const rows = (kind: SessionStatus["kind"]) => [
+    status({ sessions: [sessionRow({ key: "d:/aero", kind })] }),
+  ];
+
+  it("queues one quiet finish once an idle session stays silent for QUIET_MS", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    orch.checkQuiet(T0 + QUIET_MS * 2);
+    expect(nudges).toEqual([["AeroGraph", "main"]]);
+    await expect(orch.watch(1)).resolves.toEqual({
+      workspace: "AeroGraph",
+      session: "main",
+      ended: "quiet",
+      message: "No finish 10 minutes after the last send; the session is idle.",
+    });
+  });
+
+  it("queues nothing when the session finished in between", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
+    orch.checkQuiet(T0);
+    orch.publishFinish("d:/aero", "done");
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("does not track a slash command", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "/clear");
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toEqual([]);
+  });
+
+  it("restarts the clock when the session was asking", async () => {
+    const statuses = rows("idle");
+    const { orch, nudges } = setup({ statuses });
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
+    statuses[0].sessions[0].kind = "asking";
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toEqual([]);
+    statuses[0].sessions[0].kind = "idle";
+    orch.checkQuiet(T0 + QUIET_MS + 1);
+    orch.checkQuiet(T0 + QUIET_MS * 2);
+    expect(nudges).toEqual([]);
+    orch.checkQuiet(T0 + QUIET_MS + 1 + QUIET_MS);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("reports one finish for two sends to the same session", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "first", { followUp: true });
+    await orch.send("AeroGraph", "second", { followUp: true });
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    orch.checkQuiet(T0 + QUIET_MS * 2);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("says the session has closed when its PTY died without a close", async () => {
+    const crashed = setup({ statuses: rows("idle") });
+    await crashed.orch.send("AeroGraph", "run the fix", { followUp: true });
+    crashed.live.delete("d:/aero");
+    crashed.orch.checkQuiet(T0);
+    crashed.orch.checkQuiet(T0 + QUIET_MS);
+    await expect(crashed.orch.watch(1)).resolves.toMatchObject({
+      ended: "quiet",
+      message:
+        "No finish 10 minutes after the last send; the session has closed.",
+    });
+  });
+
+  it("reports nothing for a session closed through close", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
+    await orch.close("AeroGraph", "main");
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toEqual([]);
+  });
+
+  it("reports nothing for a session closed through closeIfIdle", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
+    expect(await orch.closeIfIdle("d:/aero")).toBe(true);
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toEqual([]);
+  });
+
+  it("reports nothing for a send forgotten by a close from the UI", async () => {
+    const { orch, nudges } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
+    orch.forgetSend("d:/aero");
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    expect(nudges).toEqual([]);
+  });
+
+  it("never reports a session waiting on background work", async () => {
+    const statuses = rows("idle");
+    statuses[0].sessions[0].awaitingBackground = true;
+    const { orch, nudges } = setup({ statuses });
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    orch.checkQuiet(T0 + QUIET_MS * 2);
+    expect(nudges).toEqual([]);
+  });
+});
+
+describe("orchestrate auto-approved gates", () => {
+  it("attaches the noted gates to the next finish only", async () => {
+    const { orch } = setup();
+    orch.noteAutoApproved("d:/aero", ["spec"]);
+    orch.noteAutoApproved("d:/aero", ["plan", "spec"]);
+    orch.publishFinish("d:/aero", "done");
+    orch.publishFinish("d:/aero", "again");
+    const first = (await orch.watch(1)) as Finish;
+    const second = (await orch.watch(1)) as Finish;
+    expect(first.autoApproved).toEqual(["spec", "plan"]);
+    expect(second.autoApproved).toBeUndefined();
+  });
+
+  it("carries an auto-answered review on the next finish", async () => {
+    const { orch } = setup();
+    orch.noteAutoApproved("d:/aero", ["review", "spec"]);
+    orch.publishFinish("d:/aero", "done");
+    expect(((await orch.watch(1)) as Finish).autoApproved).toEqual([
+      "review",
+      "spec",
+    ]);
+  });
+
+  it("keeps the gates when the finish is empty", async () => {
+    const { orch } = setup();
+    orch.noteAutoApproved("d:/aero", ["release"]);
+    orch.publishFinish("d:/aero", "  ");
+    orch.publishFinish("d:/aero", "done");
+    expect(((await orch.watch(1)) as Finish).autoApproved).toEqual(["release"]);
+  });
+
+  it("drops the noted gates when the session closes", async () => {
+    const { orch } = setup();
+    orch.noteAutoApproved("d:/aero", ["spec"]);
+    orch.forgetSend("d:/aero");
+    orch.publishFinish("d:/aero", "done");
+    expect(((await orch.watch(1)) as Finish).autoApproved).toBeUndefined();
+  });
+});
+
+describe("openPeer", () => {
+  const aero = workspaces.find((w) => w.id === "d:/aero") as Workspace;
+  const tab: TabOptions = {
+    model: "sonnet",
+    readOnly: true,
+    dangerous: false,
+    peerOf: "first",
+    branch: "peer/first-review-claude",
+    startPoint: "a".repeat(40),
+  };
+
+  it("launches with the tab options, waits for quiet and types nothing", async () => {
+    const {
+      orch,
+      launchedTabs,
+      launchedAgents,
+      writes,
+      delegated,
+      startWaits,
+    } = setup();
+    const out = await orch.openPeer(aero, "first-review-claude", "claude", tab);
+    expect(out).toEqual({ ok: true, key: "d:/aero#first-review-claude" });
+    expect(launchedTabs).toEqual([tab]);
+    expect(launchedAgents).toEqual(["claude"]);
+    expect(writes).toEqual([["d:/aero#first-review-claude", "<wait>"]]);
+    expect(delegated).toEqual([]);
+    expect(startWaits).toEqual(["d:/aero#first-review-claude"]);
+  });
+
+  it("closes a tab that did not settle against its start point and refuses", async () => {
+    const { orch, closed, closedAgainst } = setup({ settles: false });
+    const out = await orch.openPeer(aero, "first-review-claude", "claude", tab);
+    expect(out.ok).toBe(false);
+    expect(closed).toEqual(["d:/aero#first-review-claude"]);
+    expect(closedAgainst).toEqual([tab.startPoint]);
+  });
+
+  it("refuses an untrusted Antigravity repo before launching", async () => {
+    const {
+      orch,
+      launchedAgents,
+      closed,
+      agentTrustChecked,
+      agentTrustLaunches,
+    } = setup({ agentTrusted: false });
+    const out = await orch.openPeer(aero, "first-review-agy", "antigravity", {
+      readOnly: true,
+      dangerous: false,
+      peerOf: "first",
+      branch: "peer/first-review-agy",
+      startPoint: "a".repeat(40),
+    });
+    expect(out.ok).toBe(false);
+    expect(launchedAgents).toEqual([]);
+    expect(closed).toEqual([]);
+    expect(agentTrustChecked).toEqual([["antigravity", aero.rootPath]]);
+    expect(agentTrustLaunches).toEqual([{ dangerous: false, readOnly: true }]);
+    const error = (out as { error: string }).error;
+    expect(error).toContain("peer_trust");
+    expect(error).toContain('header "Trust"');
+    expect(error).toContain(`Trust ${aero.rootPath} for Antigravity?`);
+    expect(error).toContain(`"Don't trust"`);
+    expect(error).toContain("call peer_open again");
+    expect(error).not.toContain("jarvis_trust");
+  });
+
+  it("reads the agent's trust for the peer's worktree and closes a tab left on it", async () => {
+    const { orch, closed, closedAgainst, agentTrustChecked } = setup({
+      agentTrustedFor: (cwd) => cwd === aero.rootPath,
+    });
+    const out = await orch.openPeer(aero, "first-review-agy", "antigravity", {
+      readOnly: true,
+      dangerous: false,
+      peerOf: "first",
+      branch: "peer/first-review-agy",
+      startPoint: "a".repeat(40),
+    });
+    const folder = "D:\\aero\\.worktrees\\first-review-agy";
+    expect(out.ok).toBe(false);
+    expect(agentTrustChecked).toEqual([
+      ["antigravity", aero.rootPath],
+      ["antigravity", folder],
+    ]);
+    const error = (out as { error: string }).error;
+    expect(error).toContain("peer_trust");
+    expect(error).not.toContain("jarvis_trust");
+    expect(closed).toEqual(["d:/aero#first-review-agy"]);
+    expect(closedAgainst).toEqual(["a".repeat(40)]);
+  });
+
+  it("refuses a Claude peer that sends no hook within 20 s and closes it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { orch, closed, closedAgainst } = setup({ started: "never" });
+      const out = orch.openPeer(aero, "first-review-claude", "claude", tab);
+      await vi.advanceTimersByTimeAsync(20_000);
+      const res = await out;
+      expect(res.ok).toBe(false);
+      expect((res as { error: string }).error).toContain("did not start");
+      expect((res as { error: string }).error).toContain(
+        "no hook was heard within 20 s",
+      );
+      expect(closed).toEqual(["d:/aero#first-review-claude"]);
+      expect(closedAgainst).toEqual([tab.startPoint]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses at once when the tab ends before its first hook", async () => {
+    const { orch, closed } = setup({ started: "gone" });
+    const res = await orch.openPeer(aero, "first-review-claude", "claude", tab);
+    expect((res as { error: string }).error).toContain(
+      "the tab ended or no hook",
+    );
+    expect(closed).toEqual(["d:/aero#first-review-claude"]);
+  });
+
+  it("does not close a second time a tab the user closed during the wait", async () => {
+    const { orch, closed } = setup({ started: "closed" });
+    const res = await orch.openPeer(aero, "first-review-claude", "claude", tab);
+    expect((res as { error: string }).error).toContain("did not start");
+    expect(closed).toEqual([]);
+  });
+
+  it("waits for SETTLE_MS of quiet after the first hook", async () => {
+    vi.useFakeTimers();
+    try {
+      let ago = 0; // output still arriving
+      const { orch } = setup({ outputAgo: () => ago });
+      let done = false;
+      const out = orch
+        .openPeer(aero, "first-review-claude", "claude", tab)
+        .then((r) => ((done = true), r));
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(done).toBe(false);
+      ago = 1_000;
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await out).toEqual({
+        ok: true,
+        key: "d:/aero#first-review-claude",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns ok at the budget when output never stops after the hook", async () => {
+    vi.useFakeTimers();
+    try {
+      const { orch } = setup({ outputAgo: () => 0 });
+      const out = orch.openPeer(aero, "first-review-claude", "claude", tab);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await out).toEqual({
+        ok: true,
+        key: "d:/aero#first-review-claude",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps today's refusal for an unsettled or untrusted Claude peer", async () => {
+    // no fake timers: awaiting the never-settling `started` would hang here
+    const unsettled = setup({ settles: false, started: "never" });
+    const a = await unsettled.orch.openPeer(
+      aero,
+      "first-review-claude",
+      "claude",
+      tab,
+    );
+    expect((a as { error: string }).error).toContain("did not settle");
+    const untrusted = setup({ trusted: false, started: "never" });
+    const b = await untrusted.orch.openPeer(
+      aero,
+      "first-review-claude",
+      "claude",
+      tab,
+    );
+    expect((b as { error: string }).error).toContain("trust question");
+  });
+
+  it("never waits for a hook on a Codex or Antigravity peer", async () => {
+    const codex = setup({ started: "never" });
+    await codex.orch.openPeer(aero, "first-review-codex", "codex", {
+      ...tab,
+      model: undefined,
+    });
+    expect(codex.startWaits).toEqual([]);
+    const agy = setup({ started: "never", agentTrusted: true });
+    await agy.orch.openPeer(aero, "first-review-agy", "antigravity", {
+      ...tab,
+      model: undefined,
+    });
+    expect(agy.startWaits).toEqual([]);
+  });
+
+  it("a hook heard late still gets up to 3 s to go quiet", async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      const { orch } = setup({
+        started: () =>
+          new Promise<boolean>((r) => setTimeout(() => r(true), 19_500)),
+        outputAgo: () => (Date.now() - start < 21_000 ? 0 : 1_000),
+      });
+      let done = false;
+      const out = orch
+        .openPeer(aero, "first-review-claude", "claude", tab)
+        .then((r) => ((done = true), r));
+      await vi.advanceTimersByTimeAsync(20_900);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(await out).toEqual({
+        ok: true,
+        key: "d:/aero#first-review-claude",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("submitPrompt", () => {
+  it("writes the prompt, then Enter as its own write", async () => {
+    vi.useFakeTimers();
+    try {
+      const writes: string[] = [];
+      const write = (_k: string, d: string) => (writes.push(d), true);
+      expect(submitPrompt(write, "k", "a\nb")).toBe(true);
+      expect(writes).toEqual([sendPayload("a\nb")]);
+      vi.advanceTimersByTime(100);
+      expect(writes).toEqual([sendPayload("a\nb"), "\r"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports a session with no terminal", () => {
+    expect(submitPrompt(() => false, "k", "a")).toBe(false);
+  });
+});
+
+describe("review peers in the fleet", () => {
+  const peer: Sess = {
+    ...worktreeOf("d:/aero", "first-review-claude"),
+    worktree: false,
+    delegated: true,
+    peerOf: "first",
+  };
+
+  it("jarvis_send refuses a review peer", async () => {
+    const { orch, writes } = setup({
+      sessions: [mainOf("d:/aero"), peer],
+    });
+    expect(
+      await orch.send("AeroGraph", "hi", { session: "first-review-claude" }),
+    ).toEqual({
+      ok: false,
+      error:
+        "first-review-claude is a review peer of first; it answers only its opener",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it("jarvis_list marks a peer's row with its opener", () => {
+    const { orch } = setup({ sessions: [mainOf("d:/aero"), peer] });
+    const rows = orch.list().filter((r) => r.name === "AeroGraph");
+    expect(rows.find((r) => r.session === "first-review-claude")).toMatchObject(
+      { peerOf: "first" },
+    );
+    expect(rows.find((r) => r.session === "main")).not.toHaveProperty("peerOf");
+  });
+});
+
+describe("the model of a new session", () => {
+  const MODEL_LIST = "model must be one of fable, opus, sonnet, haiku";
+
+  it("launch passes the chosen model to the launch dependency", async () => {
+    const { orch, launchedModels } = setup();
+    const out = await orch.launch(
+      "AeroGraph",
+      "side",
+      false,
+      undefined,
+      undefined,
+      "sonnet",
+    );
+    expect(out.ok).toBe(true);
+    expect(launchedModels).toEqual(["sonnet"]);
+  });
+
+  it("launch without a model leaves the choice to the launch dependency", async () => {
+    const { orch, launchedModels } = setup();
+    await orch.launch("AeroGraph", "side");
+    expect(launchedModels).toEqual([undefined]);
+  });
+
+  it("launch refuses an unknown model and opens nothing", async () => {
+    const { orch, launched } = setup();
+    const out = await orch.launch(
+      "AeroGraph",
+      "side",
+      false,
+      undefined,
+      undefined,
+      "gpt",
+    );
+    expect(out).toEqual({ ok: false, error: MODEL_LIST });
+    expect(launched).toEqual([]);
+  });
+
+  it("launch refuses a model for a non-Claude agent and opens nothing", async () => {
+    const { orch, launched } = setup();
+    const out = await orch.launch(
+      "AeroGraph",
+      "side",
+      false,
+      "codex",
+      undefined,
+      "sonnet",
+    );
+    expect(out).toEqual({
+      ok: false,
+      error: "model applies to Claude sessions only",
+    });
+    expect(launched).toEqual([]);
+  });
+
+  it("a resume honours the model along with the resume id", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const { orch, launchedModels, resumedIds } = setup({
+      sessions: [],
+      closedSessions: [
+        {
+          workspaceId: "d:/aero",
+          label: "main",
+          sessionId: id,
+          cwd: "D:\\aero",
+          topic: "",
+          closedAt: 0,
+        },
+      ],
+    });
+    const out = await orch.launch(
+      "AeroGraph",
+      "main",
+      true,
+      undefined,
+      undefined,
+      "haiku",
+    );
+    expect(out.ok).toBe(true);
+    expect(resumedIds).toEqual([id]);
+    expect(launchedModels).toEqual(["haiku"]);
+  });
+
+  it("send with fresh passes the model to the new session", async () => {
+    const { orch, launchedModels } = setup();
+    const out = await orch.send("AeroGraph", "x", {
+      fresh: true,
+      model: "fable",
+    });
+    expect(out.ok).toBe(true);
+    expect(launchedModels).toEqual(["fable"]);
+  });
+
+  it("send refuses an unknown model and opens nothing", async () => {
+    const { orch, launched, attempted } = setup();
+    const out = await orch.send("AeroGraph", "x", {
+      fresh: true,
+      model: "gpt",
+    });
+    expect(out).toEqual({ ok: false, error: MODEL_LIST });
+    expect(launched).toEqual([]);
+    expect(attempted).toEqual([]);
+  });
+
+  it("send refuses a model for a non-Claude agent", async () => {
+    const { orch, launched } = setup();
+    const out = await orch.send("AeroGraph", "x", {
+      fresh: true,
+      agent: "codex",
+      model: "opus",
+    });
+    expect(out).toEqual({
+      ok: false,
+      error: "model applies to Claude sessions only",
+    });
+    expect(launched).toEqual([]);
+  });
+
+  it("send without fresh refuses a model and writes nothing", async () => {
+    const { orch, attempted } = setup();
+    const out = await orch.send("AeroGraph", "x", { model: "sonnet" });
+    expect(out).toEqual({
+      ok: false,
+      error:
+        "model applies only to a new session (fresh: true or jarvis_launch)",
+    });
+    expect(attempted).toEqual([]);
+  });
+
+  it("list shows each live Claude session's model only when known", () => {
+    const { orch } = setup({
+      sessions: [
+        mainOf("d:/aero"),
+        { ...worktreeOf("d:/aero", "2"), model: "sonnet" },
+        { ...worktreeOf("d:/aero", "3"), agent: "codex" },
+      ],
+    });
+    const rows = orch.list().filter((r) => r.name === "AeroGraph");
+    expect(rows.map((r) => [r.session, r.model])).toEqual([
+      ["main", undefined],
+      ["2", "sonnet"],
+      ["3", undefined],
+    ]);
+  });
+});
+
+describe("trust for Antigravity and Codex", () => {
+  it("agent without a session writes the root and replies launch again", async () => {
+    const { orch, trustRoots, closed, attempted } = setup({ sessions: [] });
+    const out = await orch.trust("AeroGraph", true, undefined, "antigravity");
+    expect(trustRoots).toEqual([["antigravity", "D:\\aero"]]);
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.note).toContain("launch again");
+    expect(closed).toEqual([]);
+    expect(attempted).toEqual([]);
+  });
+
+  it("a session stuck on its question is closed on yes", async () => {
+    const { orch, trustRoots, closed, attempted } = setup({
+      sessions: [{ ...mainOf("d:/fin"), agent: "codex" }],
+      agentTrusted: false,
+    });
+    const out = await orch.trust("FinPulse", true, "main");
+    expect(out.ok).toBe(true);
+    expect(trustRoots).toEqual([["codex", "D:\\fin"]]);
+    expect(closed).toEqual(["d:/fin"]);
+    expect(attempted).toEqual([]);
+  });
+
+  it("a session stuck on its question is closed on no, with no write", async () => {
+    const { orch, trustRoots, closed, attempted } = setup({
+      sessions: [{ ...mainOf("d:/fin"), agent: "codex" }],
+      agentTrusted: false,
+    });
+    expect((await orch.trust("FinPulse", false, "main")).ok).toBe(true);
+    expect(trustRoots).toEqual([]);
+    expect(closed).toEqual(["d:/fin"]);
+    expect(attempted).toEqual([]);
+  });
+
+  it("a session whose folder is trusted is not closed", async () => {
+    const { orch, closed } = setup({
+      sessions: [{ ...mainOf("d:/fin"), agent: "antigravity" }],
+      agentTrusted: true,
+      trustWrite: { ok: true, already: true },
+    });
+    const out = await orch.trust("FinPulse", true, "main");
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.note).toContain("already trusted");
+    expect(closed).toEqual([]);
+  });
+
+  it("a working session is never closed, even when its folder is untrusted", async () => {
+    const { orch, trustRoots, closed } = setup({
+      sessions: [{ ...mainOf("d:/fin"), agent: "codex" }],
+      agentTrusted: false,
+      statuses: [
+        status({
+          workspaceId: "d:/fin",
+          sessions: [sessionRow({ key: "d:/fin", kind: "working" })],
+        }),
+      ],
+    });
+    const out = await orch.trust("FinPulse", true, "main");
+    expect(trustRoots).toEqual([["codex", "D:\\fin"]]);
+    expect(closed).toEqual([]);
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.note).toContain("nothing was closed");
+  });
+
+  it("a failed close is reported, not claimed", async () => {
+    const { orch, closed } = setup({
+      sessions: [{ ...mainOf("d:/fin"), agent: "codex" }],
+      agentTrusted: false,
+      closeFails: true,
+    });
+    const out = await orch.trust("FinPulse", true, "main");
+    expect(closed).toEqual(["d:/fin"]);
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      expect(out.note).toContain("could not be closed");
+      expect(out.note).not.toContain("was closed");
+    }
+  });
+
+  it("a failed write is reported", async () => {
+    const { orch } = setup({
+      sessions: [],
+      trustWrite: { ok: false, error: "x" },
+    });
+    const out = await orch.trust("FinPulse", true, undefined, "codex");
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.error).toContain("x");
+  });
+
+  it("agent claude, or none and no session, is refused", async () => {
+    const { orch, trustRoots } = setup({ sessions: [], trusted: false });
+    expect((await orch.trust("FinPulse", true, undefined, "claude")).ok).toBe(
+      false,
+    );
+    expect((await orch.trust("FinPulse", true)).ok).toBe(false);
+    expect(trustRoots).toEqual([]);
+  });
+});
+
+describe("orchestrate.send confirms the submit", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const crs = (writes: Array<[string, string]>) =>
+    writes.filter(([, data]) => data === "\r").length;
+  const two = { sessions: [mainOf("d:/aero"), worktreeOf("d:/aero", "2")] };
+
+  it("presses Enter twice more when no submit arrives, then reports submitted: false", async () => {
+    const { orch, writes } = setup({ ...two, submits: "never" });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(await out).toEqual({
+      ok: true,
+      session: "2",
+      worktree: "D:\\aero\\.worktrees\\2",
+      submitted: false,
+    });
+    expect(crs(writes)).toBe(3);
+  });
+
+  it("writes one Enter when the submit arrives at once", async () => {
+    const { orch, writes } = setup({ ...two, submits: "now" });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: true });
+    expect(crs(writes)).toBe(1);
+  });
+
+  it("writes two Enters when the submit follows the first retry", async () => {
+    const { orch, writes } = setup({ ...two, submits: "afterRetry" });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: true });
+    expect(crs(writes)).toBe(2);
+  });
+
+  it("does not press Enter once the session turns asking", async () => {
+    const { orch, writes, statuses } = setup({
+      ...two,
+      submits: "never",
+      statusKind: "idle",
+    });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.advanceTimersByTimeAsync(100);
+    statuses[0].sessions[0].kind = "asking";
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: false });
+    expect(crs(writes)).toBe(1);
+  });
+
+  it("does not press Enter when the user types into the tab during the wait", async () => {
+    const pendingInput: string[] = [];
+    const { orch, writes } = setup({ ...two, submits: "never", pendingInput });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.advanceTimersByTimeAsync(100);
+    pendingInput.push("d:/aero#2");
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true });
+    expect(crs(writes)).toBe(1);
+  });
+
+  it("treats a send into a working session as queued, not unsent", async () => {
+    const { orch, writes } = setup({
+      ...two,
+      submits: "never",
+      statusKind: "working",
+    });
+    const out = orch.send("AeroGraph", "next", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(await out).toEqual({
+      ok: true,
+      session: "2",
+      worktree: "D:\\aero\\.worktrees\\2",
+    });
+    expect(crs(writes)).toBe(1);
+    expect(writes.map((w) => w[1])).not.toContain("<submit-wait>");
+  });
+
+  it("does not wait on a slash command", async () => {
+    const { orch, writes } = setup({ ...two, submits: "never" });
+    const out = orch.send("AeroGraph", "/compact", { session: "2" });
+    await vi.runAllTimersAsync();
+    expect(await out).toEqual({
+      ok: true,
+      session: "2",
+      worktree: "D:\\aero\\.worktrees\\2",
+      finished: true,
+    });
+    expect(writes.map((w) => w[1])).not.toContain("<submit-wait>");
+  });
+
+  it("reports submitted for a fresh send", async () => {
+    const { orch } = setup({ submits: "now" });
+    const out = orch.send("AeroGraph", "To-do task: x", { fresh: true });
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true, submitted: true });
+  });
+});
+
+describe("tab limit", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const two = () => [mainOf("d:/aero"), worktreeOf("d:/aero", "a")];
+
+  it("fresh send at the limit is refused", async () => {
+    const { orch, launched } = setup({ sessions: two(), maxTabs: 2 });
+    const out = await orch.send("AeroGraph", "x", {
+      fresh: true,
+      label: "c",
+    });
+    expect(out).toMatchObject({
+      ok: false,
+      atLimit: true,
+      limit: 2,
+      labels: ["main", "a"],
+    });
+    expect((out as { error: string }).error).toMatch(/^at the tab limit/);
+    expect(launched).toEqual([]);
+  });
+
+  it("fresh send under the limit opens", async () => {
+    const { orch, launched } = setup({
+      sessions: [mainOf("d:/aero")],
+      maxTabs: 2,
+    });
+    const out = orch.send("AeroGraph", "x", { fresh: true, label: "c" });
+    await vi.runAllTimersAsync();
+    expect((await out).ok).toBe(true);
+    expect(launched).toHaveLength(1);
+  });
+
+  it("send to an existing tab is never refused", async () => {
+    const { orch, launched } = setup({ sessions: two(), maxTabs: 2 });
+    const out = orch.send("AeroGraph", "x", { session: "a" });
+    await vi.runAllTimersAsync();
+    expect(await out).toMatchObject({ ok: true });
+    expect(launched).toEqual([]);
+  });
+
+  it("new launch at the limit is refused", async () => {
+    const { orch, launched } = setup({ sessions: two(), maxTabs: 2 });
+    const out = await orch.launch("AeroGraph", "c");
+    expect(out).toMatchObject({
+      ok: false,
+      atLimit: true,
+      limit: 2,
+      labels: ["main", "a"],
+    });
+    expect((out as { error: string }).error).toMatch(/^at the tab limit/);
+    expect(launched).toEqual([]);
+  });
+
+  it("resume is never refused", async () => {
+    const { orch, launched } = setup({
+      sessions: two(),
+      maxTabs: 2,
+      closedSessions: [
+        {
+          workspaceId: "d:/aero",
+          label: "b",
+          sessionId: "abc",
+        } as ClosedSession,
+      ],
+    });
+    const out = await orch.launch("AeroGraph", "b", true);
+    expect(out).toMatchObject({ ok: true });
+    expect(launched).toEqual([["d:/aero", "b"]]);
+  });
+
+  it("never counts or refuses peers", async () => {
+    const peers = [
+      { ...worktreeOf("d:/aero", "p1"), peerOf: "a" },
+      { ...worktreeOf("d:/aero", "p2"), peerOf: "a" },
+    ];
+    const { orch, launched } = setup({ sessions: peers, maxTabs: 2 });
+    const out = orch.send("AeroGraph", "x", { fresh: true, label: "c" });
+    await vi.runAllTimersAsync();
+    expect((await out).ok).toBe(true);
+    const aero = workspaces.find((w) => w.id === "d:/aero") as Workspace;
+    const tab: TabOptions = {
+      readOnly: true,
+      dangerous: false,
+      peerOf: "c",
+      branch: "peer/c",
+      startPoint: "a".repeat(40),
+    };
+    const opened = await orch.openPeer(aero, "c-review", "claude", tab);
+    expect(opened.ok).toBe(true);
+    expect(launched).toHaveLength(2);
   });
 });

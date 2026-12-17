@@ -613,6 +613,32 @@ describe("crashed", () => {
       });
     });
 
+    it("sessionOpened records the opener's key on a peer's row", () => {
+      const s = createStatusStore(() => ["w"]);
+      expect(
+        s.sessionOpened("w#main-review-codex", true, 1, "codex", "w"),
+      ).toBe(true);
+      const row = s
+        .snapshot()[0]
+        .sessions.find((x) => x.key === "w#main-review-codex");
+      expect(row?.peerOf).toBe("w");
+    });
+
+    it("leaves peerOf off a session that is not a peer", () => {
+      const s = createStatusStore(() => ["w"]);
+      s.sessionOpened("w#first", true, 1);
+      expect(
+        s.snapshot()[0].sessions.find((x) => x.key === "w#first"),
+      ).not.toHaveProperty("peerOf");
+    });
+
+    it("reopening a label without an opener clears peerOf", () => {
+      const s = createStatusStore(() => ["w"]);
+      s.sessionOpened("w#x", true, 1, undefined, "w");
+      expect(s.sessionOpened("w#x", true, 2)).toBe(true);
+      expect(s.snapshot()[0].sessions[0]).not.toHaveProperty("peerOf");
+    });
+
     it("sessionId is per session", () => {
       const s = createStatusStore();
       s.applyStatus(ev({ ...sess("main"), sessionId: "a" }));
@@ -920,6 +946,38 @@ describe("ended", () => {
     expect(row?.sessions.find((x) => x.key === "w1#1")?.ended).toBe("question");
   });
 
+  describe("skipQuestion", () => {
+    const asked = () => {
+      const s = createStatusStore();
+      s.applyStatus(
+        ev({ sessionKey: "w1#1", kind: "idle", ended: "question", ts: 2000 }),
+      );
+      return s;
+    };
+
+    it("turns a question ending into finished, once", () => {
+      const s = asked();
+      expect(s.skipQuestion("w1#1")).toBe(true);
+      const row = s.snapshot()[0];
+      expect(row?.ended).toBe("finished");
+      expect(row?.sessions.find((x) => x.key === "w1#1")?.ended).toBe(
+        "finished",
+      );
+      expect(s.skipQuestion("w1#1")).toBe(false);
+    });
+
+    it("refuses a finished or unended session and an unknown key", () => {
+      const s = createStatusStore();
+      s.applyStatus(
+        ev({ sessionKey: "w1#1", kind: "idle", ended: "finished", ts: 1000 }),
+      );
+      s.applyStatus(ev({ sessionKey: "w1#2", kind: "working", ts: 1000 }));
+      expect(s.skipQuestion("w1#1")).toBe(false);
+      expect(s.skipQuestion("w1#2")).toBe(false);
+      expect(s.skipQuestion("nope")).toBe(false);
+    });
+  });
+
   it("a failed ending is outranked by a working session", () => {
     const s = createStatusStore();
     s.applyStatus(ev({ kind: "working", ts: 1000 }));
@@ -1057,5 +1115,72 @@ describe("ended", () => {
     expect(row?.kind).toBe("working");
     expect(row?.call).toBe("Bash(npm test)");
     expect(row?.ended).toBeUndefined();
+  });
+});
+
+describe("awaiting background work", () => {
+  const waiting = (s: ReturnType<typeof createStatusStore>) =>
+    s.snapshot()[0]?.sessions[0]?.awaitingBackground;
+
+  it("survives the staleness sweep and clears on the next Stop", () => {
+    const s = createStatusStore();
+    s.ptyLaunched("w1", 0);
+    s.applyStatus(ev({ kind: "working", awaitingBackground: true, ts: 1000 }));
+    s.sweep(1000 + STALE_MS);
+    expect(kindOf(s)).toBe("idle");
+    expect(waiting(s)).toBe(true);
+    s.applyStatus(
+      ev({
+        kind: "idle",
+        ended: "finished",
+        message: "done",
+        awaitingBackground: false,
+        ts: 2000 + STALE_MS,
+      }),
+    );
+    expect(waiting(s)).toBeUndefined();
+  });
+
+  it("an event that does not say keeps the flag", () => {
+    const s = createStatusStore();
+    s.applyStatus(ev({ kind: "working", awaitingBackground: true, ts: 1000 }));
+    s.applyStatus(ev({ kind: "idle", ts: 2000 }));
+    expect(waiting(s)).toBe(true);
+  });
+});
+
+describe("session start", () => {
+  const sessionOf = (s: ReturnType<typeof createStatusStore>) =>
+    s.snapshot()[0].sessions[0];
+
+  it("stamps the start when the pty spawns and clears it on exit", () => {
+    const s = createStatusStore();
+    s.ptyLaunched("w1", 500);
+    expect(sessionOf(s).startedAt).toBe(500);
+    s.applyStatus(ev({ kind: "working", ts: 600 }));
+    expect(sessionOf(s).startedAt).toBe(500);
+    s.ptyExited("w1", 700, 0);
+    expect(sessionOf(s).startedAt).toBeUndefined();
+  });
+
+  it("clears the start on a crash too, and a reused key gets a new one", () => {
+    const s = createStatusStore();
+    s.ptyLaunched("w1", 500);
+    s.ptyExited("w1", 700, 1);
+    expect(sessionOf(s).startedAt).toBeUndefined();
+    s.ptyLaunched("w1", 900);
+    expect(sessionOf(s).startedAt).toBe(900);
+  });
+
+  it("takes a resumed session's own start when given", () => {
+    const s = createStatusStore();
+    s.ptyLaunched("w1", 500, 100);
+    expect(sessionOf(s).startedAt).toBe(100);
+  });
+
+  it("a hook event alone sets no start", () => {
+    const s = createStatusStore();
+    s.applyStatus(ev({ kind: "working", ts: 100 }));
+    expect(sessionOf(s).startedAt).toBeUndefined();
   });
 });

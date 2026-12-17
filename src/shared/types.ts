@@ -45,6 +45,9 @@ export interface SessionStatus {
   ended?: TurnEnd; // how the idle session's last turn ended; absent while working
   error?: string; // the API error type when ended is "failed"
   agent?: AgentId; // the agent running in the tab; absent means Claude
+  peerOf?: string; // the opening session's key on a peer's row; absent otherwise
+  awaitingBackground?: boolean; // the last Stop waited on background work; absent otherwise
+  startedAt?: number; // ms epoch the app's pty for this key started (a resumed conversation's own start); absent with no pty
 }
 
 // what the rail badge and the mission-control cards read: the aggregate of the
@@ -83,6 +86,9 @@ export interface StatusEvent {
   ended?: TurnEnd; // Stop and StopFailure only: a turn ended, as opposed to the idle_prompt timer
   error?: string; // StopFailure only: the API error type
   prompt?: string; // UserPromptSubmit only: what was submitted
+  // Stop, StopFailure and UserPromptSubmit only: true while the turn waits on
+  // background work, false once a turn starts or ends; absent keeps it
+  awaitingBackground?: boolean;
   transcriptPath?: string; // any event: where the session transcript lives
   // a pty this app spawned sent it; a `claude` run by hand in the same
   // folder shares the main key but not this
@@ -179,8 +185,49 @@ export type PanelId =
   | "ask"
   | "todos"
   | "compose"
-  | "view";
+  | "view"
+  | "git"
+  | "progress";
 export type LayoutId = "home" | "workspace";
+
+export type PipelineStep =
+  | "spec"
+  | "spec-review"
+  | "spec-gate"
+  | "plan"
+  | "plan-review"
+  | "plan-gate"
+  | "build"
+  | "manual-check"
+  | "merge";
+
+export const PIPELINE_STEPS: readonly PipelineStep[] = [
+  "spec",
+  "spec-review",
+  "spec-gate",
+  "plan",
+  "plan-review",
+  "plan-gate",
+  "build",
+  "manual-check",
+  "merge",
+];
+
+export type BuildTask = { text: string; guess: boolean };
+export type BuildProgress = { done: number; total: number; task?: BuildTask };
+
+export interface Pipeline {
+  sessionKey: string;
+  workspaceId: string;
+  sessionId: string;
+  step: PipelineStep;
+  from: PipelineStep; // first step this pipeline saw
+  buildStartedAt?: number; // epoch ms, set on entry into build only
+  plan?: string; // planKey of the bound plan
+  planLocked?: boolean; // true once step is build: later Reads do not rebind
+  build?: BuildProgress;
+  ts: number;
+}
 
 /**
  * A mouth marked on a head model: a centre and three half-extents in the
@@ -217,6 +264,14 @@ export interface PanelState {
 
 export type PanelMap = Partial<Record<PanelId, PanelState>>;
 
+/** An indented `  - [ ] text` line under a task: a manual check. */
+export interface TodoCheck {
+  line: number;
+  raw: string;
+  done: boolean;
+  text: string;
+}
+
 /** One task line of TODO.md. `line` is its 0-based index in the file and
  *  `raw` its exact text: together they are how a panel op proves the line has
  *  not changed since the panel last saw it. */
@@ -229,6 +284,7 @@ export interface Todo {
   text: string;
   project: string | null;
   created: string | null;
+  checks: TodoCheck[];
 }
 
 export interface TodoList {
@@ -248,10 +304,20 @@ export type TodoOp =
     }
   | { kind: "work"; line: number; raw: string }
   | { kind: "delete"; line: number; raw: string }
-  | { kind: "add"; text: string; project: string | null }
+  | { kind: "check"; line: number; raw: string }
+  | { kind: "add"; text: string; project: string | null; unique?: boolean }
   | { kind: "move"; line: number; raw: string; toLine: number; toRaw: string };
 
 export type TodoOpResult = { ok: true } | { ok: false; error: string };
+
+export interface TodoProposal {
+  id: string;
+  workspaceId: string;
+  workspace: string; // name at proposal time
+  tab: string;
+  text: string; // cleaned, not normalised
+  proposedAt: number;
+}
 
 /** A `@project` token cannot hold a space, and workspace names can. */
 export const projectKey = (name: string): string =>
@@ -285,10 +351,18 @@ export interface ViewSettings {
   forces: ForceSettings;
 }
 
+export type MessageBoxSize = {
+  width: number;
+  height?: number;
+  offsetX?: number;
+  offsetY?: number;
+};
+
 export interface Settings {
   dimensions: Dimensions; // 2d canvas vs 3d WebGL graph
   codeGraphLevel: CodeGraphLevel; // code workspaces: File graph vs symbol graph
   sectionFilter: SectionFilter;
+  progressView?: "chips" | "flow"; // the Progress panel's view; absent = chips
   showTags: boolean;
   showOrphans: boolean;
   groups: Record<string, GraphGroup[]>; // per workspace id; first match wins
@@ -322,6 +396,10 @@ export interface Settings {
    * is exactly a no-op. Absent on a settings file written before this existed.
    */
   panelViewport?: { width: number; height: number };
+  /** the width the user last gave the task view; its height and place are never stored */
+  viewWidth?: number;
+  /** Stored width and optional height of the inbox detail box; its side and place derive from the panel. */
+  messageBoxSize?: MessageBoxSize;
   /**
    * A workspace's main colour, keyed by workspace id: its biggest folder's hue
    * (ties going to the alphabetically first). Fleet paints the project's whole
@@ -341,6 +419,8 @@ export interface Settings {
   terminalToggleKey?: string;
   /** The key combo that opens and closes the to-do list, as `comboFromEvent` writes it. Absent = `DEFAULT_TODO_TOGGLE`. */
   todoToggleKey?: string;
+  /** How many spec tabs may run at once in one project, 1 to 10. */
+  maxTabs: number;
 }
 
 // a workspace's groups, or NO_GROUPS if it has never been seeded — a fresh []
@@ -402,6 +482,7 @@ export function defaultSettings(): Settings {
     dimensions: "3d",
     codeGraphLevel: "file",
     sectionFilter: "wiki",
+    progressView: "chips",
     showTags: true,
     showOrphans: true,
     groups: {},
@@ -410,6 +491,7 @@ export function defaultSettings(): Settings {
     voiceControl: false,
     ttsModelId: "eleven_multilingual_v2",
     panels: { home: {}, workspace: {} },
+    maxTabs: 3,
   };
 }
 

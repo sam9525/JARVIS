@@ -10,6 +10,7 @@ const todo = (line: number, project: string | null): Todo => ({
   text: `t${line}`,
   project,
   created: null,
+  checks: [],
 });
 
 describe("groupTodos", () => {

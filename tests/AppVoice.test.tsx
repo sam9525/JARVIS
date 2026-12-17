@@ -5,7 +5,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { defaultSettings } from "../src/shared/types";
-import type { Settings, Workspace, WorkspaceStatus } from "../src/shared/types";
+import type {
+  Settings,
+  TodoProposal,
+  Workspace,
+  WorkspaceStatus,
+} from "../src/shared/types";
 
 // heavy visual children are stubs — this suite is about App's voice wiring,
 // which lives entirely in App state + the real speak() calls it makes
@@ -95,11 +100,17 @@ vi.mock("../src/renderer/voice/voice-tracker", () => ({
 // and stopSpeaking are spied so the test can assert what almost got said
 const speakSpy = vi.hoisted(() => vi.fn());
 const stopSpeakingSpy = vi.hoisted(() => vi.fn());
+const isSpeakingSpy = vi.hoisted(() => vi.fn(() => false));
 vi.mock("../src/renderer/voice/speak", async () => {
   const actual = await vi.importActual<
     typeof import("../src/renderer/voice/speak")
   >("../src/renderer/voice/speak");
-  return { ...actual, speak: speakSpy, stopSpeaking: stopSpeakingSpy };
+  return {
+    ...actual,
+    speak: speakSpy,
+    stopSpeaking: stopSpeakingSpy,
+    isSpeaking: isSpeakingSpy,
+  };
 });
 
 import App from "../src/renderer/App";
@@ -112,10 +123,14 @@ import { setViewMode } from "../src/renderer/session-screen/view-mode";
 let settingsOnDisk: Settings;
 const setSettings = vi.fn(() => Promise.resolve());
 let statusListener: ((s: WorkspaceStatus[]) => void) | null = null;
+const setVoiceOn = vi.fn();
 let sayListener: ((text: string) => void) | null = null;
 let askListener: ((prompt: any) => void) | null = null;
 let toolListener: ((e: any) => void) | null = null;
 let resolveWorkspaces: ((list: Workspace[]) => void) | null = null;
+let proposalListener: ((list: TodoProposal[], added: string[]) => void) | null =
+  null;
+let bootProposals: TodoProposal[] = [];
 
 const ORCHESTRATOR: Workspace = {
   id: "ws-self",
@@ -137,7 +152,10 @@ let container: HTMLDivElement;
 beforeEach(() => {
   speakSpy.mockClear();
   stopSpeakingSpy.mockClear();
+  isSpeakingSpy.mockReset();
+  isSpeakingSpy.mockReturnValue(false);
   setSettings.mockClear();
+  setVoiceOn.mockClear();
   statusListener = null;
   sayListener = null;
   askListener = null;
@@ -149,6 +167,8 @@ beforeEach(() => {
   captured.cards = null;
   captured.heard = null;
   resolveWorkspaces = null;
+  proposalListener = null;
+  bootProposals = [];
   settingsOnDisk = defaultSettings();
   (window as any).jarvis = {
     // controllable by the test: resolves only when the test calls it, so the
@@ -159,12 +179,14 @@ beforeEach(() => {
       }),
     getSettings: () => Promise.resolve(settingsOnDisk),
     setSettings,
+    setVoiceOn,
     addProject: () => Promise.resolve([]),
     getGraph: () => Promise.resolve({ nodes: [], edges: [] }),
     getSymbolGraph: () => Promise.resolve({ nodes: [], edges: [] }),
     getCardSnapshots: () => Promise.resolve([]),
     ptyInput: () => Promise.resolve(true),
     onGraph: () => () => undefined,
+    onWorkspacesChanged: () => () => undefined,
     onToolEvent: (cb: (e: any) => void) => {
       toolListener = cb;
       return () => undefined;
@@ -196,9 +218,21 @@ beforeEach(() => {
     getTodos: () => Promise.resolve({ todos: [], malformed: [] }),
     todoOp: () => Promise.resolve({ ok: true }),
     onTodos: () => () => undefined,
+    getMcpUpdate: () => Promise.resolve(null),
+    onMcpUpdate: () => () => undefined,
+    getTodoProposals: () => Promise.resolve(bootProposals),
+    onTodoProposals: (cb: (list: TodoProposal[], added: string[]) => void) => {
+      proposalListener = cb;
+      return () => {
+        proposalListener = null;
+      };
+    },
     onShowTodos: () => () => undefined,
+    onPreviewPath: () => () => undefined,
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
+    onSubagents: () => () => undefined,
+    askShown: vi.fn(),
   };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -367,6 +401,27 @@ describe("App: voice restored-message race", () => {
     await push("build is green", 2000);
     await flush();
     expect(speakSpy).toHaveBeenCalledWith("build is green");
+  });
+
+  it("does not re-speak the last reply after a jarvis_say line", async () => {
+    settingsOnDisk = { ...defaultSettings(), voiceControl: true };
+    await mount();
+    await act(async () => {
+      resolveWorkspaces!([ORCHESTRATOR]);
+    });
+    await flush();
+    await push(""); // spend the restore swallow
+    await flush();
+    await push("old reply", 1000);
+    await flush();
+    speakSpy.mockClear();
+    await act(async () => sayListener?.("build is green"));
+    await push("old reply", 1000); // a mid-turn push still carries the old message
+    await flush();
+    expect(speakSpy).not.toHaveBeenCalledWith("old reply");
+    await push("build is green", 2000); // its turn-end copy
+    await flush();
+    expect(speakSpy).toHaveBeenCalledTimes(1); // only the jarvis_say line
   });
 
   // "audio check" twice gets "all good" twice; each turn is heard
@@ -681,9 +736,316 @@ describe("App: questions are kept per session", () => {
     expect(speakSpy).not.toHaveBeenCalled();
     await act(async () => askListener!(ask("ws-self", "ws-self", 2)));
     await flush();
+    expect(speakSpy).not.toHaveBeenCalled();
+    await act(async () =>
+      askListener!({ ...ask("d:/r", "d:/r#1", 1), questions: [] }),
+    );
+    await flush();
     expect(speakSpy).toHaveBeenCalledWith(
       "Self asks: Approve?. Options: Approve.",
     );
+  });
+});
+
+describe("App: the main agent's question waits for the voice", () => {
+  const selfAsk = (ts: number, question = "Approve?") => ({
+    workspaceId: ORCHESTRATOR.id,
+    sessionKey: ORCHESTRATOR.id,
+    sessionId: "s1",
+    ts,
+    questions: [
+      {
+        question,
+        header: "Spec",
+        multiSelect: false,
+        options: [
+          { label: "Approve", description: "" },
+          { label: "Review in browser", description: "" },
+        ],
+      },
+    ],
+  });
+  const line = "Self asks: Approve?. Options: Approve, Review in browser.";
+  const shownQuestion = () =>
+    container.querySelector('[data-testid="ask-question"]')?.textContent ??
+    null;
+  const askLines = () =>
+    speakSpy.mock.calls.filter(([text]) => String(text).includes("asks:"));
+  const boot = async (voiceOn: boolean) => {
+    settingsOnDisk = { ...defaultSettings(), voiceControl: voiceOn };
+    await mount();
+    await act(async () => resolveWorkspaces!([ORCHESTRATOR, REPO]));
+    await flush();
+    await act(async () =>
+      statusListener!([
+        {
+          workspaceId: ORCHESTRATOR.id,
+          kind: "idle",
+          call: "",
+          message: "",
+          since: Date.now(),
+          reads: 0,
+          edits: 0,
+          sessions: [],
+        },
+        repoRow,
+      ]),
+    ); // spend the restore swallow
+    await foldTerminal();
+  };
+  const advance = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+  const clickFirstOption = async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="ask-option-0"]') as HTMLElement
+      ).click();
+    });
+    await advance(200);
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("holds the main agent's question while the voice speaks", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1)));
+    await advance(1000);
+    expect(shownQuestion()).toBeNull();
+    expect(askLines()).toEqual([]);
+    isSpeakingSpy.mockReturnValue(false);
+    await advance(250);
+    expect(shownQuestion()).toBe("Approve?");
+    expect(askLines()).toEqual([[line]]);
+  });
+
+  it("the main agent's held question keeps its place", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1)));
+    await act(async () =>
+      askListener!({
+        ...selfAsk(2, "Repo?"),
+        workspaceId: REPO.id,
+        sessionKey: "d:/r#1",
+        sessionId: "s-r1",
+      }),
+    );
+    await advance(500);
+    expect(shownQuestion()).toBeNull();
+    expect(speakSpy).not.toHaveBeenCalled();
+    isSpeakingSpy.mockReturnValue(false);
+    await advance(250);
+    expect(speakSpy).toHaveBeenCalledWith(line);
+    expect(shownQuestion()).toBe("Approve?");
+    expect(container.textContent).not.toContain("Repo?");
+  });
+
+  it("a main-agent folder tab that is not the main session is not held", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () =>
+      askListener!({ ...selfAsk(1), sessionKey: "ws-self#1", sessionId: "s2" }),
+    );
+    expect(shownQuestion()).toBe("Approve?");
+    isSpeakingSpy.mockReturnValue(false);
+    await advance(500);
+    expect(askLines()).toEqual([]);
+  });
+
+  it("shows at once with voice off", async () => {
+    await boot(false);
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1)));
+    expect(shownQuestion()).toBe("Approve?");
+    expect(askLines()).toEqual([]);
+  });
+
+  it("a newer question replaces a held one", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1, "Old?")));
+    await advance(250);
+    await act(async () => askListener!(selfAsk(2)));
+    await advance(250);
+    expect(shownQuestion()).toBeNull();
+    isSpeakingSpy.mockReturnValue(false);
+    await advance(250);
+    expect(shownQuestion()).toBe("Approve?");
+    expect(askLines()).toEqual([[line]]);
+  });
+
+  it("an ask cleared while held shows and says nothing", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    isSpeakingSpy.mockReturnValue(true);
+    await act(async () => askListener!(selfAsk(1)));
+    await act(async () => askListener!({ ...selfAsk(1), questions: [] }));
+    isSpeakingSpy.mockReturnValue(false);
+    await advance(500);
+    expect(shownQuestion()).toBeNull();
+    expect(askLines()).toEqual([]);
+  });
+
+  it("answering the main agent's question stops the voice", async () => {
+    await boot(true);
+    await act(async () => askListener!(selfAsk(1)));
+    expect(shownQuestion()).toBe("Approve?");
+    stopSpeakingSpy.mockClear();
+    await clickFirstOption();
+    expect(stopSpeakingSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("a draft in the main agent's composer blocks a text reply and leaves the voice playing", async () => {
+    const hasUnsentInput = vi.fn((_key: string) => Promise.resolve(true));
+    (window as any).jarvis.hasUnsentInput = hasUnsentInput;
+    await boot(true);
+    await act(async () =>
+      askListener!({
+        ...selfAsk(1),
+        source: "text",
+        questions: [
+          {
+            question: "Approve?",
+            header: "",
+            multiSelect: false,
+            options: [
+              { label: "Approve", description: "", reply: "1. Approve" },
+              { label: "Review", description: "", reply: "2. Review" },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(shownQuestion()).toBe("Approve?");
+    stopSpeakingSpy.mockClear();
+    await clickFirstOption();
+    expect(hasUnsentInput).toHaveBeenCalled();
+    expect(stopSpeakingSpy).not.toHaveBeenCalled();
+  });
+
+  it("answering a project session's question leaves the voice alone", async () => {
+    await boot(true);
+    await act(async () =>
+      askListener!({
+        ...selfAsk(1),
+        workspaceId: REPO.id,
+        sessionKey: "d:/r#1",
+        sessionId: "s-r1",
+      }),
+    );
+    expect(shownQuestion()).toBe("Approve?");
+    stopSpeakingSpy.mockClear();
+    await clickFirstOption();
+    expect(stopSpeakingSpy).not.toHaveBeenCalled();
+  });
+
+  it("releases with dictation open and speaks once dictation ends", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      isSpeakingSpy.mockReturnValue(true);
+      await act(async () => askListener!(selfAsk(1)));
+      isSpeakingSpy.mockReturnValue(false);
+      act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+      await advance(250);
+      expect(shownQuestion()).toBe("Approve?");
+      expect(askLines()).toEqual([]);
+      await advance(END_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(askLines()).toEqual([[line]]);
+  });
+
+  it("keeps the line through another session's question while dictating", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+      await act(async () => askListener!(selfAsk(1)));
+      const repoAsk = {
+        ...selfAsk(2),
+        workspaceId: REPO.id,
+        sessionKey: "d:/r#1",
+        sessionId: "s-r1",
+      };
+      await act(async () => askListener!(repoAsk));
+      await act(async () => askListener!({ ...repoAsk, questions: [] }));
+      await advance(END_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(askLines()).toEqual([[line]]);
+  });
+
+  it("does not speak a question answered during dictation", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+      await act(async () => askListener!(selfAsk(1)));
+      await act(async () => askListener!({ ...selfAsk(1), questions: [] }));
+      await advance(END_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(askLines()).toEqual([]);
+  });
+
+  it("speaks the summary in the question text", async () => {
+    await boot(true);
+    await act(async () =>
+      askListener!(selfAsk(1, "Built the panel.\n\nApprove?")),
+    );
+    await flush();
+    expect(askLines()).toEqual([
+      [
+        "Self asks: Built the panel. Approve?. Options: Approve, Review in browser.",
+      ],
+    ]);
+  });
+
+  it("says only the question after a jarvis_say, through a mid-turn push", async () => {
+    await boot(true);
+    const selfRow = (message: string, messageAt: number) => ({
+      workspaceId: ORCHESTRATOR.id,
+      kind: "idle" as const,
+      call: "",
+      message,
+      messageAt,
+      since: Date.now(),
+      reads: 0,
+      edits: 0,
+      sessions: [],
+    });
+    await act(async () =>
+      statusListener!([selfRow("old reply", 1000), repoRow]),
+    );
+    await flush();
+    speakSpy.mockClear();
+    await act(async () => sayListener?.("Built the panel."));
+    await act(async () =>
+      statusListener!([selfRow("old reply", 1000), repoRow]),
+    );
+    await act(async () =>
+      askListener!(selfAsk(1, "Built the panel.\n\nApprove?")),
+    );
+    await flush();
+    expect(speakSpy).not.toHaveBeenCalledWith("old reply");
+    expect(askLines()).toEqual([[line]]);
   });
 });
 
@@ -1336,5 +1698,131 @@ describe("App: the to-do toggle shortcut", () => {
     press();
     expect(terminalOpen()).toBe(false);
     expect(todosOpen()).toBe(false);
+  });
+});
+
+describe("App: a proposed to-do is spoken", () => {
+  const proposal = (id: string, workspace = "JARVIS"): TodoProposal => ({
+    id,
+    workspaceId: `ws-${workspace}`,
+    workspace,
+    tab: "main",
+    text: `task ${id}`,
+    proposedAt: 0,
+  });
+  const propose = (list: TodoProposal[], added: string[]) =>
+    act(async () => proposalListener!(list, added));
+  const spokenProposals = () =>
+    speakSpy.mock.calls.filter(([t]) => /to-do/.test(t));
+  const todosOpen = () =>
+    document
+      .querySelector('[data-testid="todo-toggle"]')!
+      .getAttribute("aria-expanded");
+  const boot = async (voiceControl: boolean) => {
+    settingsOnDisk = { ...defaultSettings(), voiceControl };
+    await mount();
+    await act(async () => {
+      resolveWorkspaces!([ORCHESTRATOR]);
+    });
+    await flush();
+  };
+
+  it("speaks a pushed proposal with voice on, and leaves the panel closed", async () => {
+    await boot(true);
+    await propose([proposal("p1")], ["p1"]);
+    expect(spokenProposals()).toEqual([["JARVIS proposes a to-do."]]);
+    expect(todosOpen()).toBe("false");
+  });
+
+  it("counts several proposals in one line", async () => {
+    await boot(true);
+    await propose([proposal("p1"), proposal("p2", "AeroGraph")], ["p1", "p2"]);
+    expect(spokenProposals()).toEqual([["2 new to-do proposals."]]);
+  });
+
+  it("holds the line while dictating and speaks it when dictation ends", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+      await propose([proposal("p1")], ["p1"]);
+      expect(spokenProposals()).toEqual([]);
+      act(() => {
+        vi.advanceTimersByTime(END_MS);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(spokenProposals()).toEqual([["JARVIS proposes a to-do."]]);
+  });
+
+  it("does not speak a proposal answered during dictation", async () => {
+    await boot(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => captured.heard!({ text: "Jarvis, open the notes" }));
+      await propose([proposal("p1")], ["p1"]);
+      await propose([], []);
+      act(() => {
+        vi.advanceTimersByTime(END_MS);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(spokenProposals()).toEqual([]);
+  });
+
+  it("does not speak the proposals already waiting at boot", async () => {
+    bootProposals = [proposal("p1")];
+    await boot(true);
+    expect(spokenProposals()).toEqual([]);
+  });
+
+  it("speaks a push that arrived before settings loaded, once they load with voice on", async () => {
+    settingsOnDisk = { ...defaultSettings(), voiceControl: true };
+    let loadSettings!: (s: Settings) => void;
+    (window as any).jarvis.getSettings = () =>
+      new Promise<Settings>((resolve) => {
+        loadSettings = resolve;
+      });
+    await mount();
+    await propose([proposal("p1")], ["p1"]);
+    expect(spokenProposals()).toEqual([]);
+    await act(async () => loadSettings(settingsOnDisk));
+    await flush();
+    expect(spokenProposals()).toEqual([["JARVIS proposes a to-do."]]);
+  });
+
+  it("does not speak a push from while voice was off once voice turns on", async () => {
+    await boot(false);
+    await propose([proposal("p1")], ["p1"]);
+    act(() =>
+      (
+        document.querySelector('[data-testid="voice-toggle"]') as HTMLElement
+      ).click(),
+    );
+    await flush();
+    expect(spokenProposals()).toEqual([]);
+  });
+
+  it("sends the mic state each time it changes", async () => {
+    await boot(false);
+    const toggle = () =>
+      act(() =>
+        (
+          document.querySelector('[data-testid="voice-toggle"]') as HTMLElement
+        ).click(),
+      );
+    toggle();
+    await flush();
+    toggle();
+    await flush();
+    expect(setVoiceOn.mock.calls.map((c) => c[0])).toEqual([
+      false,
+      true,
+      false,
+    ]);
   });
 });

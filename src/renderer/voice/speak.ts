@@ -27,7 +27,10 @@ const plain = (text: string): string =>
  * render `message` whole.
  * ponytail: extractive, the app runs no model — only as good as the agent's
  * lead sentences. */
-export const spokenSummary = (text: string): string => {
+export const spokenSummary = (
+  text: string,
+  max: number = SUMMARY_MAX,
+): string => {
   const paragraphs = plain(text)
     .trim()
     .split(/\n\s*\n/)
@@ -40,8 +43,8 @@ export const spokenSummary = (text: string): string => {
   let summary = "";
   for (const sentence of said) {
     const next = summary ? `${summary} ${sentence}` : sentence;
-    if (next.length > SUMMARY_MAX) {
-      return summary || sentence.slice(0, SUMMARY_MAX);
+    if (next.length > max) {
+      return summary || sentence.slice(0, max);
     }
     summary = next;
   }

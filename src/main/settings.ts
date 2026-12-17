@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import { defaultSettings } from "../shared/types";
 import type {
   GraphGroup,
+  MessageBoxSize,
   PanelId,
   PanelMap,
   PanelState,
@@ -27,6 +28,9 @@ export async function loadSettings(file: string): Promise<Settings> {
     ) {
       s.sectionFilter = p.sectionFilter;
     }
+    if (p.progressView === "chips" || p.progressView === "flow") {
+      s.progressView = p.progressView;
+    }
     // absent stays absent for both: the renderer treats "no entry" as "never
     // drawn" and draws one, where a 0 or an [] would read as a real value
     const main = asRecord(p.mainColors);
@@ -42,6 +46,13 @@ export async function loadSettings(file: string): Promise<Settings> {
       // in stops a corrupted file being loaded and written back at full length
       if (hues.length > 0) s.recentHues = hues.slice(-12);
     }
+    if (
+      typeof p.maxTabs === "number" &&
+      Number.isInteger(p.maxTabs) &&
+      p.maxTabs >= 1 &&
+      p.maxTabs <= 10
+    )
+      s.maxTabs = p.maxTabs;
     if (typeof p.showTags === "boolean") s.showTags = p.showTags;
     if (typeof p.showOrphans === "boolean") s.showOrphans = p.showOrphans;
     if (typeof p.handControl === "boolean") s.handControl = p.handControl;
@@ -105,6 +116,28 @@ export async function loadSettings(file: string): Promise<Settings> {
     const vp = asRecord(p.panelViewport);
     if (isSize(vp.width) && isSize(vp.height))
       s.panelViewport = { width: vp.width, height: vp.height };
+    if (isSize(p.viewWidth)) s.viewWidth = p.viewWidth;
+    const mb = asRecord(p.messageBoxSize);
+    if (isSize(mb.width)) {
+      const box: MessageBoxSize = isSize(mb.height)
+        ? { width: mb.width, height: mb.height }
+        : { width: mb.width };
+      if (
+        typeof mb.offsetX === "number" &&
+        Number.isFinite(mb.offsetX) &&
+        mb.offsetX > 0
+      ) {
+        box.offsetX = mb.offsetX;
+      }
+      if (
+        typeof mb.offsetY === "number" &&
+        Number.isFinite(mb.offsetY) &&
+        mb.offsetY !== 0
+      ) {
+        box.offsetY = mb.offsetY;
+      }
+      s.messageBoxSize = box;
+    }
     // per-view display/forces (new format). A legacy flat display/forces from
     // an older settings file seeds BOTH modes first, then any per-view values
     // present in the file win.
@@ -164,6 +197,8 @@ const PANEL_IDS: readonly PanelId[] = [
   "settings",
   "mouth",
   "todos",
+  "git",
+  "progress",
 ];
 
 function readPanelMap(u: unknown): PanelMap {

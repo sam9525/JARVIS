@@ -28,6 +28,7 @@ interface Entry {
   kind: StatusKind;
   call: string;
   step: string;
+  peerOf: string;
   stage: PipelineStage | "";
   message: string;
   messageAt: number;
@@ -55,6 +56,12 @@ interface Entry {
   // the API error name behind a failed ending
   error: string;
   agent?: AgentId;
+  // the last Stop waited on background work; kept through the sweep's
+  // demotion, cleared by the next turn start or end
+  awaitingBackground: boolean;
+  // ms epoch this key's pty spawned (a resumed conversation's own start when
+  // known); 0 while no pty of ours runs under the key
+  startedAt: number;
 }
 
 export interface StatusStore {
@@ -64,13 +71,17 @@ export interface StatusStore {
   /** A key the user sent to a session. No hook reports a permission answer
    * until the next tool, so the keys that end a prompt end its status here. */
   promptKeyed(key: string, data: string, now: number): boolean;
+  /** The user dismissed a plain-text question: its ending reads finished. */
+  skipQuestion(key: string): boolean;
   markDelegated(key: string, by: string, now: number): boolean;
-  ptyLaunched(key: string, now: number): boolean;
+  /** `startedAt` is a resumed conversation's own start; absent means now. */
+  ptyLaunched(key: string, now: number, startedAt?: number): boolean;
   sessionOpened(
     key: string,
     worktree: boolean,
     now: number,
     agent?: AgentId,
+    peerOf?: string,
   ): boolean;
   setTopic(key: string, topic: string, pinned?: boolean): boolean;
   ptyExited(key: string, now: number, exitCode: number): boolean;
@@ -127,6 +138,7 @@ export function createStatusStore(
         kind: "none",
         call: "",
         step: "",
+        peerOf: "",
         stage: "",
         message: "",
         messageAt: 0,
@@ -144,6 +156,8 @@ export function createStatusStore(
         topicPinned: false,
         ended: "",
         error: "",
+        awaitingBackground: false,
+        startedAt: 0,
       };
       entries.set(key, e);
     }
@@ -227,6 +241,7 @@ export function createStatusStore(
       const incoming = ev.sessionId === e.sessionId ? ev.ended : undefined;
       const ended: TurnEnd | "" =
         ev.kind !== "idle" ? "" : (incoming ?? e.ended);
+      const awaitingBackground = ev.awaitingBackground ?? e.awaitingBackground;
       const error =
         ev.kind !== "idle" ? "" : incoming ? (ev.error ?? "") : e.error;
       const changed =
@@ -238,7 +253,8 @@ export function createStatusStore(
         e.step !== step ||
         e.stage !== stage ||
         e.message !== message ||
-        e.messageAt !== messageAt;
+        e.messageAt !== messageAt ||
+        e.awaitingBackground !== awaitingBackground;
       if (e.kind !== ev.kind) e.since = ev.ts;
       e.kind = ev.kind;
       e.ended = ended;
@@ -248,6 +264,7 @@ export function createStatusStore(
       e.stage = stage;
       e.message = message;
       e.messageAt = messageAt;
+      e.awaitingBackground = awaitingBackground;
       e.lastEventAt = ev.ts;
       e.ptyAlive = true; // events only arrive from a live session
       return changed;
@@ -275,6 +292,13 @@ export function createStatusStore(
       if (ev.phase === "post" && (ev.tool === "Edit" || ev.tool === "Write"))
         for (const id of ev.nodeIds) e.edits.add(id);
       return changed || e.reads.size + e.edits.size !== before;
+    },
+
+    skipQuestion(key) {
+      const e = entries.get(key);
+      if (!e || e.ended !== "question") return false;
+      e.ended = "finished";
+      return true;
     },
 
     promptKeyed(key, data, now) {
@@ -308,9 +332,11 @@ export function createStatusStore(
       return changed;
     },
 
-    ptyLaunched(id, now) {
+    ptyLaunched(id, now, startedAt = now) {
       const e = entry(id, now);
       const wasOwned = e.ptyOwned;
+      // a pty already ours keeps the start it had
+      if (!wasOwned) e.startedAt = startedAt;
       e.ptyAlive = true;
       e.ptyOwned = true;
       // a restored row carries the timestamp of the message it was saved with,
@@ -327,17 +353,19 @@ export function createStatusStore(
       return !wasOwned;
     },
 
-    sessionOpened(key, worktree, now, agent) {
+    sessionOpened(key, worktree, now, agent, peerOf) {
       const e = entry(key, now);
       // a reopened label is a new conversation, so the old topic is dropped
       const changed =
         e.worktree !== worktree ||
         e.agent !== agent ||
+        e.peerOf !== (peerOf ?? "") ||
         e.topic !== "" ||
         e.step !== "" ||
         e.stage !== "";
       e.worktree = worktree;
       e.agent = agent;
+      e.peerOf = peerOf ?? "";
       e.step = "";
       e.stage = "";
       e.topic = "";
@@ -362,8 +390,10 @@ export function createStatusStore(
       const e = entries.get(id);
       if (!e) return false;
       const wasOwned = e.ptyOwned;
+      const hadStart = e.startedAt !== 0;
       e.ptyOwned = false;
-      if (e.kind === "none") return wasOwned;
+      e.startedAt = 0;
+      if (e.kind === "none") return wasOwned || hadStart;
       e.ptyAlive = false;
       e.kind = exitCode === 0 ? "none" : "crashed";
       e.ended = "";
@@ -439,6 +469,9 @@ export function createStatusStore(
           ...(e.ended ? { ended: e.ended } : {}),
           ...(e.ended === "failed" && e.error ? { error: e.error } : {}),
           ...(e.agent ? { agent: e.agent } : {}),
+          ...(e.peerOf ? { peerOf: e.peerOf } : {}),
+          ...(e.awaitingBackground ? { awaitingBackground: true } : {}),
+          ...(e.startedAt ? { startedAt: e.startedAt } : {}),
         }));
         // idle sessions tie in urgency, so one unended idle session (a
         // staleness demotion) vetoes a finished marker; a question or failure

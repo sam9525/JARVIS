@@ -4,6 +4,8 @@ import { isSessionId } from "./pty-manager";
 import { MAIN_LABEL } from "../shared/session-key";
 import type { AgentId } from "../shared/types";
 import { agentById } from "./agents";
+import { isClaudeModel } from "./agents/claude";
+import type { SessionInfo } from "./sessions";
 import type { ReadyState } from "./agents/ready-gate";
 import { LAUNCH_SETTLE_DEADLINE_MS } from "./main-agent";
 
@@ -22,13 +24,37 @@ export const sessionsPath = (userData: string): string =>
 
 /** What one live session needs to come back: the agent's id to resume, the
  * label to relaunch it under, the folder its transcript is filed by, and the
- * agent that ran it (absent means Claude). */
+ * agent that ran it (absent means Claude), and the Claude model it ran on
+ * (absent in older records). */
 export interface SavedSession {
   sessionId: string;
   label: string;
   cwd: string;
   agent?: AgentId;
+  model?: string;
 }
+
+/** The entry `info` saves under, or null when it is not restorable. A
+ * read-only review peer is never restored, because a relaunch would lose its
+ * read-only mode. */
+export function savedSessionOf(
+  info: SessionInfo | undefined,
+  sessionId: string | undefined,
+): SavedSession | null {
+  if (!info || !sessionId || info.readOnly) return null;
+  return {
+    sessionId,
+    label: info.label,
+    cwd: info.cwd,
+    ...(info.agent ? { agent: info.agent } : {}),
+    ...(info.model ? { model: info.model } : {}),
+  };
+}
+
+/** The file format written now. A file without it cannot tell a review peer
+ * from a tab, so its Codex and Antigravity rows are dropped (a Claude row
+ * relaunches without bypass). */
+export const SESSIONS_VERSION = 2;
 
 /** A saved entry in either shape. A bare string is the older one-session
  * format, keyed by workspace id, so it reads as that workspace's main
@@ -47,6 +73,7 @@ function readEntry(
     label: typeof r.label === "string" ? r.label : undefined,
     cwd: typeof r.cwd === "string" ? r.cwd : undefined,
     agent: agentById(r.agent).id === r.agent ? (r.agent as AgentId) : undefined,
+    model: isClaudeModel(r.model) ? r.model : undefined,
   };
 }
 
@@ -59,6 +86,7 @@ export function sessionsToResume(
   rootOf: (workspaceId: string) => string | undefined,
 ): Record<string, SavedSession> {
   const p = (typeof saved === "object" && saved !== null ? saved : {}) as {
+    version?: unknown;
     closedAt?: unknown;
     sessions?: unknown;
   };
@@ -69,11 +97,22 @@ export function sessionsToResume(
   const out: Record<string, SavedSession> = {};
   if (typeof p.sessions !== "object" || p.sessions === null) return out;
   for (const [key, raw] of Object.entries(p.sessions)) {
-    const { sessionId, label, cwd, agent } = readEntry(key, raw, rootOf);
+    const { sessionId, label, cwd, agent, model } = readEntry(key, raw, rootOf);
     // the id becomes a path segment and a command-line argument
     if (!sessionId || !isSessionId(sessionId)) continue;
     if (!label || !cwd || !existsSync(cwd)) continue;
-    out[key] = { sessionId, label, cwd, ...(agent ? { agent } : {}) };
+    if (
+      p.version !== SESSIONS_VERSION &&
+      (agent === "codex" || agent === "antigravity")
+    )
+      continue;
+    out[key] = {
+      sessionId,
+      label,
+      cwd,
+      ...(agent ? { agent } : {}),
+      ...(model ? { model } : {}),
+    };
   }
   return out;
 }
@@ -96,7 +135,11 @@ export function writeSavedSessions(
   try {
     writeFileSync(
       sessionsPath(userData),
-      JSON.stringify({ closedAt: now, sessions }, null, 2) + "\n",
+      JSON.stringify(
+        { version: SESSIONS_VERSION, closedAt: now, sessions },
+        null,
+        2,
+      ) + "\n",
       "utf8",
     );
   } catch (err) {

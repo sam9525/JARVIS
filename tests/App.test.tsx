@@ -76,8 +76,12 @@ const walk = (n: any): any[] =>
     getTodos: () => Promise.resolve({ todos: [], malformed: [] }),
     todoOp: () => Promise.resolve({ ok: true }),
     onTodos: () => () => undefined,
+    getTodoProposals: () => Promise.resolve([]),
+    onTodoProposals: () => () => undefined,
     onShowTodos: () => () => undefined,
+    onPreviewPath: () => () => undefined,
     onUserSubmitted: () => () => undefined,
+    onSubagents: () => () => undefined,
   },
 };
 
@@ -117,6 +121,39 @@ describe("App shell", () => {
     const nodes = walk((App as any)({}));
     expect(nodes.filter((n: any) => n.type === TodoToggle)).toHaveLength(1);
     expect(nodes.filter((n: any) => n.props?.id === "todos")).toHaveLength(1);
+  });
+
+  describe("Progress toggle on Home", () => {
+    const ws = (id: string, name: string, extra: any = {}) => ({
+      id,
+      name,
+      rootPath: `/u/${id}`,
+      kind: "code",
+      sourceId: "unknown",
+      ...extra,
+    });
+    const progressToggles = async (workspaces: any[]) => {
+      const { default: App } = await import("../src/renderer/App");
+      const { default: ProgressToggle } =
+        await import("../src/renderer/progress/ProgressToggle");
+      stateOverrides = { 0: workspaces };
+      stateCall = 0;
+      return walk((App as any)({})).filter(
+        (n: any) => n.type === ProgressToggle,
+      );
+    };
+
+    it("shows the Progress toggle on Home when there is a project", async () => {
+      expect(await progressToggles([ws("r", "Repo")])).toHaveLength(1);
+    });
+
+    it("hides the Progress toggle on Home with only the main agent and Scratch", async () => {
+      const only = [
+        ws("self", "Main agent", { isSelf: true }),
+        ws("scr", "Scratch", { isScratch: true }),
+      ];
+      expect(await progressToggles(only)).toHaveLength(0);
+    });
   });
 
   it("gives the graph the full window, not a flex remainder", async () => {
@@ -435,7 +472,7 @@ describe("App: Codex sessions", () => {
     const panel = await terminal(
       await renderRepo([session("r", "main", { agent: "codex" })]),
     );
-    expect(panel.props.sessionStatus.agent).toBe("codex");
+    expect(panel.props.agent).toBe("codex");
   });
 
   it("hides the auto-answer button while the terminal shows a Codex session", async () => {
@@ -448,7 +485,7 @@ describe("App: Codex sessions", () => {
   });
 
   it("shows no question panel for a Codex session", async () => {
-    const asks = (key: string) => ({ 16: new Map([[key, ask(key)]]) });
+    const asks = (key: string) => ({ 17: new Map([[key, ask(key)]]) });
     const codex = await renderRepo(
       [session("r", "main"), session("r#1", "1", { agent: "codex" })],
       asks("r#1"),
@@ -478,5 +515,39 @@ describe("App: Codex sessions", () => {
       { 16: new Map([["r#1", ask("r#1")]]) },
     );
     expect(antigravity.some((n: any) => n.props?.id === "ask")).toBe(false);
+  });
+});
+
+describe("path preview", () => {
+  beforeEach(() => {
+    stateOverrides = {};
+    stateCall = 0;
+  });
+  const source = readFileSync("src/renderer/App.tsx", "utf8");
+
+  it("shows the panel for a path target while home stays shown", async () => {
+    const { default: App } = await import("../src/renderer/App");
+    const { default: Preview } =
+      await import("../src/renderer/preview/Preview");
+    // preview is App's fourth useState; showHome starts true
+    stateOverrides = { 3: { path: "C:/x/a.md" } };
+    const nodes = walk((App as any)({}));
+    const panel = nodes.find((n: any) => n.props?.id === "preview");
+    expect(panel.props.title).toContain("A.MD");
+    const body = nodes.find((n: any) => n.type === Preview);
+    expect(body.props.path).toBe("C:/x/a.md");
+  });
+
+  it("subscribes to onPreviewPath once, with its dispose", () => {
+    expect(source).toContain("window.jarvis.onPreviewPath(");
+    expect(source).toMatch(/setPreview\(\{ path \}\)/);
+  });
+
+  it("keeps a path target through a prompt's close, and closes it on a workspace switch", () => {
+    expect(source).toMatch(
+      /setPreview\(\(prev\) =>\s*nodeId === null && isPathTarget\(prev\)/,
+    );
+    const open = source.indexOf("const openWorkspace");
+    expect(source.slice(open, open + 300)).toContain("setPreview(null)");
   });
 });

@@ -16,6 +16,10 @@ export type SessionTab = {
   // the panel owner's main-folder session: always a tab, never closable
   main?: boolean;
   hint?: string;
+  // the key of the tab that opened this peer; absent on every other tab
+  parent?: string;
+  // a peer that finished its turn
+  done?: true;
   // absent means Claude
   agent?: AgentId;
 };
@@ -72,20 +76,65 @@ export function homeTabs(
 }
 
 /**
+ * A peer's label without the opener's label that leads it. The opener's label
+ * may have been cut to fit, so any leading part of it counts, longest first.
+ */
+export function peerName(label: string, parentLabel: string): string {
+  for (let i = parentLabel.length; i > 0; i--) {
+    const prefix = parentLabel.slice(0, i).trimEnd();
+    if (prefix && label.startsWith(prefix + "-")) {
+      return label.slice(prefix.length + 1);
+    }
+  }
+  return label;
+}
+
+/** The peers of the shown tab's parent, or of the shown tab itself. */
+export function peersOf(tabs: SessionTab[], shownKey: string): SessionTab[] {
+  const shown = tabs.find((t) => t.key === shownKey);
+  if (!shown) return [];
+  const parentKey = shown.parent ?? shown.key;
+  return tabs.filter((t) => t.parent === parentKey);
+}
+
+/**
  * A project: its main-folder session, live or not, so the launch button stays
- * reachable while worktree sessions run, then every other live session.
+ * reachable while worktree sessions run, then every other live session. A peer
+ * sits right after the session that opened it.
  */
 export function projectTabs(
   ws: Workspace,
   statuses: WorkspaceStatus[],
 ): SessionTab[] {
   const main = mainTab(ws, MAIN_LABEL, statuses);
-  const others = sessionsOf(ws.id, statuses).filter(
-    (s) => hasTab(s) && s.key !== main.key,
-  );
-  return [
-    main,
-    ...others.map((s) => ({
+  const rows = sessionsOf(ws.id, statuses);
+  const others = rows.filter((s) => hasTab(s) && s.key !== main.key);
+  const rowOf = (key: string) =>
+    key === main.key
+      ? rows.find((s) => s.key === key)
+      : others.find((s) => s.key === key);
+  // one level only: a peer of a peer stays a top-level tab
+  const parentRowOf = (s: SessionStatus) => {
+    const parent = s.peerOf ? rowOf(s.peerOf) : undefined;
+    return parent && !parent.peerOf ? parent : undefined;
+  };
+
+  const toTab = (s: SessionStatus): SessionTab => {
+    const parentRow = parentRowOf(s);
+    if (parentRow) {
+      return {
+        key: s.key,
+        label: peerName(s.label, parentRow.label),
+        kind: displayKind(s),
+        workspaceId: ws.id,
+        parent: parentRow.key,
+        ...(s.kind === "idle" && s.ended === "finished"
+          ? { done: true as const }
+          : {}),
+        ...agentOf(s),
+      };
+    }
+    return {
       key: s.key,
       label: shownName(s, others),
       kind: displayKind(s),
@@ -98,7 +147,17 @@ export function projectTabs(
         : ws.kind === "code"
           ? { hint: "shared folder" }
           : {}),
-    })),
+    };
+  };
+
+  const peersUnder = (key: string) =>
+    others.filter((s) => parentRowOf(s)?.key === key).map(toTab);
+  return [
+    main,
+    ...peersUnder(main.key),
+    ...others
+      .filter((s) => !parentRowOf(s))
+      .flatMap((s) => [toTab(s), ...peersUnder(s.key)]),
   ];
 }
 

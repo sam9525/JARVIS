@@ -35,6 +35,8 @@ const clearNotesDir = vi.fn();
   getNotesDir,
   pickNotesDir,
   clearNotesDir,
+  getPeerModels: () => new Promise(() => undefined),
+  setPeerModel: vi.fn(),
 };
 
 let root: Root;
@@ -218,10 +220,10 @@ describe("GraphSettingsPanel", () => {
     ).toBeNull();
     senses();
     await flush();
-    // [header, hand control, voice control, terminal key, terminal key buttons, to-do key, to-do key buttons, microphone, no-devices hint,
-    //  head model, head upload, daily notes, daily notes actions,
+    // [header, hand control, voice control, terminal key, terminal key buttons, to-do key, to-do key buttons, max tabs, microphone, no-devices hint,
+    //  head model, head upload, daily notes, daily notes actions, review peers (heading, hint, 3 selects),
     //  colour head, mouth moves, pick mouth, cloud voice]
-    expect(container.firstElementChild!.children).toHaveLength(17);
+    expect(container.firstElementChild!.children).toHaveLength(23);
     expect(
       container.querySelector('[data-testid="voice-control-setting"]'),
     ).not.toBeNull();
@@ -860,5 +862,33 @@ describe("GraphSettingsPanel to-do key", () => {
       ).click(),
     );
     expect(calls.settings[0].todoToggleKey).toBe("Ctrl+Shift+KeyY");
+  });
+});
+
+describe("GraphSettingsPanel max tabs", () => {
+  const field = () =>
+    container.querySelector(
+      '[data-testid="max-tabs-setting"]',
+    ) as HTMLInputElement;
+
+  it("shows the stored value", () => {
+    render({ maxTabs: 5 });
+    senses();
+    expect(field().value).toBe("5");
+  });
+
+  it("saves an integer from 1 to 10", () => {
+    const { calls } = render();
+    senses();
+    changeRange(field(), 7);
+    expect(calls.settings[0].maxTabs).toBe(7);
+  });
+
+  it("ignores a value outside 1 to 10", () => {
+    const { calls } = render();
+    senses();
+    changeRange(field(), 11);
+    changeRange(field(), 0);
+    expect(calls.settings).toHaveLength(0);
   });
 });

@@ -44,13 +44,19 @@ const answersOf = (raw: RawHookEvent) =>
     .answers;
 
 describe("autoAnswerOutput", () => {
-  it.each(["Spec", "Plan", " spec ", "PLAN", "Spec gate", "Plan gate"])(
-    "answers a %j gate with Approve",
-    (header) => {
-      const raw = ask([q(header, ["Approve", "Review in browser"])]);
-      expect(answersOf(raw)).toEqual({ [`${header}?`]: "Approve" });
-    },
-  );
+  it.each([
+    "Spec",
+    "Plan",
+    " spec ",
+    "PLAN",
+    "Spec gate",
+    "Plan gate",
+    "Release note",
+    "release note gate",
+  ])("answers a %j gate with Approve", (header) => {
+    const raw = ask([q(header, ["Approve", "Review in browser"])]);
+    expect(answersOf(raw)).toEqual({ [`${header}?`]: "Approve" });
+  });
 
   it.each(["B (Recommended)", "B (recommended)"])(
     "picks the option marked Recommended: %s",
@@ -75,6 +81,91 @@ describe("autoAnswerOutput", () => {
     const raw = ask([
       q("Pick", ["A (Recommended)", "B"], { multiSelect: true }),
     ]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it("picks all Recommended findings on a multiSelect Review findings question", () => {
+    const raw = ask([
+      q(
+        "Review findings",
+        ["Gap in X (Recommended)", "Fix none", "Risk Y (Recommended)"],
+        { multiSelect: true },
+      ),
+    ]);
+    expect(answersOf(raw)).toEqual({
+      "Review findings?": "Gap in X (Recommended), Risk Y (Recommended)",
+    });
+  });
+
+  it("falls back to Fix none when no Review findings option is Recommended", () => {
+    const raw = ask([
+      q("Review findings", ["Gap in X", "Fix none"], {
+        multiSelect: true,
+      }),
+    ]);
+    expect(answersOf(raw)).toEqual({
+      "Review findings?": "Fix none",
+    });
+  });
+
+  it("picks Recommended on one review question and Fix none on another", () => {
+    const raw = ask([
+      q("Review findings", ["Gap in X (Recommended)", "Fix none"], {
+        multiSelect: true,
+        question: "Must fix (1 of 2)",
+      }),
+      q("Review findings", ["Risk Y", "Fix none"], {
+        multiSelect: true,
+        question: "Must fix (2 of 2)",
+      }),
+    ]);
+    expect(answersOf(raw)).toEqual({
+      "Must fix (1 of 2)": "Gap in X (Recommended)",
+      "Must fix (2 of 2)": "Fix none",
+    });
+  });
+
+  it("leaves a single-select Review findings question to the user", () => {
+    const raw = ask([
+      q("Review findings", ["Gap in X (Recommended)"], { multiSelect: false }),
+    ]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it("leaves the call to the user when one review question lacks Fix none", () => {
+    const raw = ask([
+      q("Review findings", ["Gap in X", "Fix none"], { multiSelect: true }),
+      q("Review findings", ["Risk Y"], { multiSelect: true }),
+    ]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it("leaves a Review findings question with no Fix none option", () => {
+    const raw = ask([
+      q("Review findings", ["Gap in X", "Risk Y"], { multiSelect: true }),
+    ]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it("never answers a Peers question", () => {
+    const raw = ask([q("Peers", ["Open both", "Not now"])]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it("never answers a Peers question even with a recommended option", () => {
+    const raw = ask([q("Peers", ["Open both (recommended)", "Not now"])]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it("never answers the Manual check gate", () => {
+    const raw = ask([
+      q("Manual check", ["Checked, merge (Recommended)", "Merge, check later"]),
+    ]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it("never answers a Trust question even with a recommended option", () => {
+    const raw = ask([q("Trust", ["Trust (Recommended)", "Don't trust"])]);
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 

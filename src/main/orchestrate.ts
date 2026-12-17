@@ -2,6 +2,7 @@ import {
   cleanLabel,
   MAIN_LABEL,
   parseSessionKey,
+  sessionKey,
   shownName,
 } from "../shared/session-key";
 import type {
@@ -12,20 +13,37 @@ import type {
   WorkspaceKind,
   WorkspaceStatus,
 } from "../shared/types";
+import type { ApprovedGate } from "./auto-approvals";
 import { AGENT_LABELS } from "../shared/agent-labels";
-import { agentById } from "./agents";
+import {
+  TRUST_HEADER,
+  TRUST_NO,
+  TRUST_YES,
+  trustQuestion,
+} from "../shared/trust-header";
+import { agentById, type TrustLaunch } from "./agents";
+import type { TrustWrite } from "./agents/antigravity-trust-root";
+import { CLAUDE_MODELS } from "./agents/claude";
 import type { ReadyState } from "./agents/ready-gate";
 import type { AskPrompt } from "./ask-mapper";
 import type { ClosedSession } from "./closed-sessions";
 import { commandWord } from "./command-wait";
+import { LAUNCH_SETTLE_DEADLINE_MS, SETTLE_MS } from "./main-agent";
 import { PASTE_END, PASTE_START } from "./pending-input";
+import { readTextFile } from "./read-file";
 import type { SessionInfo } from "./sessions";
+import { confirmSubmit } from "./submit-confirm";
+import { countedTabs } from "./tab-limit";
 import { topicWord } from "./transcript-title";
 
 // The orchestrator feature's logic, pure over injected deps — no HTTP, no
 // Electron. http-listener exposes it on /orchestrate/*; index.ts wires the
 // real workspaces/status/pty in. Every PTY call takes a session key.
 export interface OrchestrateDeps {
+  // finishes the last run left unread
+  initialQueue?: Finish[];
+  // called with the whole queue after every change to it
+  saveQueue?: (list: Finish[]) => void;
   getWorkspaces: () => Workspace[];
   snapshot: () => WorkspaceStatus[];
   // every session JARVIS launched for the workspace and has not closed,
@@ -39,7 +57,6 @@ export interface OrchestrateDeps {
   hasDraft: (key: string) => boolean;
   write: (key: string, data: string) => boolean;
   // the launch the tab bar's `+` makes; no label means the next free number.
-  // error "cap" means the workspace already has its four live sessions.
   // resumeId continues that Claude conversation instead of starting empty;
   // no agent means Claude
   launch: (
@@ -47,6 +64,11 @@ export interface OrchestrateDeps {
     label: string | undefined,
     resumeId?: string,
     agent?: AgentId,
+    tab?: TabOptions,
+    // a Claude alias; absent means the launch's own default
+    model?: string,
+    // the label names a new session: a taken word becomes word-2, word-3…
+    unique?: boolean,
   ) => Promise<{
     ok: boolean;
     key?: string;
@@ -54,9 +76,11 @@ export interface OrchestrateDeps {
     worktree?: string;
     error?: string;
   }>;
-  // ends the session; `kept` names a worktree left on disk and why
+  // ends the session; `kept` names a worktree left on disk and why. `against`,
+  // a commit sha, replaces the start point the worktree's commits must be in
   close: (
     key: string,
+    against?: string,
   ) => Promise<{ ok: boolean; kept?: string; damaged?: string }>;
   // Claude Code's own record of the folder-trust prompt; null = unreadable
   isTrusted: (folder: string) => Promise<boolean | null>;
@@ -64,7 +88,13 @@ export interface OrchestrateDeps {
   agentTrusted: (
     agent: AgentId | undefined,
     cwd: string,
+    launch: TrustLaunch,
   ) => Promise<boolean | null>;
+  // adds the repo root to the agent's own trust list; null = the agent keeps none
+  trustRoot: (
+    agent: AgentId | undefined,
+    root: string,
+  ) => Promise<TrustWrite | null>;
   // resolves once the session's TUI has stopped painting (or a deadline passed)
   waitQuiet: (key: string) => Promise<boolean>;
   // ms since the PTY last printed anything; Infinity = no output seen
@@ -76,16 +106,29 @@ export interface OrchestrateDeps {
   nameSession: (key: string, word: string) => void;
   // false = no renderer listening; say() reports that rather than going silent
   say: (text: string) => boolean;
+  // whether the renderer's voice is on; the renderer only speaks while it is
+  voiceOn: () => boolean;
+  // false = no renderer listening; preview() reports that rather than going silent
+  previewPath: (path: string) => boolean;
   // types the nudge naming the workspace and tab into the main agent's own
   // session, so a finish reaches it without anyone having parked on jarvis_watch first
   nudgeMain: (workspace: string, tab: string) => void;
   // registers before the write; true when the transcript shows the command ran
   waitCommand: (key: string, word: string) => Promise<boolean>;
+  // registers before the write; null when this session cannot confirm a
+  // submit, else resolves true on its UserPromptSubmit hook
+  waitSubmit: (key: string) => Promise<boolean> | null;
+  // registers at the call; true on the first hook, false on exit or close
+  waitStarted: (key: string) => Promise<boolean>;
   noteDelivered: (key: string) => void;
   // shows or (no questions) clears the question panel for a session
   ask: (prompt: AskPrompt) => void;
   // whether resuming this transcript likely opens Claude Code's resume menu
   resumeMenuLikely: (key: string, resumeId: string) => Promise<boolean>;
+  // the most tabs a workspace may hold before a new one is refused
+  maxTabs: () => Promise<number>;
+  // whether the worktree at cwd holds nothing its repo's start point lacks
+  worktreeMerged: (rootPath: string, cwd: string) => Promise<boolean>;
 }
 
 // An arrow only moves the resume menu's cursor; any other key answers it.
@@ -96,9 +139,15 @@ const ARROWS = new Set(["\x1b[A", "\x1b[B"]);
 // silent this long after the write is read as that confirm being open.
 export const MODEL_CONFIRM_MS = 1500;
 
+// A delegate that has sat idle (or closed) this long after a send, with no
+// finish published, is reported to the main agent as gone quiet.
+export const QUIET_MS = 10 * 60 * 1000;
+
 // one jarvis_list row per live session, or one per workspace that has none
 export interface FleetEntry {
   name: string;
+  // a read-only review peer: the label of the session that opened it
+  peerOf?: string;
   session: string; // "" when the workspace has no live session
   worktree: string; // "" when the session shares the workspace folder
   topic: string; // "" when the session has none
@@ -109,6 +158,8 @@ export interface FleetEntry {
   live: boolean;
   delegatedBy: string;
   agent: AgentId;
+  // a Claude session's model alias; absent for another agent
+  model?: string;
   ended?: TurnEnd;
   error?: string;
   // a session that has closed and can be resumed with jarvis_launch
@@ -116,11 +167,19 @@ export interface FleetEntry {
   closedAt?: string;
 }
 
-export type SendResult = { ok: true } | { ok: false; error: string };
+export type SayResult = { ok: true; muted: boolean } | Failure;
+export type SendResult =
+  { ok: true; note?: string } | { ok: false; error: string };
 type Failure = { ok: false; error: string };
 // a new session left open on its agent's trust question, named so the caller
 // can point the user at its tab
 type TrustRefusal = Failure & { session: string; worktree?: string };
+// a new tab refused because the workspace holds its limit of counted tabs
+type TabLimitRefusal = Failure & {
+  atLimit: true;
+  limit: number;
+  labels: string[];
+};
 
 /** `trustPrompt` is the folder a new session is asking the user to trust —
  * a send before jarvis_trust answers it would land on that prompt. */
@@ -132,17 +191,47 @@ export type DeliveredResult =
       trustPrompt?: string;
       // set for a slash command: false = the wait ran out before it showed
       finished?: boolean;
+      // set for a confirmed prompt: false = no submit hook arrived after the retries
+      submitted?: boolean;
     }
   | Failure
-  | TrustRefusal;
+  | TrustRefusal
+  | TabLimitRefusal;
 
 export type LaunchResult =
-  | { ok: true; session: string; worktree?: string; trustPrompt?: string }
+  | {
+      ok: true;
+      session: string;
+      worktree?: string;
+      trustPrompt?: string;
+      // the prompt waits for the user to answer the resume menu
+      held?: true;
+      // the prompt was not written, because the trust question is open
+      sent?: false;
+      // set for a slash command: false = the wait ran out before it showed
+      finished?: boolean;
+      // set for a confirmed prompt: false = no submit hook arrived after the retries
+      submitted?: boolean;
+    }
   | Failure
-  | TrustRefusal;
+  | TrustRefusal
+  | TabLimitRefusal;
 
 export type CloseResult =
   { ok: true; kept?: string; damaged?: string } | Failure;
+
+/** A peer's tab: its own worktree on `branch` from `startPoint`, on `model`,
+ * in its agent's read-only mode (a review) or full bypass (a build). */
+export interface TabOptions {
+  model?: string;
+  readOnly: boolean;
+  dangerous: boolean;
+  /** the label of the session that opened the peer */
+  peerOf: string;
+  branch: string;
+  /** the opener's HEAD commit sha */
+  startPoint: string;
+}
 
 export interface SendOptions {
   session?: string;
@@ -151,6 +240,25 @@ export interface SendOptions {
   label?: string;
   // the fresh session's agent; ignored without `fresh`
   agent?: AgentId;
+  // the fresh session's Claude model; refused without `fresh`
+  model?: string;
+  // a send to the main tab clears it first unless this continues the last task
+  followUp?: boolean;
+}
+
+const MODEL_ERROR = `model must be one of ${CLAUDE_MODELS.join(", ")}`;
+
+// the model reaches the command line, so only a listed alias passes
+function modelRefusal(
+  model: string | undefined,
+  agent: AgentId | undefined,
+): Failure | null {
+  if (model === undefined) return null;
+  if (agent && agent !== "claude")
+    return { ok: false, error: "model applies to Claude sessions only" };
+  if (!(CLAUDE_MODELS as readonly string[]).includes(model))
+    return { ok: false, error: MODEL_ERROR };
+  return null;
 }
 
 // the trust prompt opens on "No, exit": Down moves to "Yes", Enter confirms
@@ -159,6 +267,19 @@ const KEY_GAP_MS = 80;
 // A prompt over 1024 bytes reaches the TUI in 1024-byte pieces, and a busy TUI
 // can keep only the last piece.
 const MAX_PLAIN_BYTES = 1024;
+
+/** Types a prompt and submits it: the CR goes as its own write a beat
+ * later, since one chunk is read as a paste and a CR inside it is a newline.
+ * False when the session has no terminal. */
+export function submitPrompt(
+  write: (key: string, data: string) => boolean,
+  key: string,
+  prompt: string,
+): boolean {
+  if (!write(key, sendPayload(prompt))) return false;
+  setTimeout(() => write(key, "\r"), KEY_GAP_MS);
+  return true;
+}
 
 /** The bytes to write for a prompt. A paste block has an explicit end marker,
  * so it does not depend on how the TUI reads the pieces. A short single line
@@ -191,14 +312,19 @@ export const WATCH_MAX_S = 300;
  * watching. Past the cap the oldest goes. */
 export const QUEUE_MAX = 50;
 
-type Finish = {
+/** "quiet" is a session that went silent without a turn ending. */
+export type FinishEnd = TurnEnd | "quiet";
+
+export interface Finish {
   workspace: string;
   session: string;
   topic?: string;
   message: string;
-  ended: TurnEnd;
+  ended: FinishEnd;
   error?: string;
-};
+  /** Doc gates that auto mode approved during this turn. */
+  autoApproved?: ApprovedGate[];
+}
 
 export type WatchResult = Finish | { timeout: true };
 
@@ -245,9 +371,28 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     list
       .map((s) => {
         const topic = topicOf(ws.id, s.key);
-        return topic ? `${s.label} (${topic})` : s.label;
+        return topic && topic !== s.label ? `${s.label} (${topic})` : s.label;
       })
       .join(", ");
+
+  async function tabLimitRefusal(
+    ws: Workspace,
+  ): Promise<TabLimitRefusal | null> {
+    const [counted, limit] = await Promise.all([
+      countedTabs(deps.sessionsOf(ws.id), deps.hasPty, (s) =>
+        deps.worktreeMerged(ws.rootPath, s.cwd),
+      ),
+      deps.maxTabs(),
+    ]);
+    if (counted.length < limit) return null;
+    return {
+      ok: false,
+      atLimit: true,
+      limit,
+      labels: counted,
+      error: `at the tab limit (${limit}) in ${ws.name}: ${counted.join(", ")} — queue it and send it after a finish`,
+    };
+  }
 
   // the live non-main sessions a tab name is judged against: the same set the
   // tab strip uses, so a spoken name and a shown name agree
@@ -282,8 +427,71 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   // delegate finishes. One shared queue is correct because the topology
   // guarantees one watcher: mcp-install writes .mcp.json into the isSelf
   // workspace only. No cursor to thread, no per-caller state.
-  const queue: Finish[] = [];
+  const queue: Finish[] = [...(deps.initialQueue ?? [])];
+  // every change to the queue goes through here, so the saved copy never lags
+  const changeQueue = (change: (q: Finish[]) => void): void => {
+    change(queue);
+    deps.saveQueue?.([...queue]);
+  };
   let waiter: ((f: Finish) => void) | null = null;
+  // finishes watch has handed out since the main agent's turn last ended; a
+  // turn that read none cannot be the one that was meant to drain the queue
+  let handedOut = 0;
+  // sends still waiting on their finish, one per session; quietSince is when
+  // the session was first seen quiet, null while it is working or not yet seen
+  const awaitingFinish = new Map<
+    string,
+    { workspaceId: string; label: string; quietSince: number | null }
+  >();
+  // gates auto mode approved, per session, until that session's finish carries them
+  const autoApproved = new Map<string, ApprovedGate[]>();
+  const forgetSend = (key: string): void => {
+    awaitingFinish.delete(key);
+    autoApproved.delete(key);
+  };
+
+  // hands a finish to the parked watcher, else queues it and nudges the main
+  // agent. A parked waiter never reaches the nudge, so a finish wakes the
+  // agent exactly one way.
+  function deliverFinish(finish: Finish): void {
+    if (waiter) {
+      const w = waiter;
+      waiter = null;
+      handedOut++;
+      w(finish);
+      return;
+    }
+    changeQueue((q) => {
+      q.push(finish);
+      if (q.length > QUEUE_MAX) q.shift();
+    });
+    // Nobody is parked, so nothing would read the queue on its own — a
+    // Claude Code session at an idle prompt does not act. The nudge is what
+    // starts the turn that drains it.
+    deps.nudgeMain(finish.workspace, finish.topic ?? finish.session);
+  }
+
+  // resolves a delegate sessionKey to the workspace/session/topic fields a
+  // Finish carries; null for unknown workspaces or the orchestrator itself
+  function finishTarget(
+    sessionKey: string,
+  ): Pick<Finish, "workspace" | "session" | "topic"> | null {
+    const all = deps.getWorkspaces();
+    const { workspaceId, label } = parseSessionKey(
+      sessionKey,
+      all.map((w) => w.id),
+    );
+    const ws = all.find((w) => w.id === workspaceId);
+    // the orchestrator waking on its own turn ending is a loop with itself
+    if (!ws || ws.isSelf) return null;
+    const siblings = tabSiblings(ws.id);
+    const own = siblings.find((r) => r.key === sessionKey);
+    return {
+      workspace: ws.name,
+      session: label,
+      ...(own?.topic ? { topic: shownName(own, siblings) } : {}),
+    };
+  }
 
   // the workspace a tool names, minus the orchestrator itself: self-send is
   // the one loop the one-orchestrator topology can't rule out
@@ -379,21 +587,14 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     if (row?.ended === "question") {
       return "waiting on your answer to its question";
     }
+    // the menu's panel and any held prompt end with the session
+    if (resumeMenus.has(key)) {
+      return "waiting on your answer to its resume question";
+    }
     if (deps.hasPendingInput(key) || deps.hasDraft(key)) {
       return "holding unsent text";
     }
     return null;
-  }
-
-  function capError(ws: Workspace): Failure {
-    const live = liveSessions(ws);
-    const rows = live
-      .map((s) => `${s.label} (${sessionKind(s.key, ws.id)})`)
-      .join(", ");
-    return {
-      ok: false,
-      error: `${ws.name} has ${live.length} sessions: ${rows} — ask the user which to close`,
-    };
   }
 
   // An agent's trust question takes Enter as its answer, so no prompt may be
@@ -405,16 +606,72 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   ): Failure {
     return {
       ok: false,
-      error: `${ws.name}'s ${AGENT_LABELS[agentById(agent).id]} session "${label}" shows its trust question — ask the user to answer it in the terminal, then send again`,
+      error: `${ws.name}'s ${AGENT_LABELS[agentById(agent).id]} session "${label}" shows its trust question — ask the user in the question panel whether they trust ${ws.rootPath} for ${AGENT_LABELS[agentById(agent).id]}, then call jarvis_trust with agent: "${agentById(agent).id}", session: "${label}" and accept`,
     };
   }
 
   // the agent's own trust list for the folder; null for an agent whose trust
   // prompt Claude Code's record answers
-  const agentTrust = (agent: AgentId | undefined, cwd: string) =>
+  const agentTrust = (
+    agent: AgentId | undefined,
+    cwd: string,
+    launch: TrustLaunch,
+  ) =>
     agentById(agent).features.trustCheck
       ? Promise.resolve(null)
-      : deps.agentTrusted(agent, cwd);
+      : deps.agentTrusted(agent, cwd, launch);
+  const peerTrustAsk = (name: string, root: string, agentName: string) =>
+    `${name} was not opened — ${root} is not trusted for ${agentName}. Ask the user with AskUserQuestion (header "${TRUST_HEADER}", question "${trustQuestion(root)}", options "${TRUST_YES}" and "${TRUST_NO}", neither marked recommended), then call peer_trust with agent "antigravity" and accept true only on "${TRUST_YES}", then call peer_open again. If several peers were refused, ask once.`;
+  const launchOf = (s: SessionInfo): TrustLaunch => ({
+    dangerous: s.dangerous === true,
+    readOnly: s.readOnly === true,
+  });
+
+  // An agent with its own trust list is trusted by writing the repo root to
+  // that list; no key is typed into its question. A session stuck on the
+  // question is closed on either answer, so a fresh launch reads the list.
+  async function trustAgentRoot(
+    ws: Workspace,
+    agent: AgentId,
+    accept: boolean,
+    s: SessionInfo | undefined,
+  ): Promise<SendResult> {
+    const name = AGENT_LABELS[agentById(agent).id];
+    const stuck =
+      s !== undefined &&
+      (await agentTrust(agent, s.cwd, launchOf(s))) === false;
+    let note = `declined — nothing was written to ${name}'s trusted folders`;
+    if (accept) {
+      const wrote = await deps.trustRoot(agent, ws.rootPath);
+      if (wrote === null)
+        return { ok: false, error: `${name} keeps no trusted-folder list` };
+      if (!wrote.ok)
+        return {
+          ok: false,
+          error: `could not trust ${ws.rootPath} for ${name}: ${wrote.error}`,
+        };
+      note = wrote.already
+        ? `${ws.rootPath} is already trusted for ${name}`
+        : `trusted ${ws.rootPath} for ${name} — launch again`;
+    }
+    if (!stuck) return { ok: true, note };
+    // a turn in flight is never cut off; a tab on its trust question reads
+    // as asking, blocked or idle, never working
+    if (sessionKind(s.key, ws.id) === "working")
+      return {
+        ok: true,
+        note: `${note}; its session "${s.label}" is working, so nothing was closed`,
+      };
+    const out = await deps.close(s.key);
+    if (!out.ok)
+      return {
+        ok: true,
+        note: `${note}; its session "${s.label}" could not be closed — ask the user to close it`,
+      };
+    forgetSend(s.key);
+    note += `; its session "${s.label}" was closed`;
+    return { ok: true, note };
+  }
 
   function launchFailure(ws: Workspace, error: string | undefined): Failure {
     const start = `${ws.name}'s session failed to start`;
@@ -445,22 +702,44 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     topic = "",
     resumeId?: string,
     agent?: AgentId,
+    tab?: TabOptions,
+    model?: string,
+    unique?: boolean,
+    awaitHook = false,
   ) {
-    const out = await deps.launch(ws, label, resumeId, agent);
+    const out = await deps.launch(
+      ws,
+      label,
+      resumeId,
+      agent,
+      tab,
+      model,
+      unique,
+    );
     if (!out.ok || !out.key) {
-      if (out.error === "cap") return capError(ws);
       return launchFailure(ws, out.error);
     }
-    if (topic) deps.nameSession(out.key, topic);
+    if (topic) deps.nameSession(out.key, out.label ?? topic);
     // The spawn is synchronous and PTY output arrives as I/O callbacks, which
     // cannot run before this continuation: the waiter exists before the first
     // chunk, as the settle needs.
     const quiet = deps.waitQuiet(out.key);
+    const start =
+      awaitHook && agentById(agent).id === "claude"
+        ? {
+            wait: deps.waitStarted(out.key),
+            deadline: Date.now() + LAUNCH_SETTLE_DEADLINE_MS,
+          }
+        : undefined;
     const folder = out.worktree ?? ws.rootPath;
     const trusted = agentById(agent).features.trustCheck
       ? await deps.isTrusted(folder)
       : null;
-    if ((await agentTrust(agent, folder)) === false) {
+    const launch = {
+      dangerous: tab?.dangerous ?? false,
+      readOnly: tab?.readOnly ?? false,
+    };
+    if ((await agentTrust(agent, folder, launch)) === false) {
       const session = out.label ?? "";
       const refusal: TrustRefusal = {
         ...agentTrustError(ws, agent, session),
@@ -477,7 +756,34 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       worktree: out.worktree,
       trustPrompt: trusted === false ? folder : undefined,
       settled,
+      start,
     };
+  }
+
+  // Waits for a new Claude tab's first hook within its launch budget, then
+  // polls until the TUI is quiet for SETTLE_MS (or past the budget, allowing
+  // up to 3 s after a late hook). Never closes the tab.
+  async function awaitStart(
+    key: string,
+    start: { wait: Promise<boolean>; deadline: number },
+  ): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timed = new Promise<false>((resolve) => {
+      timer = setTimeout(
+        () => resolve(false),
+        Math.max(0, start.deadline - Date.now()),
+      );
+    });
+    const heard = await Promise.race([start.wait, timed]);
+    clearTimeout(timer);
+    if (!heard) return false;
+    const limit = Math.max(start.deadline, Date.now() + 3000);
+    while (deps.msSinceOutput(key) < SETTLE_MS && Date.now() < limit) {
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, Math.min(100, Math.max(0, limit - Date.now()))),
+      );
+    }
+    return true;
   }
 
   // A fresh session has no history, so only a send to a live one can hit the
@@ -573,16 +879,115 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     if (!deps.write(key, sendPayload(prompt))) return false;
     deps.markDelegated(key, by);
     deps.noteDelivered(key);
+    // a slash command ends with no finish of its own, so it is not awaited
+    if (commandWord(prompt) === null) {
+      const { workspaceId, label } = parseSessionKey(
+        key,
+        deps.getWorkspaces().map((w) => w.id),
+      );
+      awaitingFinish.set(key, { workspaceId, label, quietSince: null });
+    }
     // Claude Code's TUI treats one arriving chunk as a paste, so a trailing
     // "\r" lands as a newline in the composer instead of submitting. Send the
     // CR as its own write a beat later, after the end marker of a paste block —
-    // indistinguishable from typing Enter.
-    // ponytail: fixed 80ms, not a prompt-ready probe — bump if a busy TUI misses it
-    // ponytail: send has already returned by the time the CR lands, so a session
-    // that dies inside the 80ms leaves the prompt unsubmitted and only surfaces
-    // as the delegate going stale in jarvis_list. Await delivery if that bites.
+    // indistinguishable from typing Enter. deliverConfirmed watches for the
+    // submit hook and presses Enter again when it does not come.
     setTimeout(() => deps.write(key, "\r"), KEY_GAP_MS);
     return true;
+  }
+
+  // Delivers a prompt and, for a non-slash prompt in a session whose hooks
+  // are heard, waits for its submit hook, pressing Enter again when it does
+  // not come. The wait registers before the write so the hook cannot slip past.
+  // Null means the write failed; no `submitted` means nothing could confirm.
+  async function deliverConfirmed(
+    key: string,
+    prompt: string,
+  ): Promise<{ submitted?: boolean } | null> {
+    const { workspaceId } = parseSessionKey(
+      key,
+      deps.getWorkspaces().map((w) => w.id),
+    );
+    // a prompt typed into a working session is queued, so no submit hook follows
+    const submitted =
+      commandWord(prompt) === null &&
+      sessionKind(key, workspaceId) !== "working"
+        ? deps.waitSubmit(key)
+        : null;
+    if (!deliver(key, prompt)) return null;
+    if (!submitted) return {};
+    return {
+      submitted: await confirmSubmit({
+        submitted,
+        canPress: () => {
+          const kind = sessionKind(key, workspaceId);
+          return (
+            deps.hasPty(key) &&
+            !deps.hasPendingInput(key) &&
+            kind !== "asking" &&
+            kind !== "blocked" &&
+            kind !== "working"
+          );
+        },
+        pressEnter: () => deps.write(key, "\r"),
+      }),
+    };
+  }
+
+  // Delivers to a session that has just gone quiet. A slash command's wait
+  // starts before the write so it sees the command run. Null means the
+  // session ended before the prompt.
+  async function deliverOpened(
+    key: string,
+    prompt: string,
+  ): Promise<{ finished?: boolean; submitted?: boolean } | null> {
+    const command = commandWord(prompt);
+    const ran = command ? deps.waitCommand(key, command) : null;
+    if (!deps.hasPty(key)) return null;
+    const delivered = await deliverConfirmed(key, prompt);
+    if (!delivered) return null;
+    return ran ? { finished: await ran } : delivered;
+  }
+
+  // prompts a resumed session keeps until the user answers its resume menu
+  // session key → the prompt and its workspace id
+  const heldPrompts = new Map<
+    string,
+    { workspaceId: string; prompt: string }
+  >();
+  // session key → the token of the release waiting on that session's quiet.
+  // The session's end removes it, so a new session opened on the same key
+  // while the release waits never receives the old prompt.
+  const releases = new Map<string, symbol>();
+
+  // A held prompt goes in once the answered menu has redrawn, under the same
+  // checks as a send to a live session: it never lands on the user's typed
+  // text or as the Enter of an open prompt. A quiet that missed its deadline
+  // still releases, since a summary resume can run past it.
+  async function releaseHeld(
+    workspaceId: string,
+    key: string,
+    prompt: string,
+  ): Promise<void> {
+    const token = Symbol(key);
+    releases.set(key, token);
+    await deps.waitQuiet(key);
+    const current = releases.get(key) === token;
+    if (current) releases.delete(key);
+    const kind = sessionKind(key, workspaceId);
+    const reason =
+      !current || !deps.hasPty(key)
+        ? "the session ended"
+        : deps.hasPendingInput(key)
+          ? "the session holds text the user has not sent"
+          : kind === "asking" || kind === "blocked"
+            ? `the session is ${kind}`
+            : null;
+    if (reason !== null || !deliver(key, prompt)) {
+      console.error(
+        `[orchestrate] held prompt for ${key} not sent: ${reason ?? "the session ended"}`,
+      );
+    }
   }
 
   const orchestrator = {
@@ -641,6 +1046,12 @@ export function createOrchestrator(deps: OrchestrateDeps) {
             call: own?.call ?? "",
             live: true,
             agent: s.agent ?? "claude",
+            ...(!s.agent || s.agent === "claude"
+              ? s.model
+                ? { model: s.model }
+                : {}
+              : {}),
+            ...(s.peerOf ? { peerOf: s.peerOf } : {}),
             ...endingOf(own),
           };
         });
@@ -650,10 +1061,22 @@ export function createOrchestrator(deps: OrchestrateDeps) {
 
     /** A key the user typed into a session, from the terminal or the panel. */
     resumeMenuKeyed(key: string, data: string): void {
-      if (!ARROWS.has(data)) closeResumeMenu(key);
+      if (ARROWS.has(data)) return;
+      closeResumeMenu(key);
+      const held = heldPrompts.get(key);
+      heldPrompts.delete(key);
+      if (held) void releaseHeld(held.workspaceId, key, held.prompt);
+    },
+
+    /** While the resume menu may be open, a key picks a row rather than
+     * typing into the composer. */
+    resumeMenuOpen(key: string): boolean {
+      return resumeMenus.has(key);
     },
 
     resumeMenuEnded(key: string): void {
+      heldPrompts.delete(key);
+      releases.delete(key);
       closeResumeMenu(key);
     },
 
@@ -669,15 +1092,35 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       if (!String(prompt ?? "").trim()) {
         return { ok: false, error: "empty prompt" };
       }
+      const refused = modelRefusal(
+        opts.model,
+        opts.fresh ? opts.agent : undefined,
+      );
+      if (refused) return refused;
+      if (opts.model !== undefined && !opts.fresh) {
+        return {
+          ok: false,
+          error:
+            "model applies only to a new session (fresh: true or jarvis_launch)",
+        };
+      }
       if (opts.fresh) {
-        // the key keeps the next free number; the label only titles the tab
-        const word = ws.isScratch ? "" : topicWord(opts.label ?? "", ws.name);
+        const atLimit = await tabLimitRefusal(ws);
+        if (atLimit) return atLimit;
+        // the word names the session, its worktree folder and its tab; a
+        // word already in use gets a number suffix
+        const found = ws.isScratch ? "" : topicWord(opts.label ?? "", ws.name);
+        const word = found === MAIN_LABEL ? "" : found;
         const opened = await open(
           ws,
-          undefined,
-          word === MAIN_LABEL ? "" : word,
+          word || undefined,
+          word,
           undefined,
           opts.agent,
+          undefined,
+          opts.model,
+          Boolean(word),
+          true,
         );
         if (!opened.ok) return opened;
         const where = {
@@ -693,18 +1136,30 @@ export function createOrchestrator(deps: OrchestrateDeps) {
             error: `${ws.name}'s new session "${opened.session}" did not settle — prompt not sent`,
           };
         }
-        const command = commandWord(prompt);
-        const ran = command ? deps.waitCommand(opened.key, command) : null;
-        if (!deps.hasPty(opened.key) || !deliver(opened.key, prompt)) {
+        if (opened.start && !(await awaitStart(opened.key, opened.start))) {
+          return {
+            ok: false,
+            error: `${ws.name}'s new session "${opened.session}" did not start: the tab ended or no hook was heard within 20 s — prompt not sent`,
+          };
+        }
+        const sent = await deliverOpened(opened.key, prompt);
+        if (!sent) {
           return {
             ok: false,
             error: `${ws.name}'s new session "${opened.session}" ended before the prompt`,
           };
         }
-        return { ok: true, ...where, ...(ran ? { finished: await ran } : {}) };
+        return { ok: true, ...where, ...sent };
       }
       const s = pickSession(ws, opts.session);
       if ("ok" in s) return s;
+      // its finish goes to its opener, and the prompt would lack the read-only rule
+      if (s.peerOf) {
+        return {
+          ok: false,
+          error: `${s.label} is a review peer of ${s.peerOf}; it answers only its opener`,
+        };
+      }
       // a send would append to the user's half-typed text
       if (deps.hasPendingInput(s.key)) {
         return {
@@ -718,7 +1173,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           error: `${ws.name}'s session "${s.label}" may be showing Claude Code's resume menu — ask the user to answer it, or send with fresh: true`,
         };
       }
-      if ((await agentTrust(s.agent, s.cwd)) === false)
+      if ((await agentTrust(s.agent, s.cwd, launchOf(s))) === false)
         return agentTrustError(ws, s.agent, s.label);
       // the Enter would pick an option in the open prompt
       const kind = sessionKind(s.key, ws.id);
@@ -743,8 +1198,59 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         }
       }
       const command = commandWord(prompt);
+      // a new task starts on a clean context; a follow-up keeps the one it has
+      if (
+        command === null &&
+        !opts.followUp &&
+        s.label === MAIN_LABEL &&
+        (s.agent === undefined || s.agent === "claude")
+      ) {
+        if (kind === "working") {
+          return {
+            ok: false,
+            error: `${ws.name}'s main tab is working — send with fresh: true, or followUp: true to queue on it`,
+          };
+        }
+        const cleared = deps.waitCommand(s.key, "/clear");
+        if (!deliver(s.key, "/clear")) {
+          return {
+            ok: false,
+            error: `${ws.name}'s session ended before delivery`,
+          };
+        }
+        if (!(await cleared)) {
+          return {
+            ok: false,
+            error: `/clear on ${ws.name}'s main tab had not finished — task not sent; check the tab`,
+          };
+        }
+        // the redrawn composer must be reading before the task is typed
+        await deps.waitQuiet(s.key);
+        // the wait can run long enough for the tab to end or the user to act
+        const clearedNote = " (the tab was cleared; the task was not sent)";
+        if (!deps.hasPty(s.key)) {
+          return {
+            ok: false,
+            error: `${ws.name}'s session ended before delivery${clearedNote}`,
+          };
+        }
+        if (deps.hasPendingInput(s.key)) {
+          return {
+            ok: false,
+            error: `${ws.name}'s session "${s.label}" has text the user has not sent — send with fresh: true instead${clearedNote}`,
+          };
+        }
+        const after = sessionKind(s.key, ws.id);
+        if (after === "asking" || after === "blocked") {
+          return {
+            ok: false,
+            error: `${ws.name}'s session "${s.label}" is ${after}, waiting on the user — ask them to answer it, or send with fresh: true${clearedNote}`,
+          };
+        }
+      }
       const ran = command ? deps.waitCommand(s.key, command) : null;
-      if (!deliver(s.key, prompt)) {
+      const confirmed = await deliverConfirmed(s.key, prompt);
+      if (!confirmed) {
         return {
           ok: false,
           error: `${ws.name}'s session ended before delivery`,
@@ -757,7 +1263,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         ok: true,
         session: s.label,
         ...(s.worktree ? { worktree: s.cwd } : {}),
-        ...(ran ? { finished: await ran } : {}),
+        ...(ran ? { finished: await ran } : confirmed),
       };
     },
 
@@ -768,9 +1274,14 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       label?: string,
       resume = false,
       agent?: AgentId,
+      prompt?: string,
+      model?: string,
     ): Promise<LaunchResult> {
       const ws = delegate(target);
       if ("ok" in ws) return ws;
+      // a resume reopens a Claude conversation, so its agent is Claude
+      const refused = modelRefusal(model, resume ? undefined : agent);
+      if (refused) return refused;
       const cleaned = cleanLabel(String(label ?? "")) || undefined;
       // session keys compare against MAIN_LABEL exactly, so any case of
       // "main" is normalised before it reaches deps.launch
@@ -818,6 +1329,11 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           error: `${ws.name} already has a live session "${wanted}" — jarvis_send to it`,
         };
       }
+      if (!resume) {
+        const atLimit = await tabLimitRefusal(ws);
+        if (atLimit) return atLimit;
+      }
+      const task = String(prompt ?? "").trim() ? String(prompt) : "";
       // a resume reopens a Claude conversation, so it ignores agent
       const opened = await open(
         ws,
@@ -825,16 +1341,123 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         "",
         resumeId,
         resume ? undefined : agent,
+        undefined,
+        model,
+        undefined,
+        Boolean(task),
       );
       if (!opened.ok) return opened;
-      if (resumeId && (await deps.resumeMenuLikely(opened.key, resumeId)))
-        askResumeMenu(ws.id, opened.key);
-      return {
-        ok: true,
+      const menu = Boolean(
+        resumeId && (await deps.resumeMenuLikely(opened.key, resumeId)),
+      );
+      if (menu) askResumeMenu(ws.id, opened.key);
+      const where = {
+        ok: true as const,
         session: opened.session,
         ...(opened.worktree ? { worktree: opened.worktree } : {}),
-        ...(opened.trustPrompt ? { trustPrompt: opened.trustPrompt } : {}),
       };
+      // the trust question is open, and an Enter would answer it
+      if (opened.trustPrompt) {
+        return {
+          ...where,
+          trustPrompt: opened.trustPrompt,
+          ...(task ? { sent: false as const } : {}),
+        };
+      }
+      // the release waits for quiet itself, so a held prompt needs no settle
+      if (menu && task) {
+        heldPrompts.set(opened.key, { workspaceId: ws.id, prompt: task });
+        return { ...where, held: true };
+      }
+      // text written before raw mode is dropped
+      if (!opened.settled) {
+        return {
+          ok: false,
+          error: `${ws.name}'s session "${opened.session}" did not settle — ${task ? "prompt not sent" : "not ready"}`,
+        };
+      }
+      if (!task) return where;
+      if (opened.start && !(await awaitStart(opened.key, opened.start))) {
+        return {
+          ok: false,
+          error: `${ws.name}'s session "${opened.session}" did not start: the tab ended or no hook was heard within 20 s — prompt not sent`,
+        };
+      }
+      const sent = await deliverOpened(opened.key, task);
+      if (!sent) {
+        return {
+          ok: false,
+          error: `${ws.name}'s session "${opened.session}" ended before the prompt`,
+        };
+      }
+      return { ...where, ...sent };
+    },
+
+    /** Opens a peer's tab and waits for it to settle. A tab left on
+     * a trust question or that never settled is closed, since nothing may be
+     * typed into it. */
+    async openPeer(
+      ws: Workspace,
+      label: string,
+      agent: AgentId,
+      tab: TabOptions,
+    ): Promise<{ ok: true; key: string } | Failure> {
+      const agentName = AGENT_LABELS[agentById(agent).id];
+      const name = `${ws.name}'s ${agentName} peer "${label}"`;
+      if (
+        agent === "antigravity" &&
+        (await agentTrust(agent, ws.rootPath, {
+          dangerous: tab.dangerous ?? false,
+          readOnly: tab.readOnly ?? false,
+        })) === false
+      ) {
+        return {
+          ok: false,
+          error: peerTrustAsk(name, ws.rootPath, agentName),
+        };
+      }
+      const opened = await open(
+        ws,
+        label,
+        "",
+        undefined,
+        agent,
+        tab,
+        undefined,
+        undefined,
+        true,
+      );
+      if (!opened.ok) {
+        // only a trust refusal leaves the tab open
+        const left = "session" in opened ? opened.session : undefined;
+        if (typeof left !== "string") return opened;
+        // a new worktree holds nothing beyond its start point
+        await deps.close(sessionKey(ws.id, left), tab.startPoint);
+        return {
+          ok: false,
+          error: peerTrustAsk(name, ws.rootPath, agentName),
+        };
+      }
+      const refusal = opened.trustPrompt
+        ? `${name} stopped on its trust question — ${opened.trustPrompt} is not trusted for ${agentName}. Tell the user; the main agent can trust it with jarvis_trust. Then call peer_open again.`
+        : !opened.settled
+          ? `${name} did not settle`
+          : null;
+      if (refusal !== null) {
+        await deps.close(opened.key, tab.startPoint);
+        return { ok: false, error: refusal };
+      }
+      if (opened.start && !(await awaitStart(opened.key, opened.start))) {
+        // a tab the user closed is already closing; closing again races worktree removal
+        if (deps.sessionsOf(ws.id).some((s) => s.key === opened.key)) {
+          await deps.close(opened.key, tab.startPoint);
+        }
+        return {
+          ok: false,
+          error: `${name} did not start: the tab ended or no hook was heard within 20 s`,
+        };
+      }
+      return { ok: true, key: opened.key };
     },
 
     /** Ends a session the user named. A turn in flight is never cut off:
@@ -858,6 +1481,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         };
       }
       const out = await deps.close(s.key);
+      // a close someone asked for is not a session that went quiet
+      if (out.ok) forgetSend(s.key);
       return {
         ok: true,
         ...(out.kept ? { kept: out.kept } : {}),
@@ -870,9 +1495,14 @@ export function createOrchestrator(deps: OrchestrateDeps) {
      * `turnEnded` is for the session whose own Stop asked for the check. */
     async closeIfIdle(key: string, turnEnded = false): Promise<boolean> {
       if (idleCloseRefusal(key, turnEnded) !== null) return false;
-      await deps.close(key);
+      const out = await deps.close(key);
+      if (out.ok) forgetSend(key);
       return true;
     },
+
+    /** Drops the send a session still owes a finish for. A deliberate close
+     * calls it: a tab someone closed has not gone quiet. */
+    forgetSend,
 
     /** Answers a new session's folder-trust prompt with the user's choice.
      * Keys go in only while Claude Code's config still says untrusted, so they
@@ -881,16 +1511,22 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       target: string,
       accept: boolean,
       session?: string,
+      agent?: AgentId,
     ): Promise<SendResult> {
       const ws = delegate(target);
       if ("ok" in ws) return ws;
+      const named = session !== undefined && session.trim() !== "";
+      if (!named && agent !== undefined && agent !== "claude")
+        return trustAgentRoot(ws, agent, accept, undefined);
       const s = pickSession(ws, session);
       if ("ok" in s) return s;
+      if (named && s.agent !== undefined && s.agent !== "claude")
+        return trustAgentRoot(ws, s.agent, accept, s);
       const adapter = agentById(s.agent);
       if (adapter.features.trustCheck === false) {
         return {
           ok: false,
-          error: `${ws.name}'s session "${s.label}" runs ${AGENT_LABELS[adapter.id]}, which answers its own trust question in its terminal`,
+          error: `${ws.name}'s session "${s.label}" runs ${AGENT_LABELS[adapter.id]} — ask the user whether they trust ${ws.rootPath} for ${AGENT_LABELS[adapter.id]}, then call jarvis_trust with agent: "${adapter.id}" and accept`,
         };
       }
       const trusted = await deps.isTrusted(s.cwd);
@@ -928,53 +1564,97 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       return { ok: true };
     },
 
+    noteAutoApproved(sessionKey: string, gates: ApprovedGate[]): void {
+      const noted = autoApproved.get(sessionKey) ?? [];
+      autoApproved.set(sessionKey, [...new Set([...noted, ...gates])]);
+    },
+
     publishFinish(
       sessionKey: string,
       message: string,
       ended: TurnEnd = "finished",
       error?: string,
     ): void {
+      awaitingFinish.delete(sessionKey);
       const text = String(message ?? "").trim();
       if (!text) return;
-      const all = deps.getWorkspaces();
-      const { workspaceId, label } = parseSessionKey(
-        sessionKey,
-        all.map((w) => w.id),
-      );
-      const ws = all.find((w) => w.id === workspaceId);
-      // the orchestrator waking on its own turn ending is a loop with itself
-      if (!ws || ws.isSelf) return;
-      const siblings = tabSiblings(ws.id);
-      const own = siblings.find((r) => r.key === sessionKey);
+      const target = finishTarget(sessionKey);
+      if (!target) return;
+      const gates = autoApproved.get(sessionKey);
       const finish: Finish = {
-        workspace: ws.name,
-        session: label,
-        ...(own?.topic ? { topic: shownName(own, siblings) } : {}),
+        ...target,
         message: text,
         ended,
         ...(error ? { error } : {}),
+        ...(gates?.length ? { autoApproved: gates } : {}),
       };
-      if (waiter) {
-        const w = waiter;
-        waiter = null;
-        w(finish);
-        return;
+      autoApproved.delete(sessionKey);
+      deliverFinish(finish);
+    },
+
+    publishQuestion(p: AskPrompt): void {
+      const target = finishTarget(p.sessionKey);
+      if (!target) return;
+      const parts = [
+        p.summary?.trim() ?? "",
+        ...p.questions.map((q) => {
+          const text = q.question.trim();
+          if (!text) return "";
+          const opts = q.options.map((o) => o.label.trim()).filter(Boolean);
+          return opts.length ? `${text}\nOptions: ${opts.join(", ")}.` : text;
+        }),
+      ].filter(Boolean);
+      const message = parts.join("\n\n");
+      if (!message) return;
+      deliverFinish({ ...target, message, ended: "question" });
+    },
+
+    // Called once a minute: reports a delegate that sent no finish and has sat
+    // quiet for QUIET_MS, since nothing else would ever tell the main agent.
+    checkQuiet(now: number): void {
+      for (const [key, rec] of [...awaitingFinish]) {
+        const row = deps
+          .snapshot()
+          .find((r) => r.workspaceId === rec.workspaceId)
+          ?.sessions.find((s) => s.key === key);
+        const kind = row?.kind ?? "none";
+        const closed = !deps.hasPty(key);
+        // a turn waiting on background work reads idle once the sweep demotes
+        // it, but its finish is still to come
+        const busy =
+          (kind !== "idle" && kind !== "none") || row?.awaitingBackground;
+        if (!closed && busy) {
+          rec.quietSince = null;
+          continue;
+        }
+        if (rec.quietSince === null) {
+          rec.quietSince = now;
+          continue;
+        }
+        if (now - rec.quietSince < QUIET_MS) continue;
+        awaitingFinish.delete(key);
+        const ws = deps.getWorkspaces().find((w) => w.id === rec.workspaceId);
+        if (!ws) continue;
+        const minutes = Math.round((now - rec.quietSince) / 60000);
+        deliverFinish({
+          workspace: ws.name,
+          session: rec.label,
+          ended: "quiet",
+          message: `No finish ${minutes} minutes after the last send; the session ${closed ? "has closed" : "is idle"}.`,
+        });
       }
-      queue.push(finish);
-      if (queue.length > QUEUE_MAX) queue.shift();
-      // Nobody is parked, so nothing would read the queue on its own — a
-      // Claude Code session at an idle prompt does not act. The nudge is what
-      // starts the turn that drains it. A parked waiter returned above and
-      // never reaches here, so a finish wakes the agent exactly one way.
-      deps.nudgeMain(finish.workspace, finish.topic ?? finish.session);
     },
 
     watch(
       timeoutSeconds = WATCH_DEFAULT_S,
       signal?: AbortSignal,
     ): Promise<WatchResult> {
-      const queued = queue.shift();
-      if (queued) return Promise.resolve(queued);
+      const queued = queue[0];
+      if (queued) {
+        changeQueue((q) => q.shift());
+        handedOut++;
+        return Promise.resolve(queued);
+      }
       const secs = Math.min(
         Math.max(Number(timeoutSeconds) || WATCH_DEFAULT_S, 1),
         WATCH_MAX_S,
@@ -999,7 +1679,23 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       });
     },
 
-    say(text: string): SendResult {
+    // A nudge types one prompt, so a second queued finish waits for another.
+    // Nudge again only if this turn read a finish: a turn that read none and
+    // still left the queue full would otherwise nudge forever.
+    mainTurnEnded(): void {
+      const read = handedOut > 0;
+      handedOut = 0;
+      const next = queue[0];
+      if (read && next)
+        deps.nudgeMain(next.workspace, next.topic ?? next.session);
+    },
+
+    nudgeIfQueued(): void {
+      const next = queue[0];
+      if (next) deps.nudgeMain(next.workspace, next.topic ?? next.session);
+    },
+
+    say(text: string): SayResult {
       const t = String(text ?? "").trim();
       if (!t) return { ok: false, error: "empty text" };
       if (t.length > MAX_SAY)
@@ -1008,6 +1704,14 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           error: `text is ${t.length} characters — the cap is ${MAX_SAY}; speak a summary, not the output`,
         };
       if (!deps.say(t))
+        return { ok: false, error: "no JARVIS window is listening" };
+      return { ok: true, muted: !deps.voiceOn() };
+    },
+
+    async preview(path: string): Promise<SendResult> {
+      const read = await readTextFile(path);
+      if (!read.ok) return { ok: false, error: read.error };
+      if (!deps.previewPath(path))
         return { ok: false, error: "no JARVIS window is listening" };
       return { ok: true };
     },

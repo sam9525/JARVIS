@@ -10,9 +10,14 @@ import { parseTodos } from "../../src/main/todos";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
+// jsdom lays nothing out and has no scrollIntoView
+const scrollIntoView = vi.fn();
+HTMLElement.prototype.scrollIntoView = scrollIntoView;
+
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
+  scrollIntoView.mockClear();
   container = document.createElement("div");
   document.body.appendChild(container);
   act(() => {
@@ -66,67 +71,60 @@ const $ = (sel: string) => container.querySelector(sel) as HTMLElement;
 const $$ = (sel: string) =>
   [...container.querySelectorAll(sel)] as HTMLElement[];
 const rows = () => $$('[data-testid="todo-row"]');
-describe("TodoPanel growth", () => {
-  // jsdom lays nothing out, so the box sizes are stubbed on the prototype
-  const stub = (client: number, scroll: number) => {
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
-      client,
+describe("TodoPanel content height", () => {
+  // jsdom lays nothing out: a section is 10px plus 20px per row
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return (
+          10 + 20 * this.querySelectorAll('[data-testid="todo-row"]').length
+        );
+      },
     );
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(
-      scroll,
-    );
-  };
+  });
   afterEach(() => vi.restoreAllMocks());
-  const mount = (onOverflow: (px: number) => void) =>
+  const mount = (todos: TodoList, onContentHeight: (px: number) => void) =>
     act(() =>
       root.render(
         <TodoPanel
-          list={list}
+          list={todos}
           projects={[]}
           onOp={ok()}
           onNew={onNew}
           onEdit={onEdit}
-          onOverflow={onOverflow}
+          onContentHeight={onContentHeight}
         />,
       ),
     );
 
-  it("asks for the missing height when the list overflows", () => {
-    stub(200, 260);
-    const onOverflow = vi.fn();
-    mount(onOverflow);
-    expect(onOverflow).toHaveBeenCalledWith(60);
+  it("reports a smaller height when a task is removed", () => {
+    const report = vi.fn();
+    mount(parseTodos("- [ ] a\n- [ ] b\n- [ ] c\n"), report);
+    const first = report.mock.calls.at(0)![0];
+    mount(parseTodos("- [ ] a\n"), report);
+    expect(report.mock.calls.at(-1)![0]).toBeLessThan(first);
   });
 
-  it("asks for nothing when the list fits, or the box is not laid out", () => {
-    const fits = vi.fn();
-    stub(200, 200);
-    mount(fits);
-    const hidden = vi.fn();
-    stub(0, 260);
-    mount(hidden);
-    expect(fits).not.toHaveBeenCalled();
-    expect(hidden).not.toHaveBeenCalled();
+  it("reports room under the last row for the + button", () => {
+    const report = vi.fn();
+    mount(parseTodos("- [ ] a\n"), report);
+    // TO DO is 10 + 20, WORKING and DONE 10 each, plus the 40px clearance
+    expect(report.mock.calls.at(-1)![0]).toBe(90);
   });
 
-  it("asks nothing when only the owner's callback changes, so a resize holds", () => {
-    stub(200, 260);
-    mount(vi.fn());
+  it("reports a larger height when DONE unfolds", () => {
+    const report = vi.fn();
+    mount(parseTodos("- [ ] a\n- [x] b\n- [x] c\n"), report);
+    const folded = report.mock.calls.at(-1)![0];
+    act(() => ($('[data-testid="todo-done"] button') as HTMLElement).click());
+    expect(report.mock.calls.at(-1)![0]).toBeGreaterThan(folded);
+  });
+
+  it("reports nothing new when only the owner's callback changes", () => {
+    mount(list, vi.fn());
     const afterResize = vi.fn();
-    mount(afterResize);
+    mount(list, afterResize);
     expect(afterResize).not.toHaveBeenCalled();
-  });
-
-  it("gives back the height DONE took when it folds again", () => {
-    stub(200, 200);
-    const onOverflow = vi.fn();
-    mount(onOverflow);
-    const doneButton = () =>
-      $('[data-testid="todo-done"] button') as HTMLElement;
-    act(() => doneButton().click());
-    stub(320, 320); // the owner grew the box to fit the done list
-    act(() => doneButton().click());
-    expect(onOverflow).toHaveBeenLastCalledWith(-120);
   });
 });
 
@@ -287,6 +285,18 @@ describe("TodoPanel", () => {
     );
   });
 
+  it("scrolls a refusal into view", async () => {
+    render(vi.fn().mockResolvedValue({ ok: false, error: "stale" }));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    await act(async () =>
+      (rows()[0].querySelector("input") as HTMLElement).click(),
+    );
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(
+      $('[data-testid="todo-error"]'),
+    );
+  });
+
   const drag = (from: HTMLElement, to: HTMLElement) =>
     act(() => {
       from.dispatchEvent(new Event("dragstart", { bubbles: true }));
@@ -383,5 +393,104 @@ describe("TodoPanel", () => {
     )!;
     drag(working, rows()[0]);
     expect(onOp).not.toHaveBeenCalled();
+  });
+});
+
+describe("TodoPanel checks", () => {
+  const withChecks = parseTodos(
+    "- [ ] Ship it 2026-09-27\n  - [ ] one\n  - [x] two\n",
+  );
+  const box = (label: string) =>
+    container.querySelector(
+      `input[aria-label="${label}"]`,
+    ) as HTMLInputElement | null;
+
+  it("shows checks under their task and ticks one", () => {
+    const onOp = ok();
+    render(onOp, withChecks);
+    const one = box("Check: one")!;
+    expect(one.checked).toBe(false);
+    expect(box("Check: two")!.checked).toBe(true);
+    act(() => one.click());
+    expect(onOp).toHaveBeenCalledWith({
+      kind: "check",
+      line: 1,
+      raw: "  - [ ] one",
+    });
+  });
+
+  it("shows the check count", () => {
+    render(ok(), withChecks);
+    expect(
+      container.querySelector('[data-testid="todo-row"]')!.textContent,
+    ).toContain("1/2");
+  });
+
+  it("double-clicking a check does not open the task view", () => {
+    render(ok(), withChecks);
+    const text = [
+      ...container.querySelectorAll('[data-testid="todo-check"] span'),
+    ].find((e) => e.textContent === "one")!;
+    act(() => {
+      text.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    expect(onView).not.toHaveBeenCalled();
+  });
+});
+
+describe("TodoPanel proposals", () => {
+  const proposal = {
+    id: "p1",
+    workspaceId: "ws-jarvis",
+    workspace: "JARVIS",
+    tab: "main",
+    text: "Show closed tabs in Fleet view",
+    proposedAt: 0,
+  };
+  const renderWith = (onAnswerProposal: any) =>
+    act(() =>
+      root.render(
+        <TodoPanel
+          list={list}
+          projects={["JARVIS"]}
+          onOp={ok()}
+          onNew={onNew}
+          onEdit={onEdit}
+          proposals={[proposal]}
+          onAnswerProposal={onAnswerProposal}
+        />,
+      ),
+    );
+  const add = () => $('[data-testid="proposal-add"]') as HTMLButtonElement;
+
+  it("shows the section above TO DO", () => {
+    renderWith(vi.fn().mockResolvedValue({ ok: true }));
+    const text = container.textContent!;
+    expect(text).toContain("PROPOSED");
+    expect(text.indexOf("PROPOSED")).toBeLessThan(text.indexOf("TO DO"));
+  });
+
+  it("a refused answer shows its error under the card", async () => {
+    renderWith(vi.fn().mockResolvedValue({ ok: false, error: "duplicate" }));
+    await act(async () => add().click());
+    expect(container.textContent).toContain("duplicate");
+    expect(add().disabled).toBe(false);
+  });
+
+  it("a rejected answer re-enables the buttons and says the app is unreachable", async () => {
+    let reject!: (e: unknown) => void;
+    const onAnswer = vi.fn(
+      () =>
+        new Promise((_, r) => {
+          reject = r;
+        }),
+    );
+    renderWith(onAnswer);
+    act(() => add().click());
+    expect(onAnswer).toHaveBeenCalledWith("p1", true);
+    expect(add().disabled).toBe(true);
+    await act(async () => reject(new Error("ipc gone")));
+    expect(add().disabled).toBe(false);
+    expect(container.textContent).toContain("could not reach the app");
   });
 });

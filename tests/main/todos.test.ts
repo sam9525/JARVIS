@@ -4,9 +4,11 @@ import path from "node:path";
 import { promises as fs } from "node:fs";
 import {
   applyOp,
+  cleanText,
   createTodoStore,
   fileTodoIO,
   formatLine,
+  normalizeTaskText,
   parseLine,
   parseTodos,
 } from "../../src/main/todos";
@@ -23,6 +25,7 @@ describe("parseLine", () => {
       text: "Fix the ring snap",
       project: "JARVIS",
       created: "2026-09-27",
+      checks: [],
     });
   });
 
@@ -72,6 +75,44 @@ describe("parseTodos", () => {
 
   it("parses CRLF files without a trailing \\r on the text", () => {
     expect(parseTodos("- [ ] a\r\n- [ ] b\r\n").todos[1].text).toBe("b");
+  });
+});
+
+describe("parseTodos checks", () => {
+  it("attaches indented checks to the task above", () => {
+    const list = parseTodos(
+      "- [/] A @JARVIS 2026-12-01\n  - [ ] one\n  - [x] two\n- [ ] B",
+    );
+    expect(list.todos[0].checks).toEqual([
+      { line: 1, raw: "  - [ ] one", done: false, text: "one" },
+      { line: 2, raw: "  - [x] two", done: true, text: "two" },
+    ]);
+    expect(list.todos[1].checks).toEqual([]);
+    expect(list.malformed).toEqual([]);
+  });
+
+  it("a check with no task above is malformed", () => {
+    expect(parseTodos("  - [ ] lost\n- [ ] A").malformed).toEqual([
+      { line: 0, raw: "  - [ ] lost" },
+    ]);
+  });
+
+  it("a check after a blank line still belongs to the task above", () => {
+    expect(parseTodos("- [ ] A\n\n  - [ ] one").todos[0].checks[0].line).toBe(
+      2,
+    );
+  });
+
+  it("a CRLF file gives check text without \\r", () => {
+    expect(
+      parseTodos("- [ ] A\r\n  - [ ] one\r\n").todos[0].checks[0].text,
+    ).toBe("one");
+  });
+
+  it("an indented line that is not a valid check stays malformed", () => {
+    expect(
+      parseTodos("- [ ] A\n    - [/] x").malformed.map((m) => m.line),
+    ).toEqual([1]);
   });
 });
 
@@ -446,5 +487,236 @@ describe("working mark", () => {
       TODAY,
     );
     expect(back.ok && back.file).toBe("- [ ] a\n");
+  });
+});
+
+describe("applyOp checks", () => {
+  const A = "- [/] A @JARVIS 2026-12-01";
+  const F = A + "\n  - [ ] one\n  - [x] two\n- [ ] B 2026-12-01\n  - [ ] b1\n";
+  const linesOf = (r: ReturnType<typeof applyOp>) =>
+    r.ok ? r.file.split("\n") : [];
+
+  it("check ticks one check", () => {
+    const r = applyOp(F, { kind: "check", line: 1, raw: "  - [ ] one" }, TODAY);
+    expect(linesOf(r)[1]).toBe("  - [x] one");
+  });
+
+  it("ticking the last open check closes the task", () => {
+    const r = applyOp(F, { kind: "check", line: 1, raw: "  - [ ] one" }, TODAY);
+    expect(linesOf(r)[0]).toBe("- [x] A @JARVIS 2026-12-01");
+  });
+
+  it("unticking a check of a done task makes it working", () => {
+    const done = "- [x] A @JARVIS 2026-12-01\n  - [x] one\n  - [x] two\n";
+    const r = applyOp(
+      done,
+      { kind: "check", line: 2, raw: "  - [x] two" },
+      TODAY,
+    );
+    expect(linesOf(r)[0]).toBe(A);
+    expect(linesOf(r)[2]).toBe("  - [ ] two");
+  });
+
+  it("check on a changed line is stale", () => {
+    expect(
+      applyOp(F, { kind: "check", line: 1, raw: "  - [ ] other" }, TODAY),
+    ).toEqual({ ok: false, error: "stale" });
+  });
+
+  it("check on a task line is stale", () => {
+    expect(applyOp(F, { kind: "check", line: 0, raw: A }, TODAY)).toEqual({
+      ok: false,
+      error: "stale",
+    });
+  });
+
+  it("delete removes the task's checks", () => {
+    const r = applyOp(F, { kind: "delete", line: 0, raw: A }, TODAY);
+    expect(r.ok && r.file).toBe("- [ ] B 2026-12-01\n  - [ ] b1\n");
+  });
+
+  it("move down lands after the target's whole block", () => {
+    const r = applyOp(
+      F,
+      { kind: "move", line: 0, raw: A, toLine: 3, toRaw: "- [ ] B 2026-12-01" },
+      TODAY,
+    );
+    expect(linesOf(r).slice(0, 5)).toEqual([
+      "- [ ] B 2026-12-01",
+      "  - [ ] b1",
+      A,
+      "  - [ ] one",
+      "  - [x] two",
+    ]);
+  });
+
+  it("move up lands before the target", () => {
+    const r = applyOp(
+      F,
+      { kind: "move", line: 3, raw: "- [ ] B 2026-12-01", toLine: 0, toRaw: A },
+      TODAY,
+    );
+    expect(linesOf(r).slice(0, 5)).toEqual([
+      "- [ ] B 2026-12-01",
+      "  - [ ] b1",
+      A,
+      "  - [ ] one",
+      "  - [x] two",
+    ]);
+  });
+
+  it("toggle closes a task with open checks", () => {
+    const r = applyOp(F, { kind: "toggle", line: 0, raw: A }, TODAY);
+    expect(linesOf(r).slice(0, 3)).toEqual([
+      "- [x] A @JARVIS 2026-12-01",
+      "  - [ ] one",
+      "  - [x] two",
+    ]);
+  });
+});
+
+describe("unique add", () => {
+  const file =
+    "- [ ] Fix  the Drag @JARVIS 2026-12-01\n- [x] Old thing @JARVIS 2026-11-01\n";
+
+  it("exports cleanText and normalizeTaskText", () => {
+    expect(cleanText("  Fix \n the\tDrag  ")).toBe("Fix the Drag");
+    expect(normalizeTaskText("  Fix \n the\tDrag  ")).toBe("fix the drag");
+  });
+
+  it("refuses a same-project open duplicate", () => {
+    const r = applyOp(
+      file,
+      { kind: "add", text: "fix the drag", project: "jarvis", unique: true },
+      "2026-12-07",
+    );
+    expect(r).toEqual({ ok: false, error: "duplicate" });
+  });
+
+  it("refuses a same-project working duplicate", () => {
+    const r = applyOp(
+      "- [/] Fix the drag @JARVIS 2026-12-01\n",
+      { kind: "add", text: "Fix the drag", project: "JARVIS", unique: true },
+      "2026-12-07",
+    );
+    expect(r).toEqual({ ok: false, error: "duplicate" });
+  });
+
+  it("matches null project only against null project and normalizes spaced projects", () => {
+    const personal =
+      "- [ ] Buy milk 2026-12-01\n- [ ] Ship @my-app 2026-12-01\n";
+    expect(
+      applyOp(
+        personal,
+        { kind: "add", text: "buy milk", project: null, unique: true },
+        "2026-12-07",
+      ),
+    ).toEqual({ ok: false, error: "duplicate" });
+    expect(
+      applyOp(
+        personal,
+        { kind: "add", text: "buy milk", project: "JARVIS", unique: true },
+        "2026-12-07",
+      ).ok,
+    ).toBe(true);
+    expect(
+      applyOp(
+        personal,
+        { kind: "add", text: "ship", project: "My App", unique: true },
+        "2026-12-07",
+      ),
+    ).toEqual({ ok: false, error: "duplicate" });
+  });
+
+  it("allows a done duplicate and another project's", () => {
+    expect(
+      applyOp(
+        file,
+        { kind: "add", text: "Old thing", project: "JARVIS", unique: true },
+        "2026-12-07",
+      ).ok,
+    ).toBe(true);
+    expect(
+      applyOp(
+        file,
+        { kind: "add", text: "Fix the drag", project: "Other", unique: true },
+        "2026-12-07",
+      ).ok,
+    ).toBe(true);
+  });
+
+  it("without unique a duplicate is still added", () => {
+    expect(
+      applyOp(
+        file,
+        { kind: "add", text: "Fix the drag", project: "JARVIS" },
+        "2026-12-07",
+      ).ok,
+    ).toBe(true);
+  });
+
+  it("the added line parses back as one task", () => {
+    const r = applyOp(
+      file,
+      { kind: "add", text: "New task", project: "JARVIS", unique: true },
+      "2026-12-07",
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(parseTodos(r.file).todos.at(-1)).toMatchObject({
+      text: "New task",
+      project: "JARVIS",
+      created: "2026-12-07",
+    });
+  });
+});
+
+describe("store.read", () => {
+  it("runs after a queued apply and sees its write", async () => {
+    let file = "";
+    const store = createTodoStore(
+      {
+        read: async () => file,
+        write: async (next: string) => {
+          await new Promise((r) => setTimeout(r, 10));
+          file = next;
+        },
+      },
+      () => TODAY,
+    );
+    const applied = store.apply({
+      kind: "add",
+      text: "First task",
+      project: "JARVIS",
+    });
+    const count = await store.read((list) => list.todos.length);
+    expect(count).toBe(1);
+    expect(await applied).toEqual({ ok: true });
+  });
+
+  it("a read error rejects without breaking the queue", async () => {
+    let file = "";
+    let fail = true;
+    const store = createTodoStore(
+      {
+        read: async () => {
+          if (fail) {
+            fail = false;
+            throw new Error("disk busy");
+          }
+          return file;
+        },
+        write: async (next: string) => {
+          file = next;
+        },
+      },
+      () => TODAY,
+    );
+    await expect(store.read((list) => list.todos.length)).rejects.toThrow(
+      "disk busy",
+    );
+    expect(
+      await store.apply({ kind: "add", text: "After error", project: null }),
+    ).toEqual({ ok: true });
+    expect(await store.read((list) => list.todos.length)).toBe(1);
   });
 });

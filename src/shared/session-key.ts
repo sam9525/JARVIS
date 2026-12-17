@@ -1,7 +1,6 @@
 export const MAIN_LABEL = "main";
-export const MAX_SESSIONS = 4;
 
-const LABEL_MAX_LENGTH = 20;
+export const LABEL_MAX_LENGTH = 20;
 const KEY_SEPARATOR = "#";
 
 export function sessionKey(workspaceId: string, label: string): string {
@@ -59,6 +58,23 @@ export function nextLabel(taken: string[], folders: string[]): string {
   let candidate = 1;
   while (unavailable.has(String(candidate))) candidate += 1;
   return String(candidate);
+}
+
+export function freeLabel(
+  word: string,
+  taken: string[],
+  folders: string[],
+): string {
+  const unavailable = new Set(
+    [...taken, ...folders].map((name) => name.toLowerCase()),
+  );
+  if (!unavailable.has(word.toLowerCase())) return word;
+  for (let n = 2; ; n += 1) {
+    const suffix = `-${n}`;
+    const base = word.slice(0, LABEL_MAX_LENGTH - suffix.length);
+    const candidate = `${base}${suffix}`;
+    if (!unavailable.has(candidate.toLowerCase())) return candidate;
+  }
 }
 
 type Nameable = { label: string; topic?: string };

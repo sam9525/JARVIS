@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LBL_CY, LBL_DIM } from "./hud";
 
 type Props<T extends string> = {
@@ -9,6 +9,9 @@ type Props<T extends string> = {
   // sizes each option to its label.
   strip?: "fill" | "fit";
 };
+
+// Narrowest a filled tab gets before the strip scrolls instead of squeezing.
+const MIN_TAB_PX = 180;
 
 // The app's one segmented control. Every pill toggle — section filter, graph
 // level, home view — is this component with a different options list.
@@ -22,6 +25,7 @@ export default function Segmented<T extends string>({
   // as one moving part. It has to be measured: the labels are different widths,
   // and CSS has no way to ask where a sibling starts.
   const wrap = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const [fill, setFill] = useState<{ left: number; width: number } | null>(
     null,
   );
@@ -40,6 +44,77 @@ export default function Segmented<T extends string>({
         : { left: on.offsetLeft, width: on.offsetWidth },
     );
   }, [value, options, strip]);
+  // Keyed on the option count, not `options`: callers rebuild the list on every
+  // status change, and that must not drag the strip back to the active tab.
+  useLayoutEffect(() => {
+    if (strip !== "fill") return;
+    const on = wrap.current?.querySelector<HTMLElement>('[data-on="1"]');
+    const s = scroller.current;
+    if (!on || !s) return;
+    if (on.offsetLeft < s.scrollLeft) s.scrollLeft = on.offsetLeft;
+    else if (on.offsetLeft + on.offsetWidth > s.scrollLeft + s.clientWidth)
+      s.scrollLeft = on.offsetLeft + on.offsetWidth - s.clientWidth;
+  }, [value, options.length, strip]);
+  // Wheel and drag move the row sideways. Drag state lives in closure
+  // variables: a per-move re-render would restart the layout for nothing.
+  useEffect(() => {
+    const s = scroller.current;
+    if (strip !== "fill" || !s) return;
+    const overflows = () => s.scrollWidth > s.clientWidth;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || !overflows()) return;
+      s.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+      e.preventDefault();
+    };
+    let dragged = false;
+    let resetTimer: ReturnType<typeof setTimeout> | undefined;
+    let startX = 0;
+    let startLeft = 0;
+    const onMove = (e: MouseEvent) => {
+      const dx = e.clientX - startX;
+      if (Math.abs(dx) > 4) dragged = true;
+      if (dragged) s.scrollLeft = startLeft - dx;
+    };
+    const stopDrag = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    // the click that ends a drag fires after pointerup, so the flag outlives it
+    // by one task
+    function onUp() {
+      stopDrag();
+      resetTimer = setTimeout(() => (dragged = false), 0);
+    }
+    const onDown = (e: MouseEvent) => {
+      stopDrag();
+      clearTimeout(resetTimer);
+      dragged = false;
+      if (e.button !== 0 || !overflows()) return;
+      startX = e.clientX;
+      startLeft = s.scrollLeft;
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    };
+    const swallow = (e: Event) => {
+      if (!dragged) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    s.addEventListener("wheel", onWheel, { passive: false });
+    s.addEventListener("pointerdown", onDown);
+    s.addEventListener("click", swallow, { capture: true });
+    s.addEventListener("dblclick", swallow, { capture: true });
+    return () => {
+      s.removeEventListener("wheel", onWheel);
+      s.removeEventListener("pointerdown", onDown);
+      s.removeEventListener("click", swallow, { capture: true });
+      s.removeEventListener("dblclick", swallow, { capture: true });
+      stopDrag();
+      clearTimeout(resetTimer);
+    };
+  }, [strip]);
   // Filled options are equal by construction, so the fill is a fraction of
   // the width and follows a resize that no measurement would see.
   const at = options.findIndex((o) => o.value === value);
@@ -51,15 +126,20 @@ export default function Segmented<T extends string>({
           width: `${100 / options.length}%`,
         };
 
-  return (
+  const track = (
     <div
       ref={wrap}
+      style={
+        strip === "fill"
+          ? { minWidth: `max(100%, ${options.length * MIN_TAB_PX}px)` }
+          : undefined
+      }
       // a strip has dividers instead of a frame, and the fill marks the
       // active tab with an underline
       className={
         "relative flex " +
         (strip === "fill"
-          ? "flex-1 border-l border-accent/20"
+          ? "flex-1"
           : strip === "fit"
             ? "border-l border-accent/20"
             : "border border-accent/35")
@@ -90,7 +170,9 @@ export default function Segmented<T extends string>({
           className={
             "relative cursor-pointer transition-colors " +
             (strip
-              ? (strip === "fill" ? "min-w-0 flex-1 " : "") +
+              ? (strip === "fill"
+                  ? "min-w-0 flex-1 overflow-hidden whitespace-nowrap "
+                  : "") +
                 "px-3.5 py-2 text-left " +
                 (i > 0 ? "border-l border-accent/20 " : "")
               : "px-2.5 py-1 ") +
@@ -102,5 +184,17 @@ export default function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  );
+
+  return strip === "fill" ? (
+    <div
+      ref={scroller}
+      data-testid="segmented-scroller"
+      className="no-scrollbar flex min-w-0 flex-1 select-none overflow-x-auto border-l border-accent/20"
+    >
+      {track}
+    </div>
+  ) : (
+    track
   );
 }

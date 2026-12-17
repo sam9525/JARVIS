@@ -11,9 +11,11 @@ export type FeedEmit = (
 ) => void;
 type ReadFrom = (path: string, offset: number) => Promise<Buffer>;
 type WatchFile = typeof watch;
+type ParseLine = (line: string) => ScreenEntry[];
 
 interface Followed {
   path: string;
+  parse: ParseLine;
   offset: number;
   rest: Buffer;
   entries: ScreenEntry[];
@@ -85,7 +87,7 @@ export function createTranscriptFeed(
       .toString("utf8")
       .split("\n")
       .filter((line) => line !== "")
-      .flatMap(parseTranscriptLine);
+      .flatMap((line) => state.parse(line));
     const reset = state.resetPending;
     if (entries.length === 0 && !reset) return;
     state.resetPending = false;
@@ -103,12 +105,17 @@ export function createTranscriptFeed(
     return state.chain;
   }
 
-  async function follow(key: string, path: string): Promise<void> {
+  async function follow(
+    key: string,
+    path: string,
+    parse: ParseLine = parseTranscriptLine,
+  ): Promise<void> {
     const current = followed.get(key);
     if (current?.path === path) return poke(key);
     if (current) closeWatcher(current);
     followed.set(key, {
       path,
+      parse,
       offset: 0,
       rest: Buffer.alloc(0),
       entries: [],

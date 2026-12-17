@@ -8,28 +8,22 @@ import type {
   Workspace,
   WorkspaceStatus,
 } from "../../shared/types";
+import type { RunningSubagent } from "../../main/subagent-watch";
 import type { HighlightState } from "../session/highlight-store";
 import type { GraphFilters } from "../graph/graph-filter";
 import MiniGraph from "../graph/MiniGraph";
 import { hueOfWorkspace } from "../graph/workspace-color";
 import EmptyGraph, { canIndex, type IndexState } from "../graph/EmptyGraph";
 import { LIST_STEP_MS } from "../ui/boot-stage";
-import { AGENT_MARK } from "../ui/hud";
 import { AGENT_LABELS } from "../../shared/agent-labels";
 import { relativeTime } from "./relative-time";
 import { displayKind, endLabel } from "../../shared/turn-end";
+import { STATUS_LABEL, STATUS_TEXT } from "../ui/status-kind";
 
 const CARD_W = 220;
 const CARD_H = 150;
-
-const LABEL: Record<StatusKind, string> = {
-  working: "working",
-  asking: "asking you",
-  blocked: "needs approval",
-  idle: "idle",
-  crashed: "crashed",
-  none: "no session",
-};
+const MAX_STRIP_ROWS = 3;
+const AGENT_IDS: AgentId[] = ["claude", "codex", "antigravity"];
 
 export const DOT: Record<StatusKind, string> = {
   working: "bg-accent",
@@ -42,15 +36,6 @@ export const DOT: Record<StatusKind, string> = {
 
 // the pipeline stage only means something while a session is mid-task
 const STAGE_KINDS: StatusKind[] = ["working", "asking", "blocked"];
-
-const TEXT: Record<StatusKind, string> = {
-  working: "text-accent",
-  asking: "text-warm",
-  blocked: "text-warm",
-  idle: "text-ink-dim",
-  crashed: "text-alarm",
-  none: "text-ink-dim",
-};
 
 const BORDER: Record<StatusKind, string> = {
   working: "border-accent",
@@ -81,8 +66,10 @@ type MissionControlProps = {
   snapshotsReady: boolean;
   /** Play the entrance run across the cards. App passes `stage >= 2`. */
   stagger?: boolean;
-  // the agent of the session a card shows; absent means Claude
-  cardAgent?: (workspaceId: string) => AgentId | undefined;
+  // live sessions per agent in a workspace; absent means none
+  agentCounts?: (workspaceId: string) => Record<AgentId, number>;
+  // the subagents a workspace's Claude sessions are running right now
+  subagentsOf?: (workspaceId: string) => RunningSubagent[];
 };
 
 // Every workspace at a glance. Presentation only — the status array arrives
@@ -103,7 +90,8 @@ export default function MissionControl({
   onNeedGraph,
   snapshotsReady,
   stagger,
-  cardAgent,
+  agentCounts,
+  subagentsOf,
 }: MissionControlProps) {
   const byId = new Map(statuses.map((s) => [s.workspaceId, s]));
   // same shape as the rail's run: held closed until the stage opens, then one
@@ -133,7 +121,8 @@ export default function MissionControl({
           // or never analyzed at all. Only the second earns the button.
           const needsIndex = canIndex(ws) && !!g && g.nodes.length === 0;
           const idx = indexing[ws.id];
-          const agent = cardAgent?.(ws.id);
+          const subagents = subagentsOf?.(ws.id) ?? [];
+          const agentCount = agentCounts?.(ws.id);
 
           return (
             <div
@@ -176,18 +165,10 @@ export default function MissionControl({
 
               <div
                 data-testid={`status-${ws.id}`}
-                className={`flex items-center gap-2 font-mono text-[11px] uppercase tracking-wide ${TEXT[kind]}`}
+                className={`flex items-center gap-2 font-mono text-[11px] uppercase tracking-wide ${STATUS_TEXT[kind]}`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${DOT[kind]}`} />
-                {LABEL[kind]}
-                {agent && agent !== "claude" && (
-                  <span
-                    data-testid={`codex-mark-${ws.id}`}
-                    className={AGENT_MARK}
-                  >
-                    {AGENT_LABELS[agent]}
-                  </span>
-                )}
+                {STATUS_LABEL[kind]}
                 {st?.delegatedBy && (
                   <span className="truncate normal-case text-ink-dim">
                     ↳ delegated by {st.delegatedBy}
@@ -225,36 +206,92 @@ export default function MissionControl({
                 {st?.step || " "}
               </div>
 
-              {needsIndex ? (
-                <div
-                  style={{ width: CARD_W, height: CARD_H }}
-                  className="overflow-hidden rounded border border-dashed border-edge"
-                >
-                  <EmptyGraph
-                    state={idx?.state ?? "idle"}
-                    error={idx?.error}
-                    failed={g?.failed}
-                    onIndex={() => onIndex(ws.id)}
-                    compact
+              <div
+                data-testid={`graph-box-${ws.id}`}
+                style={{ width: CARD_W, height: CARD_H }}
+                className="relative"
+              >
+                {needsIndex ? (
+                  <div
+                    style={{ width: CARD_W, height: CARD_H }}
+                    className="overflow-hidden rounded border border-dashed border-edge"
+                  >
+                    <EmptyGraph
+                      state={idx?.state ?? "idle"}
+                      error={idx?.error}
+                      failed={g?.failed}
+                      onIndex={() => onIndex(ws.id)}
+                      compact
+                    />
+                  </div>
+                ) : (
+                  <MiniGraph
+                    workspaceId={ws.id}
+                    working={kind === "working"}
+                    graph={g ?? null}
+                    kind={ws.kind}
+                    baseHue={hueOfWorkspace(ws, workspaces, mainColors)}
+                    state={getStore(ws.id)}
+                    groups={groups[ws.id] ?? []}
+                    view={view}
+                    filters={filters}
+                    width={CARD_W}
+                    height={CARD_H}
+                    onNeedGraph={() => onNeedGraph(ws.id)}
+                    ready={snapshotsReady}
                   />
-                </div>
-              ) : (
-                <MiniGraph
-                  workspaceId={ws.id}
-                  working={kind === "working"}
-                  graph={g ?? null}
-                  kind={ws.kind}
-                  baseHue={hueOfWorkspace(ws, workspaces, mainColors)}
-                  state={getStore(ws.id)}
-                  groups={groups[ws.id] ?? []}
-                  view={view}
-                  filters={filters}
-                  width={CARD_W}
-                  height={CARD_H}
-                  onNeedGraph={() => onNeedGraph(ws.id)}
-                  ready={snapshotsReady}
-                />
-              )}
+                )}
+                {subagents.length > 0 && !needsIndex && (
+                  <div
+                    data-testid={`subagents-${ws.id}`}
+                    className="absolute inset-x-0 bottom-0 flex flex-col gap-[3px] border-t border-edge bg-abyss/90 px-[7px] py-[5px] font-mono text-[10px]"
+                  >
+                    {subagents.slice(0, MAX_STRIP_ROWS).map((sub) => (
+                      <div
+                        key={sub.id}
+                        data-testid="subagent-row"
+                        className="flex gap-1.5 overflow-hidden whitespace-nowrap"
+                      >
+                        <span className="text-accent">●</span>
+                        <span className="max-w-[60%] shrink-0 truncate text-ink">
+                          {sub.description}
+                        </span>
+                        <span className="truncate text-ink-muted">
+                          {sub.activity}
+                        </span>
+                      </div>
+                    ))}
+                    {subagents.length > MAX_STRIP_ROWS && (
+                      <div
+                        data-testid={`subagents-more-${ws.id}`}
+                        className="text-ink-dim"
+                      >
+                        +{subagents.length - MAX_STRIP_ROWS} more
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div
+                data-testid={`agent-counts-${ws.id}`}
+                className="flex gap-2.5 font-mono text-[10px] uppercase tracking-wider"
+              >
+                {AGENT_IDS.map((id, i) => {
+                  const n = agentCount?.[id] ?? 0;
+                  return (
+                    <React.Fragment key={id}>
+                      {i > 0 && <span className="text-ink-dim">·</span>}
+                      <span
+                        data-testid={`agent-count-${ws.id}-${id}`}
+                        className={n > 0 ? "text-accent" : "text-ink-dim"}
+                      >
+                        {AGENT_LABELS[id]} {n}
+                      </span>
+                    </React.Fragment>
+                  );
+                })}
+              </div>
 
               <div
                 data-testid={`counts-${ws.id}`}

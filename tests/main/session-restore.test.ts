@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import os from "node:os";
 import path from "node:path";
+import { mkdtempSync } from "node:fs";
 import {
   RESUME_WINDOW_MS,
+  SESSIONS_VERSION,
   isFailedResume,
+  readSavedSessions,
+  savedSessionOf,
   sessionsToResume,
+  writeSavedSessions,
 } from "../../src/main/session-restore";
 import { LAUNCH_SETTLE_DEADLINE_MS } from "../../src/main/main-agent";
 
@@ -17,7 +22,85 @@ const rootOf = (id: string) => (id === "gone" ? undefined : ROOT);
 const resumed = { repo: { sessionId: SID, label: "main", cwd: ROOT } };
 const saved = (closedAt: number) => ({ closedAt, sessions: resumed });
 
+describe("savedSessionOf", () => {
+  const info = {
+    key: "k",
+    workspaceId: "w",
+    label: "spec",
+    cwd: "D:/p",
+    worktree: true,
+    delegated: true,
+    agent: "codex" as const,
+  };
+
+  it("is null for a read-only review peer", () => {
+    expect(
+      savedSessionOf({ ...info, readOnly: true, peerOf: "main" }, SID),
+    ).toBeNull();
+  });
+
+  it("records a tab with its agent", () => {
+    expect(savedSessionOf(info, SID)).toEqual({
+      sessionId: SID,
+      label: "spec",
+      cwd: "D:/p",
+      agent: "codex",
+    });
+  });
+
+  it("records a Claude model and no agent key", () => {
+    const out = savedSessionOf(
+      { ...info, agent: undefined, model: "opus" },
+      SID,
+    );
+    expect(out).toEqual({
+      sessionId: SID,
+      label: "spec",
+      cwd: "D:/p",
+      model: "opus",
+    });
+    expect(out).not.toHaveProperty("agent");
+  });
+
+  it("is null without info or a session id", () => {
+    expect(savedSessionOf(undefined, SID)).toBeNull();
+    expect(savedSessionOf(info, undefined)).toBeNull();
+    expect(savedSessionOf(info, "")).toBeNull();
+  });
+});
+
 describe("sessionsToResume", () => {
+  const rows = {
+    a: { sessionId: SID, label: "1", cwd: ROOT },
+    b: { sessionId: SID, label: "2", cwd: ROOT, agent: "codex" },
+    c: { sessionId: SID, label: "3", cwd: ROOT, agent: "antigravity" },
+  };
+
+  it("an old-format file restores no Codex or Antigravity row", () => {
+    const out = sessionsToResume(
+      { closedAt: NOW, sessions: rows },
+      NOW,
+      rootOf,
+    );
+    expect(Object.keys(out)).toEqual(["a"]);
+  });
+
+  it("a current file restores every agent", () => {
+    const out = sessionsToResume(
+      { version: SESSIONS_VERSION, closedAt: NOW, sessions: rows },
+      NOW,
+      rootOf,
+    );
+    expect(Object.keys(out)).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps a Codex row through a write and a read", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "jarvis-sess-"));
+    writeSavedSessions(dir, { b: rows.b as never }, NOW);
+    const out = sessionsToResume(await readSavedSessions(dir), NOW, rootOf);
+    expect(Object.keys(out)).toEqual(["b"]);
+  });
+
   it("resumes inside the window, up to the hour itself", () => {
     expect(sessionsToResume(saved(NOW - 5 * 60_000), NOW, rootOf)).toEqual(
       resumed,
@@ -65,6 +148,7 @@ describe("sessionsToResume", () => {
 
   it("round-trips a Codex session with its agent", () => {
     const s = {
+      version: SESSIONS_VERSION,
       closedAt: NOW,
       sessions: {
         "d:/r#3": { sessionId: SID, label: "3", cwd: ROOT, agent: "codex" },
@@ -113,5 +197,30 @@ describe("isFailedResume", () => {
     expect(isFailedResume("starting", 1, LAUNCH_SETTLE_DEADLINE_MS)).toBe(
       false,
     );
+  });
+});
+
+describe("a saved session's model", () => {
+  const sessionWith = (model: unknown) => ({
+    closedAt: NOW,
+    sessions: {
+      "d:/r#2": { sessionId: SID, label: "2", cwd: ROOT, model },
+    },
+  });
+
+  it("round-trips a listed Claude model", () => {
+    expect(sessionsToResume(sessionWith("sonnet"), NOW, rootOf)).toEqual({
+      "d:/r#2": { sessionId: SID, label: "2", cwd: ROOT, model: "sonnet" },
+    });
+  });
+
+  it("drops a model that is not a listed alias", () => {
+    const out = sessionsToResume(sessionWith("claude-x --evil"), NOW, rootOf);
+    expect("model" in out["d:/r#2"]).toBe(false);
+  });
+
+  it("reads an old entry without a model with no model field", () => {
+    const out = sessionsToResume(saved(NOW), NOW, rootOf);
+    expect("model" in out.repo).toBe(false);
   });
 });

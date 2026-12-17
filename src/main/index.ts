@@ -5,8 +5,10 @@ import {
   ipcMain,
   Menu,
   screen,
+  session,
   shell,
 } from "electron";
+import { installIsolationHeaders } from "./isolation-headers";
 import os from "node:os";
 import path from "node:path";
 import { existsSync, promises as fs } from "node:fs";
@@ -18,6 +20,7 @@ import {
   type MapperSinks,
 } from "./http-listener";
 import { watchVault } from "./watcher";
+import { reconcileWorkspaces } from "./workspace-reconcile";
 import { loadSettings, saveSettings } from "./settings";
 import {
   loadWorkspaces,
@@ -36,22 +39,36 @@ import {
   readSnapshots,
   saveSnapshot,
 } from "./card-snapshots";
-import { ensureHooks } from "./hook-install";
-import { ensureMcp } from "./mcp-install";
+import { sessionTailPath } from "./hook-install";
+import {
+  canProposeTodo,
+  PEER_CONFIG_NAME,
+  usesPeerServer,
+  writePeerConfig,
+} from "./peer-config";
 import { loginShellPath, windowsPath } from "./shell-path";
-import { createOrchestrator } from "./orchestrate";
+import { createOrchestrator, submitPrompt } from "./orchestrate";
+import { createPeerHost } from "./peer-host";
+import { installPipelineRules, pipelineRulesTarget } from "./pipeline-rules";
+import { createTrustAnswers } from "./trust-answers";
+import { readFinishes, writeFinishes } from "./finish-store";
 import { createCommandWait } from "./command-wait";
+import { createSubmitWait } from "./submit-wait";
 import { createPendingInput } from "./pending-input";
 import { createSettle } from "./settle";
 import { deliverBriefing } from "./brief-delivery";
 import { isTrusted } from "./folder-trust";
 import { createPtyManager, type SpawnFn } from "./pty-manager";
+import { findCodexRollout, parseCodexLine } from "./agents/codex-transcript";
 import { createTranscriptFeed, newestTranscript } from "./transcript-feed";
 import { gitHead, toStatusLineView, userStatusLine } from "./status-line";
 import { feedStatusEvent } from "./feed-follow";
+import { followAntigravity } from "./agents/antigravity-follow";
 import { listSlashCommands } from "./slash-commands";
+import { createSubagentWatch } from "./subagent-watch";
 import { listTranscripts } from "./transcript-list";
 import { savePastedImage } from "./pasted-images";
+import { gitLog, gitShow, gitWorkingDiff } from "./git-history";
 import {
   BRIEF_AFTER_HOUR,
   finishNudge,
@@ -73,59 +90,112 @@ import {
   forgetClosed,
   readClosed,
   recordClosed,
+  isResumable,
   writeClosed,
   type ClosedSession,
 } from "./closed-sessions";
 import {
   createWorktree,
+  deleteMergedPeerBranch,
   existingWorktreeFolders,
+  freePeerBranch,
+  headCommit,
   isGitRepo,
+  dropFailedLaunchWorktree,
   removeWorktreeIfDone,
   worktreeCheck,
   worktreeMerged,
   worktreePath,
 } from "./worktrees";
+import { sweepWorktrees } from "./worktree-sweep";
+import { claimSession } from "./claim-session";
 import {
   MAIN_LABEL,
-  MAX_SESSIONS,
-  cleanLabel,
-  nextLabel,
   parseSessionKey,
   sessionKey,
+  shownName,
 } from "../shared/session-key";
 import { readAiTitle, topicWord } from "./transcript-title";
+import { readsTopic } from "./topic-read";
+import { followsSubagents } from "./subagent-follow";
 import { createTts } from "./tts";
 import { MsEdgeTTS } from "msedge-tts";
 import { createEdgeTts } from "./edge-tts";
 import { appendCapped } from "./capped-log";
 import { importHead, listHeads, readHead } from "./head-models";
 import {
+  isSafeModel,
+  readPeerModels,
+  writePeerModel,
+  type PeerCompany,
+} from "./peer-models-store";
+import {
+  antigravityModels,
+  chooseModel,
+  reviewModelFor,
+  claudeModels,
+  codexModels,
+  runAntigravityModels,
+} from "./peer-model-lists";
+import { createModelListCache } from "./model-list-cache";
+import {
   hasTranscript,
   latestNotes,
   pullNotes,
   readBriefing,
   todayLocal,
+  yesterdayLocal,
   transcriptDir,
   writeBriefing,
 } from "./briefing";
+import { dailyMcpUpdate } from "./mcp-update-day";
+import {
+  listDirectory,
+  mcpCommands,
+  readTextOrNull,
+  resolveTargets,
+  targetPaths,
+} from "./mcp-targets";
+import {
+  runningCommandLines,
+  runProgram,
+  updateMcpServers,
+} from "./mcp-update";
 import {
   HEARTBEAT_MS,
   hasSessionTranscript,
   isFailedResume,
   readSavedSessions,
+  savedSessionOf,
   sessionsToResume,
   writeSavedSessions,
   type SavedSession,
 } from "./session-restore";
 import { watch, type FSWatcher } from "chokidar";
-import { autoAnswerOutput } from "./auto-answer";
+import { appendAutoApprovals } from "./auto-approvals";
+import { createHookReply } from "./hook-reply";
+import { staleWorking } from "./stale-tasks";
 import { createTodoStore, fileTodoIO, parseTodos } from "./todos";
+import { createProposalStore, proposalsPath } from "./todo-proposals";
 import { lineChanges } from "./git-diff";
+import { readTextFile } from "./read-file";
+import {
+  haikuRunner,
+  summarizeQuestion,
+  textQuestionPrompt,
+} from "./question-summary";
+import { askPromptWithSummary } from "./ask-summary";
+import { createAskHold, dropsHeldAsk } from "./ask-hold";
 import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
+import { transcriptStart } from "./transcript-start";
 import { agentById } from "./agents";
+import { claudeAdapter, isClaudeModel } from "./agents/claude";
 import { createReadyGate } from "./agents/ready-gate";
 import { createAntigravityTerminal } from "./agents/antigravity-terminal";
+import { HOOKS_DIR_NAME } from "./agents/antigravity-hooks";
+import { briefThenNudge } from "./brief-then-nudge";
+import { createPipelineStore } from "./pipeline-store";
 import { AGENT_LABELS } from "../shared/agent-labels";
 import type {
   AgentId,
@@ -135,6 +205,7 @@ import type {
   StatusEvent,
   StatusLineView,
   TodoOp,
+  TodoOpResult,
   VaultGraph,
   Workspace,
 } from "../shared/types";
@@ -221,6 +292,10 @@ app.whenReady().then(async () => {
   const todosPath = path.join(mainAgent.rootPath, "TODO.md");
   const todoIO = fileTodoIO(todosPath);
   const todoStore = createTodoStore(todoIO, () => todayLocal());
+  const proposalStore = createProposalStore(
+    proposalsPath(app.getPath("userData")),
+    Date.now,
+  );
 
   // graphs load lazily per workspace and stay cached until rescan
   const graphs = new Map<string, Promise<VaultGraph>>();
@@ -431,6 +506,42 @@ app.whenReady().then(async () => {
     return null;
   });
 
+  const loadPeerModelList = (company: PeerCompany) =>
+    company === "claude"
+      ? Promise.resolve(claudeModels())
+      : company === "codex"
+        ? codexModels(os.homedir())
+        : antigravityModels(runAntigravityModels);
+  const peerModelList = createModelListCache(loadPeerModelList);
+  const peerCompanies: PeerCompany[] = ["claude", "antigravity", "codex"];
+  ipcMain.handle("get-peer-models", async () => {
+    const saved = await readPeerModels(userData);
+    const entries = await Promise.all(
+      peerCompanies.map(async (company) => {
+        const list = await peerModelList.get(company);
+        return [
+          company,
+          { list, chosen: chooseModel(company, saved[company], list) },
+        ] as const;
+      }),
+    );
+    return Object.fromEntries(entries);
+  });
+  ipcMain.handle(
+    "set-peer-model",
+    async (_e, company: PeerCompany, model: string) => {
+      if (!peerCompanies.includes(company)) return { error: "unknown company" };
+      if (typeof model !== "string") return { error: "unsafe model name" };
+      if (!isSafeModel(model)) {
+        const list = await peerModelList.get(company);
+        if (!list.some((m) => m.id === model))
+          return { error: "unsafe model name" };
+      }
+      await writePeerModel(userData, company, model);
+      return {};
+    },
+  );
+
   const tts = createTts({ fetch: globalThis.fetch });
   const edge = createEdgeTts({
     Client: MsEdgeTTS,
@@ -463,6 +574,7 @@ app.whenReady().then(async () => {
   ipcMain.handle("tts-voices", () => tts.voices(ttsKey()));
   ipcMain.handle("tts-models", () => tts.models(ttsKey()));
 
+  installIsolationHeaders(session.defaultSession);
   Menu.setApplicationMenu(null); // kills File/Edit/View… and their accelerators
   // Sized off the display, not a fixed 1400x900: the panel defaults are all
   // percentages of the window, so the window itself has to scale with the
@@ -519,6 +631,10 @@ app.whenReady().then(async () => {
     },
   );
 
+  ipcMain.handle("read-file", (_e, file: string) =>
+    readTextFile(String(file)).then((r) => (r.ok ? r.text : null)),
+  );
+
   ipcMain.handle(
     "line-changes",
     (_e, workspaceId: string, nodeId: string): Promise<LineChanges> => {
@@ -534,20 +650,64 @@ app.whenReady().then(async () => {
     win.webContents.send(channel, payload, ...rest);
   };
 
+  // every "ask" send goes through the hold, so a summary can finish before
+  // the panel opens and a stale hold never sends
+  const askHold = createAskHold(
+    (p) => send("ask", p),
+    (p) => orchestrator.publishQuestion(p),
+    (key) => (sessions.get(key)?.agent ?? "claude") !== "claude",
+  );
+
+  // the daily MCP update's line, kept for a renderer that loads after it was sent
+  let mcpNote: string | null = null;
+  ipcMain.handle("get-mcp-update", () => mcpNote);
+  const showMcpNote = (note: string | null) => {
+    mcpNote = note;
+    send("mcp-update", note);
+  };
+
   ipcMain.handle("get-todos", () => todoStore.list());
+  // push now rather than wait for the watcher, so the panel never shows the
+  // old row for a frame after its own click
+  // not awaited: the write already happened, so a failed re-read must not
+  // report the op as unsaved
+  const publishTodos = () =>
+    todoStore
+      .list()
+      .then((list) => send("todos", list))
+      .catch(console.error);
   ipcMain.handle("todo-op", async (_e, op: TodoOp) => {
     const result = await todoStore.apply(op);
-    // push now rather than wait for the watcher, so the panel never shows the
-    // old row for a frame after its own click
-    // not awaited: the write already happened, so a failed re-read must not
-    // report the op as unsaved
-    if (result.ok)
-      todoStore
-        .list()
-        .then((list) => send("todos", list))
-        .catch(console.error);
+    if (result.ok) publishTodos();
     return result;
   });
+
+  ipcMain.handle("get-todo-proposals", () => proposalStore.list());
+  ipcMain.handle(
+    "todo-proposal-answer",
+    async (_e, id: unknown, accept: unknown): Promise<TodoOpResult> => {
+      if (typeof id !== "string" || typeof accept !== "boolean")
+        return { ok: false, error: "malformed answer" };
+      const result = accept
+        ? await proposalStore.accept(id, async (p) => {
+            const added = await todoStore.apply({
+              kind: "add",
+              text: p.text,
+              project:
+                workspaces.find((w) => w.id === p.workspaceId)?.name ??
+                p.workspace,
+              unique: true,
+            });
+            return !added.ok && added.error === "duplicate"
+              ? { ok: false, error: "already on the to-do list" }
+              : added;
+          })
+        : proposalStore.reject(id);
+      if (accept && result.ok) publishTodos();
+      send("todo-proposals", proposalStore.list(), []);
+      return result;
+    },
+  );
 
   const inboxPath = path.join(app.getPath("userData"), "jarvis-inbox.json");
   const status = createStatusStore(() => workspaces.map((w) => w.id));
@@ -567,6 +727,7 @@ app.whenReady().then(async () => {
   const pendingInput = createPendingInput();
   // sessions whose session screen input holds text; only the renderer sees it
   const drafted = new Set<string>();
+  let voiceOn = false;
   const statusKindOf = (key: string) =>
     status
       .snapshot()
@@ -576,8 +737,19 @@ app.whenReady().then(async () => {
     const kind = statusKindOf(key);
     return kind === "asking" || kind === "blocked";
   };
+  // Codex's hooks ride on its command line and it reports nothing before its
+  // first prompt, so its first submit can be waited on before any hook is heard
+  const submitWaitFor = (key: string): Promise<boolean> | null => {
+    const agent = agentById(sessions.get(key)?.agent).id;
+    if (agent === "antigravity") return null;
+    return hooksHeardFrom.has(key) || agent === "codex"
+      ? submitWait.expect(key)
+      : null;
+  };
+  // typeNudge clears the composer first, so text the user is typing to the
+  // main agent holds the nudge too
   const nudgeGate = createNudgeGate(
-    () => promptOpen(mainAgent.id),
+    () => promptOpen(mainAgent.id) || pendingInput.has(mainAgent.id),
     (text) => typeNudge((data) => ptyManager.write(mainAgent.id, data), text),
   );
   // closed project sessions the main agent may choose to resume
@@ -587,7 +759,14 @@ app.whenReady().then(async () => {
     writeClosed(userData, next);
   };
   const commandWait = createCommandWait();
+  const submitWait = createSubmitWait();
+  // a new Claude tab's first hook, waited on before its first prompt
+  const startWait = createSubmitWait();
   const orchestrator = createOrchestrator({
+    maxTabs: async () => (await loadSettings(settingsPath)).maxTabs,
+    worktreeMerged: (root, cwd) => worktreeMerged(root, cwd),
+    initialQueue: readFinishes(userData),
+    saveQueue: (list) => writeFinishes(userData, list),
     getWorkspaces: () => workspaces,
     snapshot: () => status.snapshot(),
     sessionsOf: (id) => sessions.forWorkspace(id),
@@ -607,32 +786,47 @@ app.whenReady().then(async () => {
     hasPendingInput: (key) => pendingInput.has(key),
     hasDraft: (key) => drafted.has(key),
     write: (key, data) => ptyManager.write(key, data),
-    // the terminal's own defaults — Opus, permissions on — at placeholder
+    // the terminal's own defaults — Opus, Claude with permissions on; Codex and
+    // Antigravity with their bypass unless read-only — at placeholder
     // geometry the panel resizes when it attaches, as with the main agent.
-    // The orchestrator waits for the new TUI to go quiet itself.
-    launch: (ws, label, resumeId, agent) =>
+    // The orchestrator waits for the new TUI to go quiet itself. A peer's
+    // tab brings its own branch, model and permission mode.
+    launch: (ws, label, resumeId, agent, tab, model, unique) =>
       launchSession(ws, {
         label,
+        unique,
         cols: 80,
         rows: 24,
-        dangerous: false,
-        model: "opus",
+        dangerous: tab?.dangerous ?? false,
+        model: tab ? tab.model : (model ?? "opus"),
         resumeId,
         delegated: true,
         agent,
+        ...(tab
+          ? {
+              readOnly: tab.readOnly,
+              peerOf: tab.peerOf,
+              branch: tab.branch,
+              startPoint: tab.startPoint,
+            }
+          : {}),
       }),
-    close: (key) => closeSession(key, true),
+    close: (key, against) => closeSession(key, true, against),
     isTrusted: (folder) => isTrusted(folder),
-    agentTrusted: async (agent, cwd) =>
-      (await agentById(agent).trusted?.(cwd)) ?? null,
+    agentTrusted: async (agent, cwd, launch) =>
+      (await agentById(agent).trusted?.(cwd, launch)) ?? null,
+    trustRoot: async (agent, root) =>
+      (await agentById(agent).trustRoot?.(root)) ?? null,
     readyState: (key) => readyGate.state(key),
     waitQuiet: (key) => settle.wait(key, LAUNCH_SETTLE_DEADLINE_MS),
     waitCommand: (key, word) => commandWait.expect(key, word),
+    waitSubmit: (key) => submitWaitFor(key),
+    waitStarted: (key) => startWait.expect(key),
     // Only a key whose hooks are heard has its feed followed, so only it can clear.
     noteDelivered: (key) => {
       if (hooksHeardFrom.has(key)) commandWait.delivered(key);
     },
-    ask: (p) => send("ask", p),
+    ask: (p) => askHold.pass(p),
     resumeMenuLikely: async (key, resumeId) => {
       const cwd = sessions.get(key)?.cwd;
       if (!cwd) return false;
@@ -656,9 +850,67 @@ app.whenReady().then(async () => {
       win.webContents.send("tts-say", text);
       return true;
     },
+    voiceOn: () => voiceOn,
+    // false when the window is gone; preview() reports that to the agent
+    previewPath: (path) => {
+      if (win.isDestroyed() || win.webContents.isDestroyed()) return false;
+      win.webContents.send("preview-path", path);
+      return true;
+    },
     // No session yet means the write fails and the finish just waits in the
     // queue for whenever one starts.
     nudgeMain: (workspace, tab) => nudgeGate.nudge(finishNudge(workspace, tab)),
+  });
+
+  // peers: tabs a project session opens over /peer/*, whose finishes go back
+  // to that session and never to the main agent
+  // the user's Trust answers, noted from the hook and spent by peer_trust
+  const trustAnswers = createTrustAnswers();
+  const peerHost = createPeerHost({
+    trustAnswer: trustAnswers,
+    trustRoot: (ws, accept) =>
+      orchestrator.trust(ws.id, accept, undefined, "antigravity"),
+    mainKey: mainAgent.id,
+    sessionOf: (key) => sessions.get(key),
+    workspaceOf: (id) => workspaces.find((w) => w.id === id),
+    hasPty: (key) => ptyManager.has(key),
+    headOf: (cwd) => headCommit(cwd),
+    freeBranch: (root, base) => freePeerBranch(root, base),
+    deleteBranch: (cwd, branch, into) =>
+      deleteMergedPeerBranch(cwd, branch, into),
+    reviewModel: async (agent) =>
+      reviewModelFor(
+        agent,
+        (await readPeerModels(userData))[agent],
+        peerModelList.get,
+      ),
+    openTab: (ws, label, agent, tab) =>
+      orchestrator.openPeer(ws, label, agent, tab),
+    typePrompt: (key, prompt) =>
+      submitPrompt((k, data) => ptyManager.write(k, data), key, prompt),
+    waitSubmit: (key) => submitWaitFor(key),
+    canPressEnter: (key) => {
+      const kind = statusKindOf(key);
+      return (
+        ptyManager.has(key) &&
+        !pendingInput.has(key) &&
+        kind !== "asking" &&
+        kind !== "blocked" &&
+        kind !== "working"
+      );
+    },
+    pressEnter: (key) => ptyManager.write(key, "\r"),
+    close: async (key) => {
+      const closed = await closeSession(key, true);
+      return closed.kept ? { kept: closed.kept } : {};
+    },
+    publish: (key, finish) =>
+      orchestrator.publishFinish(
+        key,
+        finish.message,
+        finish.ended,
+        finish.error,
+      ),
   });
 
   let savedInbox = "";
@@ -722,9 +974,40 @@ app.whenReady().then(async () => {
     commandWait.seen(key, entries, reset);
   });
   const lastStatusLine = new Map<string, StatusLineView>();
+  const subagentWatch = createSubagentWatch((key, list) =>
+    send("subagents", key, list),
+  );
+  // a /clear or resume gives the session a new id, so this runs on every hook
+  // and follow() switches only when the folder differs
+  function followSubagents(key: string): void {
+    const info = sessions.get(key);
+    const sessionId = status.sessionId(key);
+    if (!info || !sessionId || !ptyManager.has(key)) return;
+    const ws = workspaces.find((w) => w.id === info.workspaceId);
+    if (!followsSubagents({ ws, agent: info.agent })) return;
+    subagentWatch.follow(
+      key,
+      path.join(transcriptDir(os.homedir(), info.cwd), sessionId, "subagents"),
+    );
+  }
+  // Codex hooks carry no transcript path, so the rollout is found by session
+  // id. The id is noted before the scan so hooks arriving meanwhile do not scan
+  // again, and forgotten when no file is there yet so the next hook retries.
+  const codexFollowed = new Map<string, string>();
+  function followCodex(key: string, sessionId: string): void {
+    if (!sessionId || codexFollowed.get(key) === sessionId) return;
+    codexFollowed.set(key, sessionId);
+    void findCodexRollout(os.homedir(), sessionId).then((file) => {
+      if (codexFollowed.get(key) !== sessionId || !ptyManager.has(key)) return;
+      if (file) void feed.follow(key, file, parseCodexLine);
+      else codexFollowed.delete(key);
+    });
+  }
   // the renderer caches per key, so a key that may be reused is cleared there too
   function stopFeed(key: string): void {
     feed.stop(key);
+    codexFollowed.delete(key);
+    subagentWatch.stop(key);
     lastStatusLine.delete(key);
     send("transcript", key, [], true);
     send("statusline", key, null);
@@ -741,6 +1024,29 @@ app.whenReady().then(async () => {
     map: (payload) =>
       runMappers(payload, listenerSinks, { askPanel: false, offered: false }),
   });
+  // each Claude tab's pipeline step; peers and non-Claude tabs have no row
+  const pipelines = createPipelineStore(
+    (key) =>
+      ptyManager.has(key) &&
+      sessions.get(key) !== undefined &&
+      !sessions.get(key)?.peerOf &&
+      agentById(sessions.get(key)?.agent).id === "claude",
+    {
+      folders: (key) => {
+        const info = sessions.get(key);
+        if (!info) return [];
+        const root = workspaces.find(
+          (w) => w.id === info.workspaceId,
+        )?.rootPath;
+        return [...new Set([info.cwd, root].filter((f): f is string => !!f))];
+      },
+      onChange: () => send("pipelines", pipelines.snapshot()),
+    },
+  );
+  const pushPipelines = (changed: boolean) => {
+    if (changed) send("pipelines", pipelines.snapshot());
+  };
+  ipcMain.handle("get-pipelines", () => pipelines.snapshot());
   // restored Codex sessions, keyed by session, with the time their resumed
   // launch returned, which isFailedResume reads at exit
   const codexResumes = new Map<
@@ -757,17 +1063,23 @@ app.whenReady().then(async () => {
         antigravityTerminal.output(id, data);
       },
       onExit: (id, code) => {
+        askHold.drop(id);
         send("pty-exit", id, code);
         pendingInput.clear(id);
         antigravityTerminal.forget(id);
         commandWait.forget(id);
+        submitWait.forget(id);
+        startWait.forget(id);
+        subagentWatch.stop(id);
         orchestrator.resumeMenuEnded(id);
+        void peerHost.gone(id);
         // read before forget: "starting" means no hook was heard
         const gateState = readyGate.state(id);
         readyGate.forget(id);
         // a crashed session's tab stays, and its screen with it
         if (id.includes("#") && code === 0) stopFeed(id);
         pushStatus(status.ptyExited(id, Date.now(), code));
+        pushPipelines(pipelines.forget(id));
         const resumed = codexResumes.get(id);
         codexResumes.delete(id);
         if (
@@ -794,27 +1106,26 @@ app.whenReady().then(async () => {
   async function onStop(s: StatusEvent, message: string): Promise<void> {
     const ws = workspaces.find((w) => w.id === s.workspaceId);
     const { label } = parseSessionKey(s.sessionKey, [s.workspaceId]);
+    const agent = sessions.get(s.sessionKey)?.agent;
+    const { transcriptPath } = s;
     if (
       ws &&
-      !ws.isSelf &&
-      !ws.isScratch &&
-      label !== MAIN_LABEL &&
-      s.transcriptPath
+      transcriptPath &&
+      readsTopic({ ws, label, agent, transcriptPath })
     ) {
       try {
-        const title = await readAiTitle(s.transcriptPath);
+        const title = await readAiTitle(transcriptPath);
         const word = topicWord(title ?? "", ws.name);
         if (word) pushStatus(status.setTopic(s.sessionKey, word));
       } catch {
         // no topic this turn; the finish below is still owed
       }
     }
-    orchestrator.publishFinish(
-      s.sessionKey,
+    await peerHost.finish(s.sessionKey, {
       message,
-      s.ended ?? "finished",
-      s.error,
-    );
+      ended: s.ended ?? "finished",
+      ...(s.error ? { error: s.error } : {}),
+    });
   }
 
   // Any session's turn ending can be the merge that finishes a sibling's
@@ -842,6 +1153,7 @@ app.whenReady().then(async () => {
   // its task; closing it frees its claude.exe and MCP servers. The main agent
   // opens a fresh session for the next task.
   const idleCloseTimer = setInterval(() => {
+    orchestrator.checkQuiet(Date.now());
     closeQuietSessions({
       // a crashed tab waits for the user, as does a tab the user opened
       keys: () =>
@@ -875,11 +1187,19 @@ app.whenReady().then(async () => {
       pushStatus(status.countTool(e));
     },
     onStatus: (s) => {
+      if (dropsHeldAsk(s)) askHold.drop(s.sessionKey);
       hooksHeardFrom.add(s.sessionKey);
+      if (s.prompt !== undefined) submitWait.seen(s.sessionKey);
       if (s.prompt !== undefined || s.ended !== undefined)
         commandWait.ran(s.sessionKey);
       pushStatus(status.applyStatus(s));
-      feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
+      followSubagents(s.sessionKey);
+      const agentId = agentById(sessions.get(s.sessionKey)?.agent).id;
+      if (agentId === "codex")
+        followCodex(s.sessionKey, status.sessionId(s.sessionKey));
+      if (agentId === "antigravity")
+        followAntigravity(feed, os.homedir(), s, ptyManager.has(s.sessionKey));
+      else feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
       if (s.prompt !== undefined) send("prompt-submitted", s.sessionKey);
       // A finish is a Stop, and only a Stop carries a message. Read from the
       // event, not the snapshot: the workspace row is an aggregate, so it can
@@ -892,16 +1212,81 @@ app.whenReady().then(async () => {
       }
       if (s.sessionKey === mainAgent.id && s.prompt !== undefined)
         onMainPrompt?.(s.prompt);
+      if (s.sessionKey === mainAgent.id && s.message !== undefined)
+        orchestrator.mainTurnEnded();
     },
-    onAsk: (p) => send("ask", p),
+    onAsk: (p) => {
+      if (p.trustRoot) trustAnswers.note(p.sessionKey, p.trustRoot);
+      // a hand-run claude shares the workspace key, so the feed may hold
+      // another session's transcript: only an app session's question is summarized
+      if (
+        p.questions.length === 0 ||
+        p.offered ||
+        p.source === "confirm" ||
+        !p.fromApp
+      ) {
+        askHold.pass(p);
+        return;
+      }
+      askHold.hold(
+        p,
+        feed
+          .poke(p.sessionKey)
+          .then(() =>
+            askPromptWithSummary(
+              p,
+              feed.snapshot(p.sessionKey),
+              haikuRunner(path.join(userData, "question-summary")),
+            ),
+          ),
+      );
+    },
+    // the panel opens once Haiku's summary and rewrite are back
+    onTextQuestion: (p, reply) => {
+      const asked = p.questions[0];
+      askHold.hold(
+        p,
+        summarizeQuestion(
+          reply,
+          { question: asked.question, options: asked.options },
+          haikuRunner(path.join(userData, "question-summary")),
+        ).then((s) => {
+          void appendCapped(
+            path.join(userData, "question-summary.log"),
+            JSON.stringify({
+              sessionKey: p.sessionKey,
+              parsed: asked.question,
+              raw: s.raw,
+            }),
+          );
+          return textQuestionPrompt(p, s);
+        }),
+      );
+    },
     // a /resume or /clear switches files before the session's next hook
     onSessionStart: (s) => {
+      askHold.drop(s.sessionKey);
       hooksHeardFrom.add(s.sessionKey);
       feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
     },
+    onPipeline: (s) => pushPipelines(pipelines.apply(s, Date.now())),
     getWorkspaces: () => workspaces,
   };
 
+  const hookReply = createHookReply({
+    autoAnswerOn: () => autoAnswerOn,
+    workspaces: () => workspaces,
+    sessionOf: (key) => sessions.get(key),
+    topicOf: (key) =>
+      status
+        .snapshot()
+        .flatMap((w) => w.sessions)
+        .find((s) => s.key === key)?.topic ?? "",
+    exists: existsSync,
+    noteAutoApproved: (key, gates) => orchestrator.noteAutoApproved(key, gates),
+    appendApprovals: (entries) => appendAutoApprovals(userData, entries),
+    now: Date.now,
+  });
   startListener(
     Number(process.env.JARVIS_PORT ?? DEFAULT_PORT),
     listenerSinks.onEvent,
@@ -914,7 +1299,17 @@ app.whenReady().then(async () => {
       todos: async () => {
         send("show-todos", null);
         const text = await todoIO.read();
-        return { path: todosPath, text, malformed: parseTodos(text).malformed };
+        const parsed = parseTodos(text);
+        const stale = staleWorking(
+          parsed.todos,
+          workspaces,
+          (id) =>
+            sessions.forWorkspace(id).filter((s) => ptyManager.has(s.key))
+              .length,
+          closedSessions,
+          Date.now(),
+        );
+        return { path: todosPath, text, malformed: parsed.malformed, stale };
       },
     },
     listenerSinks.onAsk,
@@ -933,8 +1328,64 @@ app.whenReady().then(async () => {
         .catch((): void => undefined);
     },
     listenerSinks.onSessionStart,
-    (raw) => (autoAnswerOn ? autoAnswerOutput(raw, workspaces) : null),
-    (key, hookEventName) => readyGate.note(key, hookEventName),
+    hookReply.reply,
+    (key, hookEventName) => {
+      hooksHeardFrom.add(key);
+      startWait.seen(key);
+      readyGate.note(key, hookEventName);
+    },
+    {
+      ...peerHost,
+      open: async (parentKey, agent, label, prompt, role) => {
+        const opened = await peerHost.open(
+          parentKey,
+          agent,
+          label,
+          prompt,
+          role,
+        );
+        if (role === "review" && (opened as { ok?: boolean }).ok === true)
+          pushPipelines(pipelines.peerOpened(parentKey, Date.now()));
+        return opened;
+      },
+    },
+    listenerSinks.onTextQuestion,
+    listenerSinks.onPipeline,
+    async (key, text) => {
+      const info = sessions.get(key);
+      if (key === mainAgent.id || !ptyManager.has(key) || !info)
+        return { ok: false, error: "not a live JARVIS session" };
+      const ws = workspaces.find((w) => w.id === info.workspaceId);
+      if (!ws || !canProposeTodo(ws, info))
+        return {
+          ok: false,
+          error: "only a Claude project session can propose a to-do",
+        };
+      // the live non-main tabs, the same set orchestrate.ts and the tab strip
+      // judge a tab name against
+      const siblings = (
+        status.snapshot().find((r) => r.workspaceId === ws.id)?.sessions ?? []
+      ).filter((s) => s.live && s.label !== MAIN_LABEL);
+      const own = siblings.find((s) => s.key === key);
+      const tab = own ? shownName(own, siblings) : info.label;
+      try {
+        const result = await todoStore.read((list) =>
+          proposalStore.propose(
+            { workspaceId: ws.id, workspace: ws.name, tab, text },
+            list.todos,
+          ),
+        );
+        if (!result.ok) return result;
+        send("todo-proposals", proposalStore.list(), [result.proposal.id]);
+        return { ok: true, id: result.proposal.id };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+    (t) => ptyManager.keyOfToken(t),
   );
 
   // Claude Code spawns both of these as its own child processes, so they must
@@ -945,8 +1396,9 @@ app.whenReady().then(async () => {
     : path.join(app.getAppPath(), "src", "hook");
   const forwardPath = path.join(hookDir, "forward.mjs");
   const mcpPath = path.join(hookDir, "mcp.mjs");
+  const peerConfigPath = path.join(userData, PEER_CONFIG_NAME);
   // agy reads its hooks from a folder JARVIS owns, never from the user's repo
-  const hooksRoot = path.join(userData, "antigravity-hooks");
+  const hooksRoot = path.join(userData, HOOKS_DIR_NAME);
   const sessions = createSessionRegistry();
   // a resumed session reports no id until its first hook, so the id it was
   // resumed with stands in — otherwise a close before any prompt forgets it
@@ -962,6 +1414,8 @@ app.whenReady().then(async () => {
     ws: Workspace,
     opts: {
       label?: string;
+      // the label names a new session: a taken one gets -2, -3…
+      unique?: boolean;
       cols: number;
       rows: number;
       dangerous: boolean;
@@ -969,6 +1423,13 @@ app.whenReady().then(async () => {
       resumeId?: string;
       delegated?: boolean;
       agent?: AgentId;
+      // a review peer: in its agent's read-only mode
+      readOnly?: boolean;
+      // the label of the session that opened this peer
+      peerOf?: string;
+      // a peer's worktree branch and the commit it starts from
+      branch?: string;
+      startPoint?: string;
     },
   ): Promise<{
     ok: boolean;
@@ -982,21 +1443,10 @@ app.whenReady().then(async () => {
     const folders = gitRepo ? await existingWorktreeFolders(ws.rootPath) : [];
     // From here to the reservation nothing awaits, so a launch running
     // concurrently either sees this one's reservation or has already made its
-    // own: labels stay distinct and the cap holds.
-    const reserved = sessions.reserved(ws.id);
-    const registered = sessions.forWorkspace(ws.id);
-    const taken = [...registered, ...reserved].map((s) => s.label);
-    const label = cleanLabel(opts.label ?? "") || nextLabel(taken, folders);
-    const key = sessionKey(ws.id, label);
-    // a key already launching is the same no-op as relaunching a live one
-    if (reserved.some((r) => r.key === key))
-      return { ok: true, hooksOk: true, key, label };
-    const live =
-      registered.filter((s) => ptyManager.has(s.key)).length + reserved.length;
-    // relaunching a live key is a no-op in the pty manager, never a refusal
-    if (!ptyManager.has(key) && live >= MAX_SESSIONS)
-      return { ok: false, hooksOk: false, key, label, error: "cap" };
-    sessions.reserve({ key, workspaceId: ws.id, label });
+    // own: labels stay distinct.
+    const claim = claimSession(sessions, ws.id, opts, folders);
+    const { key, label } = claim;
+    if (claim.launching) return { ok: true, hooksOk: true, key, label };
     try {
       return await startSession(ws, key, label, gitRepo, opts);
     } finally {
@@ -1017,9 +1467,19 @@ app.whenReady().then(async () => {
     if (useWorktree) {
       cwd = worktreePath(ws.rootPath, label);
       try {
+        const kept = await isDirectory(cwd);
+        // a peer must start on its own new branch, never in an earlier
+        // peer's kept folder
+        if (kept && opts.branch)
+          throw new Error(
+            `${cwd} holds a kept worktree — merge or remove it, or pass another label`,
+          );
         // a folder kept at an earlier close is reopened, not recreated
-        if (!(await isDirectory(cwd))) {
-          await createWorktree(ws.rootPath, label);
+        if (!kept) {
+          await createWorktree(ws.rootPath, label, {
+            branch: opts.branch,
+            startPoint: opts.startPoint,
+          });
           created = true;
         }
       } catch (err) {
@@ -1037,12 +1497,15 @@ app.whenReady().then(async () => {
     // removes it
     const dropCreatedWorktree = async (): Promise<void> => {
       if (!created) return;
-      const removed = await removeWorktreeIfDone(ws.rootPath, cwd).catch(
-        (e) => {
-          console.error(`worktree remove failed in ${ws.rootPath}:`, e);
-          return null;
-        },
-      );
+      const removed = await dropFailedLaunchWorktree(
+        ws.rootPath,
+        cwd,
+        opts.branch,
+        opts.startPoint,
+      ).catch((e) => {
+        console.error(`worktree remove failed in ${ws.rootPath}:`, e);
+        return null;
+      });
       if (removed?.removed && removed.damaged)
         console.error(
           "worktree removal damaged a link target:",
@@ -1071,8 +1534,13 @@ app.whenReady().then(async () => {
       dangerous: opts.dangerous,
       model: opts.model,
       resume,
+      readOnly: opts.readOnly,
+      peerConfigPath: usesPeerServer(ws, opts.peerOf)
+        ? peerConfigPath
+        : undefined,
       forwardPath,
       hooksRoot,
+      workspaceRoot: ws.rootPath,
     });
     if (cmd === null) {
       await dropCreatedWorktree();
@@ -1090,6 +1558,15 @@ app.whenReady().then(async () => {
       label,
       ...(useWorktree ? { worktree: cwd } : {}),
     };
+    // a resumed Claude conversation began before this spawn; "This session"
+    // in the Git panel counts from there
+    const resumedTranscript =
+      opts.resumeId && adapter.id === "claude"
+        ? path.join(transcriptDir(os.homedir(), cwd), `${opts.resumeId}.jsonl`)
+        : undefined;
+    const startedAt = resumedTranscript
+      ? await transcriptStart(resumedTranscript)
+      : undefined;
     try {
       ptyManager.launch(
         key,
@@ -1107,14 +1584,18 @@ app.whenReady().then(async () => {
       if (adapter.id !== "claude") readyGate.open(key);
       pendingInput.clear(key);
       if (ws.isSelf && resume === true) void followNewest(key, cwd);
-      if (opts.resumeId && adapter.features.transcript)
-        void feed.follow(
-          key,
-          path.join(transcriptDir(os.homedir(), cwd), `${opts.resumeId}.jsonl`),
-        );
+      if (opts.resumeId && adapter.id === "codex")
+        followCodex(key, opts.resumeId);
+      if (resumedTranscript) void feed.follow(key, resumedTranscript);
       const now = Date.now();
-      const launched = status.ptyLaunched(key, now);
-      const opened = status.sessionOpened(key, useWorktree, now, agent);
+      const launched = status.ptyLaunched(key, now, startedAt);
+      const opened = status.sessionOpened(
+        key,
+        useWorktree,
+        now,
+        agent,
+        opts.peerOf ? sessionKey(ws.id, opts.peerOf) : undefined,
+      );
       pushStatus(launched || opened);
     } catch (err) {
       // native load or spawn failure — the terminal reports it, app lives on
@@ -1129,7 +1610,14 @@ app.whenReady().then(async () => {
       cwd,
       worktree: useWorktree,
       delegated: opts.delegated === true,
-      ...(agent ? { agent } : {}),
+      ...(agent
+        ? { agent }
+        : isClaudeModel(opts.model)
+          ? { model: opts.model }
+          : {}),
+      ...(opts.peerOf ? { peerOf: opts.peerOf } : {}),
+      ...(opts.dangerous ? { dangerous: true } : {}),
+      ...(opts.readOnly ? { readOnly: true } : {}),
     });
     // live again, so it is no longer offered as closed; matched by conversation
     // id because the session it replaced was just recorded under the same label
@@ -1144,7 +1632,7 @@ app.whenReady().then(async () => {
   function rememberClosed(key: string): void {
     const info = sessions.get(key);
     // ponytail: a closed Codex tab is not offered for resume; add agent to ClosedSession when that is wanted
-    if (info && !agentById(info.agent).features.transcript) return;
+    if (info && !isResumable(info)) return;
     const sessionId = status.sessionId(key) || resumedWith.get(key);
     if (!info || !sessionId) return;
     const topic =
@@ -1171,49 +1659,96 @@ app.whenReady().then(async () => {
   // exit, because a live cwd cannot be deleted on Windows. `damaged` names a
   // link target that lost entries during the removal. Unless `force`, a
   // worktree holding work stops the close before anything changes and `dirty`
-  // says why.
+  // says why. `against`, a commit sha, replaces the start point the worktree's
+  // commits must already be in before it is removed; a peer's tab defaults to
+  // its opener's HEAD, and its branch is settled once the worktree's fate is
+  // known.
   async function closeSession(
     key: string,
     force = false,
+    against?: string,
   ): Promise<{
     ok: boolean;
     kept?: string;
     dirty?: string;
     damaged?: string;
   }> {
+    const target = against ?? (await peerHost.mergeTarget(key));
     const pending = sessions.get(key);
     if (!force && pending?.worktree) {
       const ws = workspaces.find((w) => w.id === pending.workspaceId);
       if (ws) {
-        const check = await worktreeCheck(ws.rootPath, pending.cwd);
+        const check = await worktreeCheck(ws.rootPath, pending.cwd, target);
         if (!check.clean) return { ok: false, dirty: check.reason };
       }
     }
     rememberClosed(key);
+    // a deliberate close, so the session has not gone quiet; a crash never
+    // comes here and is still reported
+    orchestrator.forgetSend(key);
+    hookReply.forget(key);
+    askHold.drop(key);
     const info = sessions.remove(key);
     resumedWith.delete(key);
     readyGate.forget(key);
+    startWait.forget(key);
     antigravityTerminal.forget(key);
     codexResumes.delete(key);
     stopFeed(key);
+    // a parent's peers are judged against its HEAD, so they close before its
+    // worktree goes
+    await peerHost.gone(key);
     const killed = await ptyManager.kill(key);
     // a crashed session has nothing to kill, and this is what ends its tab
     pushStatus(status.ptyExited(key, Date.now(), 0));
+    pushPipelines(pipelines.forget(key));
     if (killed) send("pty-exit", key, 0);
-    if (!info) return { ok: killed };
-    if (!info.worktree) return { ok: true };
+    if (!info) {
+      await peerHost.settleClose(key, false);
+      return { ok: killed };
+    }
+    const closed = await dropSessionWorktree(info, target);
+    const branchKept = await peerHost.settleClose(key, closed.removed);
+    return branchKept ? { ...closed.result, kept: branchKept } : closed.result;
+  }
+
+  // A closed session's worktree goes only when nothing would be lost against
+  // `target` (or the usual start point); `removed` says it is gone.
+  async function dropSessionWorktree(
+    info: { workspaceId: string; cwd: string; worktree: boolean },
+    target: string | undefined,
+  ): Promise<{
+    removed: boolean;
+    result: { ok: true; kept?: string; damaged?: string };
+  }> {
+    if (!info.worktree) return { removed: false, result: { ok: true } };
     const ws = workspaces.find((w) => w.id === info.workspaceId);
-    if (!ws) return { ok: true, kept: `${info.cwd} (unknown workspace)` };
+    if (!ws)
+      return {
+        removed: false,
+        result: { ok: true, kept: `${info.cwd} (unknown workspace)` },
+      };
     try {
-      const removed = await removeWorktreeIfDone(ws.rootPath, info.cwd);
+      const removed = await removeWorktreeIfDone(
+        ws.rootPath,
+        info.cwd,
+        {},
+        target,
+      );
       if (!removed.removed)
-        return { ok: true, kept: `${info.cwd} (${removed.reason})` };
-      if (!removed.damaged) return { ok: true };
+        return {
+          removed: false,
+          result: { ok: true, kept: `${info.cwd} (${removed.reason})` },
+        };
+      if (!removed.damaged) return { removed: true, result: { ok: true } };
       console.error("worktree removal damaged a link target:", removed.damaged);
-      return { ok: true, damaged: removed.damaged };
+      return { removed: true, result: { ok: true, damaged: removed.damaged } };
     } catch (err) {
       console.error(`worktree remove failed in ${ws.rootPath}:`, err);
-      return { ok: true, kept: `${info.cwd} (${(err as Error).message})` };
+      return {
+        removed: false,
+        result: { ok: true, kept: `${info.cwd} (${(err as Error).message})` },
+      };
     }
   }
 
@@ -1267,6 +1802,40 @@ app.whenReady().then(async () => {
         : sessions.get(String(key))?.cwd;
     return cwd ? listSlashCommands(cwd, os.homedir()) : Promise.resolve([]);
   });
+  // the renderer names a workspace id or session key, never a path
+  const gitCwd = (key: string): string | undefined =>
+    String(key) === mainAgent.id
+      ? mainAgent.rootPath
+      : (workspaces.find((w) => w.id === String(key))?.rootPath ??
+        sessions.get(String(key))?.cwd);
+  const noFolder = { ok: false, error: "unknown workspace" };
+  ipcMain.handle(
+    "git-log",
+    (
+      _e,
+      key: string,
+      opts: { limit: number; since?: number; allBranches?: boolean },
+    ) => {
+      const cwd = gitCwd(key);
+      const limit = Math.min(Math.max(Number(opts?.limit) || 50, 1), 500);
+      const since = Number.isFinite(opts?.since) ? opts.since : undefined;
+      return cwd
+        ? gitLog(cwd, { limit, since, allBranches: opts?.allBranches === true })
+        : { ...noFolder, value: { branch: "", commits: [] } };
+    },
+  );
+  ipcMain.handle("git-show", (_e, key: string, hash: string) => {
+    const cwd = gitCwd(key);
+    return cwd
+      ? gitShow(cwd, String(hash))
+      : { ...noFolder, value: { subject: "", body: "", diff: "" } };
+  });
+  ipcMain.handle("git-working", (_e, key: string) => {
+    const cwd = gitCwd(key);
+    return cwd
+      ? gitWorkingDiff(cwd)
+      : { ...noFolder, value: { diff: "", untracked: [], files: 0 } };
+  });
   ipcMain.handle("save-pasted-image", (_e, bytes: Uint8Array, ext: string) => {
     if (!["png", "jpg", "gif", "webp"].includes(ext))
       throw new Error("unsupported image type");
@@ -1278,20 +1847,40 @@ app.whenReady().then(async () => {
     );
   });
   ipcMain.handle("pty-input", (_e, id: string, data: string) => {
-    // a session asking or blocked shows a picker, where a key is a choice
-    if (pendingInput.note(id, data, promptOpen(id))) send("user-submitted", id);
+    // a session asking, blocked or on its resume menu shows a picker, where a
+    // key is a choice
+    const picker = promptOpen(id) || orchestrator.resumeMenuOpen(id);
+    if (pendingInput.note(id, data, picker)) send("user-submitted", id);
     const written = ptyManager.write(id, data);
+    if (id === mainAgent.id) nudgeGate.statusChanged();
     if (written) {
       const keyed = status.promptKeyed(id, data, Date.now());
       pushStatus(keyed);
       antigravityTerminal.keyed(id, data, keyed);
       orchestrator.resumeMenuKeyed(id, data);
     }
+    // typed text or Esc answers or abandons the question; an escape sequence
+    // (arrows) only moves the picker
+    if (data === "\x1b" || !data.startsWith("\x1b")) askHold.drop(id);
     return written;
+  });
+  ipcMain.on("voice-on", (_e, on: boolean) => {
+    voiceOn = on === true;
   });
   ipcMain.on("draft-state", (_e, key: string, has: boolean) => {
     if (has) drafted.add(String(key));
     else drafted.delete(String(key));
+  });
+  ipcMain.on("ask-skip", (_e, key: unknown) => {
+    if (typeof key === "string") pushStatus(status.skipQuestion(key));
+  });
+  ipcMain.on("ask-shown", (_e, key: unknown, ts: unknown) => {
+    if (
+      typeof key === "string" &&
+      typeof ts === "number" &&
+      Number.isFinite(ts)
+    )
+      askHold.shown(key, ts);
   });
   ipcMain.handle(
     "has-unsent-input",
@@ -1306,6 +1895,44 @@ app.whenReady().then(async () => {
   // before any delegate can finish. It is the only session every boot starts;
   // project terminals launch by hand, or resume after a recent close (below).
   let todosWatcher: FSWatcher | undefined;
+  // A repo indexed while the app is open lands in the GitNexus registry; a
+  // missing, deleted or unparseable registry leaves the live list untouched.
+  const registryWatcher: FSWatcher = watch(
+    path.join(os.homedir(), ".gitnexus", "registry.json"),
+    { ignoreInitial: true, awaitWriteFinish: { stabilityThreshold: 300 } },
+  );
+  const reloadWorkspaces = async () => {
+    try {
+      const registry = JSON.parse(
+        await fs.readFile(
+          path.join(os.homedir(), ".gitnexus", "registry.json"),
+          "utf8",
+        ),
+      );
+      if (!Array.isArray(registry)) return;
+      const fresh = await loadWorkspaces(rootPath, extraPaths, registry);
+      if (
+        reconcileWorkspaces(
+          workspaces,
+          fresh,
+          (id) =>
+            sessions.forWorkspace(id).length > 0 ||
+            sessions.reserved(id).length > 0,
+        )
+      )
+        send("workspaces-changed", undefined);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+  registryWatcher
+    .on("add", reloadWorkspaces)
+    .on("change", reloadWorkspaces)
+    .on("error", (err) => console.error("[jarvis] registry watcher:", err));
+  await installPipelineRules(
+    path.join(hookDir, "pipeline-rules.md"),
+    pipelineRulesTarget(os.homedir()),
+  );
   try {
     const guideRewritten = await ensureMainAgent(mainAgent.rootPath);
     // The folder exists now. Watching the folder, not the file, sees TODO.md
@@ -1323,14 +1950,42 @@ app.whenReady().then(async () => {
         .then((list) => send("todos", list))
         .catch(console.error);
     });
-    await ensureHooks(mainAgent.rootPath, forwardPath);
-    await ensureMcp(mainAgent, mcpPath);
+    await claudeAdapter.prepare({
+      cwd: mainAgent.rootPath,
+      ws: mainAgent,
+      forwardPath,
+      mcpPath,
+      hooksRoot,
+    });
+    await writePeerConfig(peerConfigPath, path.join(hookDir, "peer.mjs"));
     // a fresh install has no conversation to continue, and no history to brief
     const hasHistory = await hasTranscript(
       transcriptDir(os.homedir(), mainAgent.rootPath),
     );
     // a resumed conversation keeps the guide it loaded, so a rewrite starts fresh
     const resume = hasHistory && !guideRewritten;
+    // before the main agent and the restored sessions start their MCP servers,
+    // so none of them holds a file the update replaces
+    await dailyMcpUpdate({
+      userData,
+      today: todayLocal(),
+      resolve: async () =>
+        resolveTargets(
+          await mcpCommands(os.homedir(), readTextOrNull),
+          await targetPaths(runProgram),
+          readTextOrNull,
+          listDirectory,
+        ),
+      update: (targets) =>
+        updateMcpServers(targets, {
+          run: runProgram,
+          commandLines: runningCommandLines,
+          now: Date.now,
+          readText: readTextOrNull,
+          listDir: listDirectory,
+        }),
+      show: showMcpNote,
+    });
     const briefing = await readBriefing(userData);
     const notesDir = briefing.notesDir;
     // the vault workspace reads the note; without one there is no one to ask
@@ -1349,9 +2004,9 @@ app.whenReady().then(async () => {
     // registered before the launch so the first chunk starts the timer; a
     // session still busy at the deadline skips the day rather than typing
     // over it
-    const settled = due
-      ? settle.wait(mainAgent.id, SETTLE_DEADLINE_MS)
-      : Promise.resolve(false);
+    // the settle wait also gates the unread-finish nudge, so it runs when no
+    // briefing is due too
+    const settled = settle.wait(mainAgent.id, SETTLE_DEADLINE_MS);
     // the pull runs during the settle wait, so the launch never waits on the
     // network; the note is picked only once the vault is as fresh as it gets
     const pulled = due && notesDir ? pullNotes(notesDir) : Promise.resolve();
@@ -1369,11 +2024,22 @@ app.whenReady().then(async () => {
     );
     if (resume) void followNewest(mainAgent.id, mainAgent.rootPath);
     pushStatus(status.ptyLaunched(mainAgent.id, Date.now()));
-    void Promise.all([settled, pulled]).then(async ([ready]) => {
-      if (!ready || !notesDir || !briefTo) return;
+    const briefOnBoot = async (): Promise<void> => {
+      if (!due || !notesDir || !briefTo) return;
       const notes = await latestNotes(notesDir);
       if (notes.length === 0) return;
-      const nudge = dailyBriefNudge(notes, briefTo.name);
+      const nudge = dailyBriefNudge(
+        notes,
+        briefTo.name,
+        sessionTailPath(hookDir),
+        briefing.distillDir
+          ? {
+              distillDir: briefing.distillDir,
+              notesDir,
+              yesterday: yesterdayLocal(),
+            }
+          : undefined,
+      );
       const write = (data: string) => ptyManager.write(mainAgent.id, data);
       const outcome = new Promise<boolean>((resolve) => {
         onMainPrompt = (prompt) => {
@@ -1398,6 +2064,12 @@ app.whenReady().then(async () => {
           writeBriefing(userData, { ...b, lastBriefed: todayLocal() }),
         )
         .catch(console.error);
+    };
+    // finishes saved by the last run wait for a first turn to start; the
+    // briefing, when due, goes first so the nudge never types over it
+    void Promise.all([settled, pulled]).then(async ([ready]) => {
+      if (!ready) return;
+      await briefThenNudge(briefOnBoot, () => orchestrator.nudgeIfQueued());
     });
   } catch (err) {
     // no claude on PATH, node-pty failed to load, or the folder could not be
@@ -1413,24 +2085,48 @@ app.whenReady().then(async () => {
     Date.now(),
     (id) => workspaces.find((w) => w.id === id)?.rootPath,
   );
+  // Worktrees no session will reopen are removed in the background; folders of
+  // restoring and live sessions are kept
+  const restoring = new Set(
+    Object.values(toResume).map((saved) => normalizeId(saved.cwd)),
+  );
+  for (const ws of workspaces) {
+    if (ws.isSelf || ws.kind !== "code") continue;
+    // read at each removal, so a session opened during the sweep keeps its folder
+    const isInUse = (folder: string) => {
+      const id = normalizeId(folder);
+      return (
+        restoring.has(id) ||
+        sessions.forWorkspace(ws.id).some((s) => normalizeId(s.cwd) === id) ||
+        sessions
+          .reserved(ws.id)
+          .some((r) => normalizeId(worktreePath(ws.rootPath, r.label)) === id)
+      );
+    };
+    void isGitRepo(ws.rootPath)
+      .then((isRepo) => (isRepo ? sweepWorktrees(ws.rootPath, isInUse) : null))
+      .then((swept) => {
+        for (const folder of swept?.removed ?? [])
+          console.log("[jarvis] swept worktree", folder);
+        for (const { path: folder, reason } of swept?.kept ?? [])
+          console.log("[jarvis] kept worktree", folder, "-", reason);
+      })
+      .catch((err) => console.error("[jarvis] worktree sweep failed:", err));
+  }
   const saveSessions = () => {
     const live: Record<string, SavedSession> = {};
     for (const key of ptyManager.keys()) {
       if (key === mainAgent.id) continue;
       const info = sessions.get(key);
       const sid = status.sessionId(key) || resumedWith.get(key);
-      if (info && sid)
-        live[key] = {
-          sessionId: sid,
-          label: info.label,
-          cwd: info.cwd,
-          ...(info.agent ? { agent: info.agent } : {}),
-        };
+      const entry = savedSessionOf(info, sid);
+      if (entry) live[key] = entry;
     }
     writeSavedSessions(userData, live, Date.now());
   };
   const heartbeat = setInterval(saveSessions, HEARTBEAT_MS);
-  // the terminal's defaults (Opus, permissions on), as jarvis_launch uses.
+  // the terminal's defaults (Opus, Claude with permissions on; Codex and
+  // Antigravity with their bypass unless read-only), as jarvis_launch uses.
   // A session with no id, or whose transcript is gone, is left for a manual
   // launch rather than started fresh. Scratch comes back by the same rule: only
   // when it was live at the last close.
@@ -1443,7 +2139,7 @@ app.whenReady().then(async () => {
     // transcripts are filed by folder, so a worktree session's is its own
     const dir = transcriptDir(os.homedir(), saved.cwd);
     if (
-      adapter.features.transcript &&
+      adapter.id === "claude" &&
       !(await hasSessionTranscript(dir, saved.sessionId))
     )
       continue;
@@ -1453,7 +2149,7 @@ app.whenReady().then(async () => {
       cols: 80,
       rows: 24,
       dangerous: false,
-      ...(adapter.id === "claude" ? { model: "opus" } : {}),
+      ...(adapter.id === "claude" ? { model: saved.model ?? "opus" } : {}),
       resumeId: saved.sessionId,
       agent: saved.agent,
     }).then((r) => {
@@ -1472,6 +2168,7 @@ app.whenReady().then(async () => {
     feed.stopAll();
     ptyManager.killAll();
     void todosWatcher?.close();
+    void registryWatcher.close();
   });
 
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {

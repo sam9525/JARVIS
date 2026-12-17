@@ -50,3 +50,25 @@ describe("TodoToggle", () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("TodoToggle badge", () => {
+  const badge = () => container.querySelector('[data-testid="todo-badge"]');
+
+  it("counts waiting proposals while closed", () => {
+    render(<TodoToggle open={false} waiting={2} onToggle={() => undefined} />);
+    expect(badge()?.textContent).toBe("2");
+    expect(button().title).toBe("To-do list, 2 proposed");
+  });
+
+  it("keeps the badge and the close title while open", () => {
+    render(<TodoToggle open waiting={2} onToggle={() => undefined} />);
+    expect(badge()?.textContent).toBe("2");
+    expect(button().title).toBe("Close the to-do list");
+  });
+
+  it("shows no badge with nothing waiting", () => {
+    render(<TodoToggle open={false} waiting={0} onToggle={() => undefined} />);
+    expect(badge()).toBeNull();
+    expect(button().title).toBe("To-do list");
+  });
+});
