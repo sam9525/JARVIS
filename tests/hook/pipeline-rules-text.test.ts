@@ -129,7 +129,8 @@ describe("worktree tabs stop at ready to merge", () => {
       "git switch --detach",
       "When the build is ready to merge, end your last message with",
       "then, as the very last line, Ready to merge: feature/<label>",
-    ]) expect(rules).toContain(text);
+    ])
+      expect(rules).toContain(text);
     expect(rules).not.toContain("git -C <main folder> merge");
     expect(rules.indexOf("hands back this task's spec and plan")).toBeLessThan(
       rules.indexOf("When the build is ready to merge"),
@@ -139,7 +140,9 @@ describe("worktree tabs stop at ready to merge", () => {
   it("keeps the Merge question for rebase conflicts and failing tests only", () => {
     expect(rules).toContain('header "Merge"');
     expect(rules).not.toContain("if the main folder is not on develop, ask");
-    expect(rules).not.toContain("fast-forward still fails after one more rebase");
+    expect(rules).not.toContain(
+      "fast-forward still fails after one more rebase",
+    );
   });
 
   it("retries from the branch, then detaches again", () => {
@@ -166,6 +169,7 @@ describe("worktree tabs stop at ready to merge", () => {
       "Not merged: feature/<label> (develop moved)",
       "Not merged: feature/<label> (main folder has edits)",
       "node .gitnexus/run.cjs analyze",
-    ]) expect(rules).toContain(text);
+    ])
+      expect(rules).toContain(text);
   });
 });
