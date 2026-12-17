@@ -385,6 +385,7 @@ const TOOLS = [
       "whose task has the line Manual checks: passed also counts: when it " +
       "clearly matches one open or working task (same project, same subject), check " +
       "that task off the same way and name it in your spoken summary. " +
+      "A report whose last line is Ready to merge: neither checks a task off nor adds checks. " +
       "A merge report that covers several tasks sent together checks off each task it clearly covers, and names each one. " +
       "If an open and a working task both match, check off the working one. " +
       "With Manual checks: pending, keep the task '- [/]' and add each listed " +

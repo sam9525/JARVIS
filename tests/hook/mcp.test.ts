@@ -1358,6 +1358,9 @@ describe("mcp.mjs", () => {
     expect(tool.description).toContain("never closed by a merge report");
     expect(tool.description).not.toContain("until the user tells");
     expect(tool.description).toContain("each task it clearly covers");
+    expect(tool.description).toContain(
+      "A report whose last line is Ready to merge: neither checks a task off nor adds checks.",
+    );
     expect(tool.description).toContain("- [/]");
     const res = await request({
       jsonrpc: "2.0",

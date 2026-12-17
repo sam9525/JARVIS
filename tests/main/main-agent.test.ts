@@ -444,7 +444,9 @@ describe("finishNudge", () => {
         "timeout_seconds 1, summarise the finish it returns, and follow " +
         "Finish summary in your CLAUDE.md. Speak about that one workspace " +
         "alone, in as few words as possible. Never say how many tests " +
-        "passed. Do not call jarvis_list. If the finish it returns answers " +
+        "passed. Do not call jarvis_list. A finish that ends with Ready to " +
+        "merge: may call it once, as Ready branches in your CLAUDE.md says. " +
+        "If the finish it returns answers " +
         "the daily briefing, follow Morning resume in your CLAUDE.md " +
         "instead; it overrides the rules above, including the one on " +
         "jarvis_list, but not the jarvis_watch call.",
@@ -460,10 +462,12 @@ describe("finishNudge", () => {
     expect(exception).toContain("but not the jarvis_watch call");
   });
 
-  it("fits in one write and on one line", () => {
+  it("stays on one line and splits within the write chunk limit", () => {
     const text = finishNudge("JARVIS", "review");
-    expect(text.length).toBeLessThanOrEqual(NUDGE_PART_CHARS);
     expect(text).not.toContain("\n");
+    const parts = nudgeParts(text);
+    expect(parts.every((p) => p.length <= NUDGE_PART_CHARS)).toBe(true);
+    expect(parts.join("")).toBe(text);
   });
 
   it("turns a control character in a name into a space", () => {
@@ -1034,5 +1038,41 @@ describe("AGENT_GUIDE never guess", () => {
       expect(section(title)).toContain("Never guess");
     }
     expect(section("Finish summary")).toContain("four sentences");
+  });
+});
+
+describe("ready branches go to the main tab", () => {
+  const guide = AGENT_GUIDE.replace(/\s+/g, " ");
+
+  it.each([
+    "## <workspace> main merge feature/<label>",
+    "Merge feature/<label>",
+    "(sent)",
+    "Not merged: feature/<label> (develop moved)",
+    "Not merged: feature/<label> (main folder has edits)",
+    "the session field jarvis_watch returns",
+    'ended other than "finished"',
+    "git switch feature/<label>",
+  ])("the guide names %s", (text) => expect(guide).toContain(text));
+
+  it("checks the main tab with jarvis_list before sending a merge", () => {
+    expect(guide).toMatch(/merge entry[^.]*jarvis_list[^.]*idle/i);
+    expect(guide).toMatch(/Ready to merge:[^.]*followUp: true/);
+  });
+
+  it("a ready report neither checks off nor adds checks", () => {
+    expect(guide).toContain("neither checks a task off nor adds checks");
+    expect(guide).toContain("Manual checks: passed");
+    expect(guide).not.toContain("follow the pipeline");
+  });
+
+  it("the briefing keeps a ready branch open unless its task is done", () => {
+    const brief = dailyBriefPrompt(["D:/notes"], "D:/tail.mjs").replace(
+      /\s+/g,
+      " ",
+    );
+    expect(brief).toMatch(
+      /last line is `?Ready to merge:`? is not finished unless/,
+    );
   });
 });
