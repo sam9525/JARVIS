@@ -2,6 +2,7 @@ import type { AskAnswer } from "../../main/ask-mapper";
 import type { ToolEvent } from "../../shared/types";
 import { isPathTarget, type PreviewTarget } from "../preview/preview-target";
 import { docKindOf, type DocKind } from "../../shared/doc-kind";
+import { isReviewHeader } from "../../shared/review-header";
 
 export { docKindOf, type DocKind };
 
@@ -53,15 +54,25 @@ export function docPreviewId(
 /**
  * True when an answer approves a spec, plan or release note and the open preview is exactly
  * that session's document of the kind: approving it ends the review, but any
- * other open file is none of the answer's business.
+ * other open file is none of the answer's business. Any answer to a "Review
+ * findings" question also closes that session's spec or plan.
  */
 export function approvedDocClose(
   answers: AskAnswer[],
   docs: AskDocs | undefined,
   askWorkspaceId: string,
   preview: PreviewTarget | null,
+  answeredHeaders: string[] = [],
 ): boolean {
   if (!preview) return false;
+  if (
+    answeredHeaders.some(isReviewHeader) &&
+    !isPathTarget(preview) &&
+    preview.workspaceId === askWorkspaceId &&
+    (preview.nodeId === docs?.spec || preview.nodeId === docs?.plan)
+  ) {
+    return true;
+  }
   return answers.some((a) => {
     const kind = docKindOf(a.header);
     if (!kind || !a.label.trim().toLowerCase().startsWith("approve"))

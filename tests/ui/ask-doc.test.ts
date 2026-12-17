@@ -6,6 +6,8 @@ import {
   docWriteOf,
   notePathOf,
 } from "../../src/renderer/ui/ask-doc";
+import type { AskDocs } from "../../src/renderer/ui/ask-doc";
+import type { PreviewTarget } from "../../src/renderer/preview/preview-target";
 import type { ToolEvent } from "../../src/shared/types";
 
 function event(
@@ -228,5 +230,53 @@ describe("approvedDocClose for a release note", () => {
         { path: "C:/tmp/rn.md" },
       ),
     ).toBe(false);
+  });
+});
+
+describe("approvedDocClose for a review findings answer", () => {
+  const docs = {
+    spec: "docs/superpowers/specs/a.md",
+    plan: "docs/superpowers/plans/a.md",
+  };
+  const at = (nodeId: string, workspaceId = "d:/r") => ({
+    workspaceId,
+    nodeId,
+  });
+  const close = (
+    headers: string[],
+    d: AskDocs | undefined,
+    preview: PreviewTarget | null,
+  ) => approvedDocClose([], d, "d:/r", preview, headers);
+
+  it.each([
+    ["the spec", ["Review findings"], docs, at(docs.spec)],
+    ["the plan", ["Review findings"], docs, at(docs.plan)],
+    ["another case and padding", [" review FINDINGS "], docs, at(docs.spec)],
+    ["mixed headers", ["Spec", "Review findings"], docs, at(docs.spec)],
+    [
+      "a worktree id",
+      ["Review findings"],
+      { spec: ".worktrees/x/docs/superpowers/specs/a.md" },
+      at(".worktrees/x/docs/superpowers/specs/a.md"),
+    ],
+  ])("closes %s", (_n, headers, d, preview) => {
+    expect(close(headers, d, preview)).toBe(true);
+  });
+
+  it.each([
+    ["another file", ["Review findings"], docs, at("src/a.ts")],
+    ["another workspace", ["Review findings"], docs, at(docs.spec, "d:/other")],
+    [
+      "only a plan recorded",
+      ["Review findings"],
+      { plan: docs.plan },
+      at(docs.spec),
+    ],
+    ["no docs", ["Review findings"], undefined, at(docs.spec)],
+    ["a path target", ["Review findings"], docs, { path: "C:/tmp/rn.md" }],
+    ["no preview", ["Review findings"], docs, null],
+    ["no findings header", ["Spec"], docs, at(docs.spec)],
+  ])("keeps %s", (_n, headers, d, preview) => {
+    expect(close(headers, d, preview)).toBe(false);
   });
 });

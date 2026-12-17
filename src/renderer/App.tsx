@@ -1005,6 +1005,7 @@ export default function App() {
               askDocsRef.current.get(p.sessionKey),
               p.workspaceId,
               previewRef.current,
+              p.answeredHeaders ?? [],
             )
           )
             setPreview(null);
