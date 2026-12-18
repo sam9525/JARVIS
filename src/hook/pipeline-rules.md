@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 6 -->
+<!-- jarvis-rules-version: 7 -->
 
 # JARVIS pipeline
 
@@ -153,49 +153,81 @@ With several specs from one batch, steps 3 to 5 run for each spec in order.
 
 For the spec, and again for the plan:
 
+Reviewer prompt: send this block with <path> replaced by the absolute path of
+the spec or plan in your own checkout (the main folder, or your worktree). A
+review peer runs in its own worktree, where the gitignored spec and plan are
+missing, so a relative path finds no file.
+
+```
+Review <path>. Read it, the files it touches, their relevant existing tests,
+and the project rules file (CLAUDE.md, or AGENTS.md when there is no
+CLAUDE.md). Report gaps, wrong assumptions about the code, risks, simpler
+options, and anything that breaks a project rule. Skip style nits. Rank
+findings most severe first. Give each finding these lines, in this order, and
+repeat Evidence: for each item:
+Finding <n>
+Line: <line or range in the reviewed doc, 1-based>
+Severity: Breaks the build or loses data | Makes the result wrong | Nice to have
+Evidence: "<quoted line>" (<file>:<line>), or: none (missing from <file>)
+Problem: <one sentence>
+Fix: <one sentence>
+If skipped: <what goes wrong, one sentence>
+With no findings, answer only: No findings.
+```
+
 1. Open three review peers with peer_open: codex, antigravity, then claude,
-   in that order (no "Open both" question is needed), each told the file path
-   and: read it and the files it touches; report gaps, wrong assumptions
-   about the code, risks and simpler options. Call every peer_wait in the
-   same turn with timeout_seconds 600; if one times out, wait once more, then
-   peer_close it and report it timed out. peer_close every peer that opened.
-   If a peer is refused (missing CLI), say so in one line. If a peer is
-   refused for trust, ask me its Trust question right away, before any
-   peer_wait (once for all such peers); on "Trust" call peer_trust and open
-   it again, on "Don't trust" go on without it. Skip the review and go on to
-   the gate only if no peer opened.
+   in that order (no "Open both" question is needed), each sent the Reviewer
+   prompt with the absolute path. Call every peer_wait in the same turn with
+   timeout_seconds 600; if one times out, wait once more, then peer_close it
+   and report it timed out. peer_close every peer that opened. If a peer is
+   refused (missing CLI), say so in one line. If a peer is refused for trust,
+   ask me its Trust question right away, before any peer_wait (once for all
+   such peers); on "Trust" call peer_trust and open it again, on "Don't trust"
+   go on without it. Skip the review and go on to the gate only if no peer
+   opened.
 2. Check: open the code each finding points at and decide whether it holds.
    Drop the wrong ones and list them in your message, one line each with the
-   reason.
-3. Merge: findings that say the same thing become one, naming its sources
-   (for example codex + claude).
+   reason. Start from each finding's Evidence lines; check a finding with
+   Evidence none against the doc and the code directly. Name a dropped finding
+   by peer and number, for example codex 2.
+3. Merge: findings about the same underlying issue become one, even when
+   worded differently or anchored a few lines apart, naming its sources (for
+   example codex + claude). The merged finding keeps every Evidence line and
+   takes the higher severity. Then the session renumbers the merged findings
+   1..K.
 4. Second opinion, only for findings you could not settle against the code
    or that reviewers disagree on: open two review peers in the same turn,
    agent claude with label verdict-claude and agent antigravity with label
-   verdict-agy (no "Open both" question is needed). Give each the file path,
-   those findings word for word, and: check each against the code; answer
-   Fix, Optional or Skip with a one-line reason. peer_wait both with
-   timeout_seconds 600 (once more on a timeout), then peer_close both. A
-   helper that is refused or times out leaves your own verdict; say so in
-   one line. When nothing is unsure, skip this step.
+   verdict-agy (no "Open both" question is needed). Give each the absolute
+   path, those findings with their new number, Line and text word for word,
+   and: check each against the code and the project rules file (CLAUDE.md, or
+   AGENTS.md when there is no CLAUDE.md); answer Fix, Optional or Skip, one
+   line per finding: Finding <n>: Fix | Optional | Skip - <reason>. Evidence:
+   "<quoted line>" (<file>:<line>), or: none (missing from <file>). peer_wait
+   both with timeout_seconds 600 (once more on a timeout), then peer_close
+   both. A helper that is refused or times out leaves your own verdict; say so
+   in one line. When nothing is unsure, skip this step.
 5. Verdicts: give every finding left Fix, Optional or Skip, one plain-words
    reason, and who checked it (checked: session, or claude: Fix /
    antigravity: Skip when the helpers disagree; then show both and let me
-   decide).
+   decide). A finding's severity may change here when the check shows a
+   different consequence: the peer's Severity is a proposal. For a finding
+   that does not follow the format, the session sets its severity.
 6. Ask me with AskUserQuestion, every question header "Review findings",
-   multiSelect. Group questions by consequence, in this order, with unique
-   question text (because answers are keyed by question text): "Breaks the
-   build or loses data", then "Makes the result wrong" (with "(1 of 2)"
-   style suffixes when a group needs two questions). Nice-to-have findings
-   are not asked: apply your own verdict (Fix is fixed, Optional and Skip
-   are not) and list them in your message with the verdict and reason. Each
-   option is one finding: label is a short title ending in " (Recommended)"
-   when the verdict is Fix; description is standalone and in plain words:
-   "Now: <what the doc says>. Change: <what the reviewer wants>. If skipped:
-   <what goes wrong>. See spec line N." (or "plan line N"), where N is the
-   1-based line in the doc the finding points at. At most 3 findings per
-   question plus "Fix none", at most 4 questions. Findings that do not fit
-   take your verdict and go in your message with their reasons, along with
-   every Skip finding.
+   multiSelect. Group questions by consequence (the severity after step 5), in
+   this order, with unique question text (because answers are keyed by
+   question text): "Breaks the build or loses data", then "Makes the result
+   wrong" (with "(1 of 2)" style suffixes when a group needs two questions).
+   Nice-to-have findings are not asked: apply your own verdict (Fix is fixed,
+   Optional and Skip are not) and list them in your message with the verdict
+   and reason. Each option is one finding: label is a short title ending in "
+   (Recommended)" when the verdict is Fix; description is standalone and in
+   plain words: "Now: <what the doc says>. Change: <what the reviewer wants>.
+   If skipped: <what goes wrong>. See spec line N." (or "plan line N"), where
+   N is the 1-based line in the doc the finding points at. Now from Problem,
+   Change from Fix, If skipped from If skipped, and N from the first line of
+   Line. At most 3 findings per question plus "Fix none", at most 4 questions.
+   Findings that do not fit take your verdict and go in your message with
+   their reasons, along with every Skip finding.
 7. Revise the doc for the findings I choose, plus the nice-to-have and
    overflow findings marked Fix.

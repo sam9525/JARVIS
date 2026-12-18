@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { rulesVersion } from "../../src/main/pipeline-rules";
 
-const rules = readFileSync("src/hook/pipeline-rules.md", "utf8").replace(
-  /\s+/g,
-  " ",
+const raw = readFileSync("src/hook/pipeline-rules.md", "utf8").replace(
+  /\r\n/g,
+  "\n",
 );
+const rules = raw.replace(/\s+/g, " ");
 
 describe("pipeline rules file text", () => {
   it("names the peer tool in its opening lines", () => {
@@ -111,14 +112,10 @@ describe("pipeline rules file text", () => {
   // A reminder, not a guarantee: when this hash changes, raise the version line
   // in src/hook/pipeline-rules.md too, or installed copies keep the old rules.
   it("pins the rules version to the rules text", () => {
-    const raw = readFileSync("src/hook/pipeline-rules.md", "utf8").replace(
-      /\r\n/g,
-      "\n",
-    );
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 6,
-      hash: "929d4d98dab8ecb2856872c5d227d22cd29364ef4f85ce532dfc5fffd2b8b176",
+      version: 7,
+      hash: "13bf1240372d3f00ad7657c713c8de87dcbccfd3d571459c3f51e2634522fa44",
     });
   });
 });
@@ -171,5 +168,58 @@ describe("worktree tabs stop at ready to merge", () => {
       "node .gitnexus/run.cjs analyze",
     ])
       expect(rules).toContain(text);
+  });
+});
+
+describe("reviewer prompt", () => {
+  it.each([
+    "Reviewer prompt",
+    "absolute path",
+    "own checkout",
+    "Skip style nits",
+    "relevant existing tests",
+    "AGENTS.md",
+    "No findings.",
+    "none (missing from <file>)",
+    "repeat Evidence: for each item",
+    "the session renumbers",
+    "higher severity",
+    "the peer's Severity is a proposal",
+    "the session sets its severity",
+    "Now from Problem",
+    "N from the first line of Line",
+    'Finding <n>: Fix | Optional | Skip - <reason>. Evidence: "<quoted line>" (<file>:<line>), or: none (missing from <file>)',
+  ])("pins %s", (text) => expect(rules).toContain(text));
+
+  it("lists the seven finding fields in order, one per line, in the block", () => {
+    const block = raw.slice(
+      raw.indexOf("Review <path>."),
+      raw.indexOf("No findings.", raw.indexOf("Review <path>.")),
+    );
+    const fields = [
+      "Finding <n>",
+      "Line:",
+      "Severity:",
+      "Evidence:",
+      "Problem:",
+      "Fix:",
+      "If skipped:",
+    ];
+    const starts = fields.map((f) => block.search(new RegExp(`^${f}`, "m")));
+    expect(starts.every((s) => s >= 0)).toBe(true);
+    expect([...starts].sort((a, b) => a - b)).toEqual(starts);
+    expect(block).toMatch(
+      /^Severity: Breaks the build or loses data \| Makes the result wrong \| Nice to have$/m,
+    );
+    expect(block).toMatch(/^Evidence: "<quoted line>" \(<file>:<line>\)/m);
+  });
+
+  it("step 1 sends the reviewer prompt", () => {
+    const step1 = rules.slice(
+      rules.indexOf("1. Open three review peers"),
+      rules.indexOf("2. Check"),
+    );
+    expect(step1).toContain("Reviewer prompt");
+    expect(step1).toContain("absolute path");
   });
 });
