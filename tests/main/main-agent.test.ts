@@ -1076,3 +1076,67 @@ describe("ready branches go to the main tab", () => {
     );
   });
 });
+
+describe("new projects get their own workspace", () => {
+  const section = (title: string) => {
+    const from = AGENT_GUIDE.indexOf(`\n## ${title}\n`);
+    expect(from).toBeGreaterThan(-1);
+    return AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    ).replace(/\s+/g, " ");
+  };
+
+  it("sits before Scratch", () => {
+    const at = AGENT_GUIDE.indexOf("\n## New project\n");
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(AGENT_GUIDE.indexOf("\n## Scratch\n"));
+  });
+
+  it.each([
+    "wait for a clear yes. Do nothing on disk before that yes",
+    'mkdir "<parent>/<name>" && cd "<parent>/<name>" && git init && gitnexus analyze',
+    "Never delete or reuse a folder that already exists",
+    "never fall back to Scratch",
+    "Add a project folder button",
+    "with no note lookup",
+    '`label: "main"`',
+    "wait two seconds and call `jarvis_list` once more",
+    "Mark the line `- [/]` only once the prompt is sent",
+    "without `resume`, with the whole prompt and without the started-before line",
+  ])("the section says %s", (text) =>
+    expect(section("New project")).toContain(text),
+  );
+
+  it("makes the first commit and develop before the pipeline runs", () => {
+    const text = section("New project");
+    const order = [
+      "this repo has no commit yet",
+      "write the brief below to README.md",
+      "create and switch to develop",
+      "run the pipeline from step 1",
+      "Brief: <the agreed brief>",
+    ].map((needle) => text.indexOf(needle));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("is pointed at by the rules it changes", () => {
+    const intro = AGENT_GUIDE.slice(0, AGENT_GUIDE.indexOf("\n## ")).replace(
+      /\s+/g,
+      " ",
+    );
+    expect(intro).toContain(
+      "The one exception is the folder setup under New project.",
+    );
+    expect(intro).toContain(
+      "(or to Scratch for a one-off that belongs to no project)",
+    );
+    expect(section("Scratch")).toContain(
+      "A new tool, app or project is not Scratch either: it follows New project above.",
+    );
+    expect(section("Note lookup")).toContain(
+      "The first task of a new project gets no lookup: see New project.",
+    );
+  });
+});

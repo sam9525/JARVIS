@@ -131,14 +131,16 @@ const TOOLS = [
       "spoken answer goes to the Scratch workspace with fresh: true, one fresh\n" +
       "session per unrelated job. Scratch jobs get no note lookup.\n" +
       "A question about a project's code, config or behaviour is not Scratch:\n" +
-      "see Never guess in your CLAUDE.md.\n\n" +
+      "see Never guess in your CLAUDE.md. A new tool, app or project is not\n" +
+      "Scratch either: see New project in your CLAUDE.md.\n\n" +
       "Note lookup: before every project task, to-do or not, ask the vault\n" +
       "workspace first. A question is not a task: it follows Never guess in your\n" +
-      "CLAUDE.md and gets no lookup. Find it in jarvis_list as the workspace with kind vault,\n" +
-      "never by name. Send to its session labelled with the project name\n" +
-      "(jarvis_launch with label: <project> and the prompt below as prompt if\n" +
-      "there is none yet). One lookup covers a whole batch for one project. The\n" +
-      "prompt, with the task line(s) copied in verbatim:\n\n" +
+      "CLAUDE.md and gets no lookup. The first task of a new project gets no\n" +
+      "lookup: see New project in your CLAUDE.md. Find it in jarvis_list as the\n" +
+      "workspace with kind vault, never by name. Send to its session labelled\n" +
+      "with the project name (jarvis_launch with label: <project> and the prompt\n" +
+      "below as prompt if there is none yet). One lookup covers a whole batch\n" +
+      "for one project. The prompt, with the task line(s) copied in verbatim:\n\n" +
       'Note lookup for: <task line(s)>. Using your own CLAUDE.md search rules, find the daily notes and wiki pages related to this task. Answer in at most 10 lines, each a fact plus the note path it came from. Answer "nothing relevant" if nothing is.\n\n' +
       'End that turn with one sentence, such as "Asked the vault about the\n' +
       'Working-section task." When its finish wakes you, do not summarise it\n' +

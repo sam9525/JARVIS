@@ -511,6 +511,20 @@ describe("mcp.mjs", () => {
     expect(watch).toContain("session");
   });
 
+  it("jarvis_send's description sends a new project to New project, not Scratch", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 45, method: "tools/list" });
+    const send: string = res.result.tools
+      .find((t: any) => t.name === "jarvis_send")
+      .description.replace(/\s+/g, " ");
+    expect(send).toContain(
+      "A new tool, app or project is not Scratch either: see New project in your CLAUDE.md.",
+    );
+    expect(send).toContain(
+      "The first task of a new project gets no lookup: see New project in your CLAUDE.md.",
+    );
+  });
+
   it("tools/call jarvis_send forwards fresh", async () => {
     const listener = await fakeListener({ ok: true });
     const { request } = startMcp(listener.port);
