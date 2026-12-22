@@ -1101,9 +1101,9 @@ describe("new projects get their own workspace", () => {
     "Add a project folder button",
     "with no note lookup",
     '`label: "main"`',
-    "wait two seconds and call `jarvis_list` once more",
+    "run `sleep 2` and call `jarvis_list` once more",
     "Mark the line `- [/]` only once the prompt is sent",
-    "without `resume`, with the whole prompt and without the started-before line",
+    'no develop branch, launch "main" again without `resume`, with the whole prompt and without the started-before line',
   ])("the section says %s", (text) =>
     expect(section("New project")).toContain(text),
   );

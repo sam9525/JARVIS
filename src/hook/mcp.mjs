@@ -136,8 +136,8 @@ const TOOLS = [
       "Note lookup: before every project task, to-do or not, ask the vault\n" +
       "workspace first. A question is not a task: it follows Never guess in your\n" +
       "CLAUDE.md and gets no lookup. The first task of a new project gets no\n" +
-      "lookup: see New project in your CLAUDE.md. Find it in jarvis_list as the\n" +
-      "workspace with kind vault, never by name. Send to its session labelled\n" +
+      "lookup: see New project in your CLAUDE.md. Find the vault workspace in\n" +
+      "jarvis_list as the one with kind vault, never by name. Send to its session labelled\n" +
       "with the project name (jarvis_launch with label: <project> and the prompt\n" +
       "below as prompt if there is none yet). One lookup covers a whole batch\n" +
       "for one project. The prompt, with the task line(s) copied in verbatim:\n\n" +

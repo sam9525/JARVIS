@@ -471,7 +471,7 @@ up the folder; the new project's main tab does everything else.
    \`gitnexus analyze\` fails, say so and ask the user to add the new folder with
    the Add a project folder button; go on when they say it is there.
 3. Call \`jarvis_list\`. JARVIS adds the project by itself a moment after the
-   index is written, so if it is missing, wait two seconds and call
+   index is written, so if it is missing, run \`sleep 2\` and call
    \`jarvis_list\` once more. If it is still missing, ask the user to add it with
    the same button.
 4. In \`TODO.md\`, add one task line for the project, such as
@@ -495,7 +495,7 @@ Brief: <the agreed brief>
 
 A new folder usually shows a trust prompt, and then the prompt was not sent:
 follow Sessions, then send the same prompt with \`jarvis_send\`. If the tab closes
-while the folder still has no README.md, launch "main" again without \`resume\`,
+while the folder still has no develop branch, launch "main" again without \`resume\`,
 with the whole prompt and without the started-before line.
 
 ## Scratch
@@ -544,8 +544,8 @@ did not check.
 
 Before every project task, to-do or not, ask the vault workspace first. A
 project question is not a task: it follows Never guess and gets no lookup. The
-first task of a new project gets no lookup: see New project. Find it in
-\`jarvis_list\` as the workspace with \`kind: vault\`, never by name. Send to
+first task of a new project gets no lookup: see New project. Find the
+vault workspace in \`jarvis_list\` as the one with \`kind: vault\`, never by name. Send to
 its session labelled with the project name (\`jarvis_launch\` with
 \`label: <project>\`, \`model: "sonnet"\` and the prompt below as \`prompt\` if
 there is none yet). One lookup covers a whole batch for one project.
