@@ -1191,6 +1191,25 @@ describe("awaiting background work", () => {
     expect(s.snapshot()[0].message).toBe("Tests run.");
   });
 
+  it("a waiting tab that went idle yields to a newer reply", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.applyStatus(
+      ev({ awaitingBackground: true, message: "Tests run.", ts: 1000 }),
+    );
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#two",
+        sessionId: "s2",
+        kind: "idle",
+        ended: "finished",
+        message: "Other.",
+        ts: 2000,
+      }),
+    );
+    s.sweep(2000 + STALE_MS);
+    expect(s.snapshot()[0].message).toBe("Other.");
+  });
+
   it("a waiting peer keeps its call", () => {
     const s = createStatusStore(() => ["w1"]);
     s.sessionOpened("w1#rev", false, 0, "claude", "w1");

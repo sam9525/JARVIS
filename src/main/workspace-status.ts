@@ -461,9 +461,14 @@ export function createStatusStore(
         const latest = all.reduce((best, e) =>
           e.messageAt > best.messageAt ? e : best,
         );
-        // a waiting tab sets the row, so its own message goes with it
+        // a waiting tab sets the row, so its own message goes with it, but only
+        // while it reads working: the flag outlives the sweep's demotion, and an
+        // idle tab must not hide a sibling's newer reply
         const said =
-          urgent.awaitingBackground && urgent.message && !urgent.peerOf
+          urgent.kind === "working" &&
+          urgent.awaitingBackground &&
+          urgent.message &&
+          !urgent.peerOf
             ? urgent
             : latest;
         const sessions: SessionStatus[] = group.map(([key, e]) => ({
