@@ -304,9 +304,11 @@ const TOOLS = [
       "session's full last assistant message; session is its label. ended is " +
       "finished, question (it asked the user something in plain text: relay " +
       "it, don't answer it yourself), failed (an API error, named in " +
-      "error; the work is not done) or quiet (no finish 10 minutes after a " +
+      "error; the work is not done), quiet (no finish 10 minutes after a " +
       "send, so the work may have been dropped: say so and never resend on " +
-      "your own). When you speak a " +
+      "your own) or background (the turn still waits on background work: " +
+      "say what it reports and that work is still running, and never treat " +
+      "it as done unless your CLAUDE.md calls it a real report). When you speak a " +
       "finish, name the workspace and the tab: the topic when there is one, " +
       'else the session ("main" for the main tab). A finish may carry ' +
       "autoApproved (spec, plan, release, review): the gates auto mode approved; " +

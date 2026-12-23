@@ -464,6 +464,17 @@ describe("mcp.mjs", () => {
     expect(watch).toContain("autoApproved");
   });
 
+  it("jarvis_watch describes a still-running background finish", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 49, method: "tools/list" });
+    const description: string = res.result.tools.find(
+      (t: any) => t.name === "jarvis_watch",
+    ).description;
+    expect(description).toContain(
+      "background (the turn still waits on background work",
+    );
+  });
+
   it("jarvis_send's description carries the session, Scratch, worktree and lookup rules", async () => {
     const { request } = startMcp(1);
     const res = await request({ jsonrpc: "2.0", id: 40, method: "tools/list" });

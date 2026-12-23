@@ -522,6 +522,19 @@ describe("AGENT_GUIDE Finish summary", () => {
     );
     expect(AGENT_GUIDE).toContain("Follow Finish summary below.");
   });
+
+  it("tells the agent how to treat a still-running finish", () => {
+    const flat = AGENT_GUIDE.replace(/\s+/g, " ");
+    expect(flat).toContain(
+      'A finish with `ended: "background"` comes from a turn that still waits on background work.',
+    );
+    expect(flat).toContain(
+      'Skip this step for `ended: "background"`, unless the message is a real report (see Finish summary).',
+    );
+    expect(flat).toContain(
+      '(`"question"`, `"failed"`, `"quiet"`, `"background"`)',
+    );
+  });
 });
 
 describe("AGENT_GUIDE describes the nudge, not a watch loop", () => {
