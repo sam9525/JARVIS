@@ -83,6 +83,7 @@ import {
   withMainAgent,
 } from "./main-agent";
 import { createStatusStore, STALE_MS } from "./workspace-status";
+import { inboxRowsToSave } from "./inbox-rows";
 import { ensureScratch, scratchWorkspace } from "./scratch";
 import { createSessionRegistry } from "./sessions";
 import { createActivityClock } from "./activity-clock";
@@ -921,7 +922,7 @@ app.whenReady().then(async () => {
     const snap = status.snapshot();
     send("status", snap);
     // only Stop carries a message, so this writes rarely despite the call site
-    const json = JSON.stringify(snap.filter((s) => s.message));
+    const json = JSON.stringify(inboxRowsToSave(snap));
     if (json === savedInbox) return;
     savedInbox = json;
     fs.writeFile(inboxPath, json, "utf8").catch((err) =>
@@ -1918,6 +1919,9 @@ app.whenReady().then(async () => {
   });
   ipcMain.on("ask-skip", (_e, key: unknown) => {
     if (typeof key === "string") pushStatus(status.skipQuestion(key));
+  });
+  ipcMain.on("inbox-dismiss", (_e, id: unknown) => {
+    if (typeof id === "string") pushStatus(status.dismiss(id));
   });
   ipcMain.on("ask-shown", (_e, key: unknown, ts: unknown) => {
     if (

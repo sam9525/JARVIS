@@ -547,6 +547,10 @@ export default function TerminalPanel({
             onSelect={(ws) =>
               setDetailId((id) => (id === ws.id ? null : ws.id))
             }
+            onDismiss={(ws) => {
+              window.jarvis.dismissInbox(ws.id);
+              setDetailId((id) => (id === ws.id ? null : id));
+            }}
           />
         </div>
       )}

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-empty-function */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import Inbox from "../../src/renderer/terminal/Inbox";
 import type { Workspace, WorkspaceStatus } from "../../src/shared/types";
 
@@ -107,6 +107,7 @@ describe("Inbox", () => {
           status({ workspaceId: "w2", kind: "none" }),
         ]}
         activeId="w1"
+        onDismiss={() => {}}
         onSelect={() => {}}
       />,
     );
@@ -123,6 +124,7 @@ describe("Inbox", () => {
           status({ workspaceId: "w1", kind: "idle", message: "Pick A or B?" }),
         ]}
         activeId={null}
+        onDismiss={() => {}}
         onSelect={() => {}}
       />,
     );
@@ -139,6 +141,7 @@ describe("Inbox", () => {
           status({ workspaceId: "w1", kind: "working", call: 'Grep("x")' }),
         ]}
         activeId={null}
+        onDismiss={() => {}}
         onSelect={() => {}}
       />,
     );
@@ -154,6 +157,7 @@ describe("Inbox", () => {
           workspaces={workspaces}
           statuses={[status({ kind: "working", call, message: "Tests run." })]}
           activeId={null}
+          onDismiss={() => {}}
           onSelect={() => {}}
         />,
       );
@@ -170,6 +174,7 @@ describe("Inbox", () => {
         workspaces={workspaces}
         statuses={[status({ workspaceId: "w1", kind: "idle", message: "m" })]}
         activeId={null}
+        onDismiss={() => {}}
         onSelect={(ws) => {
           picked = ws;
         }}
@@ -194,6 +199,7 @@ describe("Inbox", () => {
           status({ workspaceId: "w2", kind: "working", call: "Read(a.ts)" }),
         ]}
         activeId={null}
+        onDismiss={() => {}}
         onSelect={() => {}}
       />,
     );
@@ -239,6 +245,7 @@ describe("Inbox", () => {
           }),
         ]}
         activeId={null}
+        onDismiss={() => {}}
         onSelect={() => {}}
       />,
     );
@@ -261,6 +268,7 @@ describe("Inbox", () => {
           }),
         ]}
         activeId={null}
+        onDismiss={() => {}}
         onSelect={() => {}}
       />,
     );
@@ -280,6 +288,7 @@ describe("Inbox", () => {
           }),
         ]}
         activeId={null}
+        onDismiss={() => {}}
         onSelect={() => {}}
       />,
     );
@@ -296,6 +305,7 @@ describe("Inbox turn endings", () => {
         workspaces={workspaces}
         statuses={[status({ workspaceId: "w1", kind: "idle", ...over })]}
         activeId={null}
+        onDismiss={() => {}}
         onSelect={() => {}}
       />,
     );
@@ -321,5 +331,67 @@ describe("Inbox turn endings", () => {
       has(tree, (n) => String(n.props?.className).includes("bg-alarm")),
     ).toBe(true);
     expect(has(tree, (n) => n.props?.children === "crashed")).toBe(true);
+  });
+});
+
+describe("Inbox close mark", () => {
+  const draw = (
+    over: Partial<WorkspaceStatus>,
+    on: {
+      onSelect?: (ws: Workspace) => void;
+      onDismiss?: (ws: Workspace) => void;
+    } = {},
+  ) =>
+    render(
+      <Inbox
+        workspaces={workspaces}
+        statuses={[status(over)]}
+        activeId={null}
+        onSelect={on.onSelect ?? (() => {})}
+        onDismiss={on.onDismiss ?? (() => {})}
+      />,
+    );
+
+  it("gives a dismissed row no place in the list", () => {
+    draw({ message: "done", dismissed: true });
+    expect(screen.queryByTestId("inbox-row-w1")).toBeNull();
+  });
+
+  it.each(["idle", "crashed"] as const)("is on a %s row", (kind) => {
+    draw({ kind });
+    expect(screen.queryByTestId("inbox-close-w1")).not.toBeNull();
+  });
+
+  it.each([
+    ["working", { kind: "working" as const }],
+    ["asking", { kind: "asking" as const }],
+    ["blocked", { kind: "blocked" as const }],
+    [
+      "idle with an open question",
+      { kind: "idle" as const, ended: "question" as const },
+    ],
+  ])("is absent from a row that is %s", (_n, over) => {
+    draw(over);
+    expect(screen.queryByTestId("inbox-row-w1")).not.toBeNull();
+    expect(screen.queryByTestId("inbox-close-w1")).toBeNull();
+  });
+
+  it("closes the row without opening it", () => {
+    const onSelect = vi.fn();
+    const onDismiss = vi.fn();
+    draw({ message: "done" }, { onSelect, onDismiss });
+    const close = screen.getByTestId("inbox-close-w1").props;
+    expect(close["aria-label"]).toBe("Close web-app row");
+    close.onClick();
+    expect(onDismiss).toHaveBeenCalledWith(workspaces[0]);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("sits beside the row button, not inside it", () => {
+    draw({ message: "done" });
+    const row = screen.getByTestId("inbox-row-w1").props;
+    expect(
+      walk(row.children, (n) => n.props?.["data-testid"] === "inbox-close-w1"),
+    ).toBeNull();
   });
 });

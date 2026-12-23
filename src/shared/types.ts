@@ -67,6 +67,7 @@ export interface WorkspaceStatus {
   ended?: TurnEnd; // how the urgent session's turn ended, when it is idle because of one
   error?: string; // the API error type when ended is "failed"
   since: number; // ms epoch of the last kind change — drives "40s ago"
+  dismissed?: true; // the user closed this inbox row
   reads: number; // distinct files read this session
   edits: number; // distinct files edited this session
   sessions: SessionStatus[]; // `main` first, then by label

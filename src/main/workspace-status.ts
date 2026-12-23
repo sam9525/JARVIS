@@ -73,6 +73,8 @@ export interface StatusStore {
   promptKeyed(key: string, data: string, now: number): boolean;
   /** The user dismissed a plain-text question: its ending reads finished. */
   skipQuestion(key: string): boolean;
+  /** The user closed a workspace's inbox row. True when newly closed. */
+  dismiss(workspaceId: string): boolean;
   markDelegated(key: string, by: string, now: number): boolean;
   /** `startedAt` is a resumed conversation's own start; absent means now. */
   ptyLaunched(key: string, now: number, startedAt?: number): boolean;
@@ -117,6 +119,8 @@ export function createStatusStore(
   workspaceIds: () => Iterable<string> = () => [],
 ): StatusStore {
   const entries = new Map<string, Entry>();
+  // workspaces whose inbox row the user closed
+  const dismissed = new Set<string>();
 
   // An entry records its own workspace id and label: from the caller's owner
   // when it has one (an event names its workspace), else parsed from the key
@@ -189,6 +193,8 @@ export function createStatusStore(
       if (!Array.isArray(saved)) return;
       for (const raw of saved as Partial<WorkspaceStatus>[]) {
         if (typeof raw?.workspaceId !== "string") continue;
+        // read first: a closed row may have no message
+        if (raw.dismissed === true) dismissed.add(raw.workspaceId);
         if (typeof raw.message !== "string" || !raw.message) continue;
         const since = typeof raw.since === "number" ? raw.since : Date.now();
         const e = entry(raw.workspaceId, since, {
@@ -207,6 +213,9 @@ export function createStatusStore(
       // crashed tab; applying it would mark a dead session live for good
       if (ev.fromApp && !entries.get(ev.sessionKey)?.ptyOwned) return false;
       const e = entry(ev.sessionKey, ev.ts, ownerOf(ev));
+      // the idle_prompt timer (idle with no ending) is not news
+      const reopened =
+        (ev.kind !== "idle" || !!ev.ended) && dismissed.delete(ev.workspaceId);
       // A new session's inbox starts empty — but only work takes a workspace
       // over. Claude's ~60s idle Notification, and every event from a second
       // `claude` in the same folder (a CLI window resolves to the same
@@ -269,7 +278,7 @@ export function createStatusStore(
       e.awaitingBackground = awaitingBackground;
       e.lastEventAt = ev.ts;
       e.ptyAlive = true; // events only arrive from a live session
-      return changed;
+      return changed || reopened;
     },
 
     countTool(ev) {
@@ -300,6 +309,12 @@ export function createStatusStore(
       const e = entries.get(key);
       if (!e || e.ended !== "question") return false;
       e.ended = "finished";
+      return true;
+    },
+
+    dismiss(workspaceId) {
+      if (dismissed.has(workspaceId)) return false;
+      dismissed.add(workspaceId);
       return true;
     },
 
@@ -334,6 +349,7 @@ export function createStatusStore(
       return changed;
     },
 
+    // a closed row stays closed here: JARVIS relaunches live tabs at start
     ptyLaunched(id, now, startedAt = now) {
       const e = entry(id, now);
       const wasOwned = e.ptyOwned;
@@ -398,6 +414,7 @@ export function createStatusStore(
       e.startedAt = 0;
       e.awaitingBackground = false;
       if (e.kind === "none") return wasOwned || hadStart || wasWaiting;
+      if (exitCode !== 0) dismissed.delete(e.workspaceId);
       e.ptyAlive = false;
       e.kind = exitCode === 0 ? "none" : "crashed";
       e.ended = "";
@@ -516,6 +533,7 @@ export function createStatusStore(
             ? { error: urgent.error }
             : {}),
           since: urgent.since,
+          ...(dismissed.has(workspaceId) ? { dismissed: true } : {}),
           reads: all.reduce((n, e) => n + e.reads.size, 0),
           edits: all.reduce((n, e) => n + e.edits.size, 0),
           sessions,

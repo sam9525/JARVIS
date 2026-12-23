@@ -1328,3 +1328,84 @@ describe("peer messages", () => {
     });
   });
 });
+
+describe("a dismissed row", () => {
+  const closed = () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.ptyLaunched("w1", 0);
+    s.applyStatus(
+      ev({ kind: "idle", ended: "finished", message: "done", ts: 1000 }),
+    );
+    expect(s.dismiss("w1")).toBe(true);
+    return s;
+  };
+  const hidden = (s: ReturnType<typeof createStatusStore>) =>
+    s.snapshot()[0]?.dismissed === true;
+
+  it("keeps its message and is dismissed once", () => {
+    const s = closed();
+    expect(s.snapshot()[0]).toMatchObject({ dismissed: true, message: "done" });
+    expect(s.dismiss("w1")).toBe(false);
+  });
+
+  it("stays hidden through the idle timer, a sweep and a launch", () => {
+    const s = closed();
+    s.applyStatus(ev({ kind: "idle", ts: 61000 }));
+    s.sweep(61000 + STALE_MS);
+    s.ptyLaunched("w1", 200000);
+    expect(hidden(s)).toBe(true);
+  });
+
+  it.each([
+    ["work", { kind: "working" as const }],
+    [
+      "a finish",
+      {
+        kind: "idle" as const,
+        ended: "finished" as const,
+        message: "done",
+      },
+    ],
+    [
+      "a peer's work",
+      { kind: "working" as const, sessionKey: "w1#rev", sessionId: "p" },
+    ],
+  ])("comes back on %s, and says it changed", (_n, over) => {
+    const s = closed();
+    expect(s.applyStatus(ev({ ts: 2000, ...over }))).toBe(true);
+    expect(hidden(s)).toBe(false);
+  });
+
+  it("comes back on a crash but not on a clean exit", () => {
+    const crash = closed();
+    crash.ptyExited("w1", 2000, 1);
+    expect(hidden(crash)).toBe(false);
+    const clean = closed();
+    clean.ptyExited("w1", 2000, 0);
+    expect(hidden(clean)).toBe(true);
+  });
+
+  it("stays hidden after save, restore and relaunch, with or without a message", () => {
+    for (const message of ["done", ""]) {
+      const s = createStatusStore(() => ["w1"]);
+      s.restore([
+        {
+          workspaceId: "w1",
+          kind: "idle",
+          message,
+          since: 0,
+          dismissed: true,
+        },
+      ]);
+      s.ptyLaunched("w1", 5000);
+      expect(hidden(s)).toBe(true);
+    }
+  });
+
+  it("a file with no mark restores a visible row", () => {
+    const s = createStatusStore();
+    s.restore([{ workspaceId: "w1", message: "done", since: 0 }]);
+    expect(s.snapshot()).toHaveLength(1);
+    expect(hidden(s)).toBe(false);
+  });
+});

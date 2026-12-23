@@ -100,6 +100,7 @@ beforeEach(() => {
       onPtyData: () => {},
       onPtyExit: () => {},
       staleReindexCommand: async () => null,
+      dismissInbox: vi.fn(),
     },
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -279,6 +280,15 @@ describe("TerminalPanel inbox", () => {
       String(n.props?.className ?? "").includes("preview-body"),
     );
     expect(body.props.dangerouslySetInnerHTML).toBeDefined();
+  });
+
+  it("closes a row and its open detail box", () => {
+    const list = () =>
+      find(open(), (n) => typeof n.props?.onDismiss === "function");
+    list().props.onSelect(workspace);
+    list().props.onDismiss(workspace);
+    expect((window as any).jarvis.dismissInbox).toHaveBeenCalledWith("w1");
+    expect(detail(open())).toBeUndefined();
   });
 
   it("labels the message Last reply", () => {

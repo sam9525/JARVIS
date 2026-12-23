@@ -161,6 +161,9 @@ const api = {
   askSkip: (key: string): void => {
     ipcRenderer.send("ask-skip", key);
   },
+  dismissInbox: (workspaceId: string): void => {
+    ipcRenderer.send("inbox-dismiss", workspaceId);
+  },
   askShown: (sessionKey: string, ts: number): void => {
     ipcRenderer.send("ask-shown", sessionKey, ts);
   },
