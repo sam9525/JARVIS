@@ -1244,9 +1244,15 @@ app.whenReady().then(async () => {
       // read working while another session's turn has just ended, and a
       // restored inbox or a sweep demotion is never mistaken for a finish.
       if (s.message !== undefined) {
+        // the status row, not the registry: a close leaves the registry before
+        // the process dies
         const route = routeTurnEnd(
           s,
-          sessions.get(s.sessionKey)?.peerOf !== undefined,
+          status
+            .snapshot()
+            .some((r) =>
+              r.sessions.some((x) => x.key === s.sessionKey && x.peerOf),
+            ),
         );
         if (route.finish) void onStop(s, s.message, route.finish);
         if (route.closesMergedTabs)
