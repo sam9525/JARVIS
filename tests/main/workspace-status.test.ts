@@ -1261,3 +1261,70 @@ describe("session start", () => {
     expect(sessionOf(s).startedAt).toBeUndefined();
   });
 });
+
+describe("peer messages", () => {
+  const withPeer = () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.sessionOpened("w1#rev", false, 0, "codex", "w1");
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#rev",
+        sessionId: "p",
+        kind: "idle",
+        ended: "finished",
+        message: "No findings.",
+        ts: 9000,
+      }),
+    );
+    return s;
+  };
+
+  it("the row keeps its own tab's message when a peer speaks last", () => {
+    const s = withPeer();
+    s.applyStatus(
+      ev({
+        kind: "idle",
+        ended: "finished",
+        message: "Plan ready.",
+        ts: 5000,
+      }),
+    );
+    expect(s.snapshot()[0]).toMatchObject({
+      message: "Plan ready.",
+      messageAt: 5000,
+    });
+  });
+
+  it("a row with only a peer has no message, but lists the peer", () => {
+    const row = withPeer().snapshot()[0];
+    expect(row).toMatchObject({ message: "", messageAt: 0 });
+    expect(row.sessions.map((x) => x.label)).toEqual(["rev"]);
+  });
+
+  it("a waiting peer that sets the row does not give it its message", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.applyStatus(
+      ev({
+        kind: "idle",
+        ended: "finished",
+        message: "Plan ready.",
+        ts: 5000,
+      }),
+    );
+    s.sessionOpened("w1#rev", false, 0, "codex", "w1");
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#rev",
+        sessionId: "p",
+        awaitingBackground: true,
+        message: "Reading the diff.",
+        ts: 9000,
+      }),
+    );
+    expect(s.snapshot()[0]).toMatchObject({
+      kind: "working",
+      message: "Plan ready.",
+      messageAt: 5000,
+    });
+  });
+});

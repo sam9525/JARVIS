@@ -458,9 +458,13 @@ export function createStatusStore(
         const urgent = all.reduce((best, e) =>
           URGENCY[displayKind(e)] < URGENCY[displayKind(best)] ? e : best,
         );
-        const latest = all.reduce((best, e) =>
-          e.messageAt > best.messageAt ? e : best,
-        );
+        // a helper reports to the tab that opened it, not to the user
+        const latest = all
+          .filter((e) => !e.peerOf)
+          .sort((x, y) => y.messageAt - x.messageAt)[0] ?? {
+          message: "",
+          messageAt: 0,
+        };
         // a waiting tab sets the row, so its own message goes with it, but only
         // while it reads working: the flag outlives the sweep's demotion, and an
         // idle tab must not hide a sibling's newer reply
