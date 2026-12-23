@@ -10,8 +10,10 @@ export function createActivityClock(
   touch(key: string): void;
   statusEvent(e: Pick<StatusEvent, "sessionKey" | "kind" | "ended">): void;
   typed(key: string, data: string): void;
+  /** The PC slept: every known key restarts at now. */
   resumed(): void;
   forget(key: string): void;
+  /** 0 for a key it does not know, so an untracked tab never reads as idle. */
   msSince(key: string): number;
 } {
   const last = new Map<string, number>();
