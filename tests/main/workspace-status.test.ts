@@ -1385,6 +1385,13 @@ describe("a dismissed row", () => {
     expect(hidden(clean)).toBe(true);
   });
 
+  it("stays hidden on a late hook from a closed tab", () => {
+    const s = closed();
+    s.ptyExited("w1", 2000, 0);
+    expect(s.applyStatus(ev({ fromApp: true, ts: 3000 }))).toBe(false);
+    expect(hidden(s)).toBe(true);
+  });
+
   it("stays hidden after save, restore and relaunch, with or without a message", () => {
     for (const message of ["done", ""]) {
       const s = createStatusStore(() => ["w1"]);

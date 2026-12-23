@@ -186,9 +186,10 @@ export function createStatusStore(
   };
 
   return {
-    // Closing the app must not lose the last thing Claude said. Only the
-    // message is worth keeping: a restored workspace has no live terminal, so
-    // it reads idle with no counts until a session actually starts.
+    // Closing the app must not lose the last thing Claude said, or bring back a
+    // row the user closed. Only the message and the closed mark are kept: a
+    // restored workspace has no live terminal, so it reads idle with no counts
+    // until a session actually starts.
     restore(saved) {
       if (!Array.isArray(saved)) return;
       for (const raw of saved as Partial<WorkspaceStatus>[]) {
