@@ -86,7 +86,7 @@ import { createStatusStore, STALE_MS } from "./workspace-status";
 import { ensureScratch, scratchWorkspace } from "./scratch";
 import { createSessionRegistry } from "./sessions";
 import { createActivityClock } from "./activity-clock";
-import { createIdleClose, idleCloseKeys } from "./idle-close";
+import { createIdleClose, idleCloseKeys, openPeersOf } from "./idle-close";
 import {
   forgetClosed,
   readClosed,
@@ -1167,6 +1167,15 @@ app.whenReady().then(async () => {
         (id) => sessions.forWorkspace(id),
         (key) => ptyManager.has(key),
       ),
+    peersOf: (key) => {
+      const info = sessions.get(key);
+      if (!info) return [];
+      return openPeersOf(
+        info,
+        (id) => sessions.forWorkspace(id),
+        (k) => ptyManager.has(k),
+      );
+    },
     msSinceActivity: (key) => activityClock.msSince(key),
     unconfirmed: (key) => commandWait.unconfirmed(key),
     refusal: (key) => orchestrator.idleCloseRefusal(key),
@@ -1715,8 +1724,10 @@ app.whenReady().then(async () => {
     // a parent's peers are judged against its HEAD, so they close before its
     // worktree goes
     await peerHost.gone(key);
-    const killed = await ptyManager.kill(key);
+    // before the kill, which frees the key at once and then waits: a relaunch
+    // on the same key meanwhile keeps its own clock
     activityClock.forget(key);
+    const killed = await ptyManager.kill(key);
     // a crashed session has nothing to kill, and this is what ends its tab
     pushStatus(status.ptyExited(key, Date.now(), 0));
     pushPipelines(pipelines.forget(key));

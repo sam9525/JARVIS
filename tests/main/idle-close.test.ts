@@ -1,7 +1,9 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   createIdleClose,
+  GIT_CHECK_LIMIT_MS,
   idleCloseKeys,
+  openPeersOf,
   WAKE_GAP_MS,
 } from "../../src/main/idle-close";
 import { OUTPUT_REFUSAL } from "../../src/main/orchestrate";
@@ -16,6 +18,7 @@ interface Tab {
   refusal?: string | null;
   keepsWork?: () => Promise<string | null>;
   closeWorks?: boolean;
+  peerOf?: string;
 }
 
 function setup(tabs: Record<string, Tab>) {
@@ -27,6 +30,7 @@ function setup(tabs: Record<string, Tab>) {
   const run = createIdleClose(
     {
       keys: () => Object.keys(tabs),
+      peersOf: (k) => Object.keys(tabs).filter((p) => tabs[p].peerOf === k),
       msSinceActivity: (k) => tabs[k].idleMs,
       unconfirmed: (k) => tabs[k].unconfirmed ?? false,
       refusal: (k) => tabs[k].refusal ?? null,
@@ -226,6 +230,114 @@ describe("createIdleClose", () => {
   });
 });
 
+describe("createIdleClose with a helper tab", () => {
+  // the helper's own check runs too, so assertions look at the parent
+  const withPeer = (peer: Partial<Tab>) =>
+    setup({
+      k: { idleMs: 60 * MIN },
+      p: { idleMs: 60 * MIN, peerOf: "k", ...peer },
+    });
+
+  it("keeps the parent of a helper used 2 minutes ago, with no git check", async () => {
+    const { run, closed, lines, gitChecked } = withPeer({ idleMs: 2 * MIN });
+    await run();
+    expect(lines).toEqual(["k kept: its helper tab p is still in use"]);
+    expect(gitChecked).toEqual([]);
+    expect(closed).toEqual([]);
+  });
+
+  it("keeps the parent of a helper whose prompt has not run", async () => {
+    const { run, closed, lines, gitChecked } = withPeer({ unconfirmed: true });
+    await run();
+    expect(lines).toContain(
+      "k kept: its helper tab p: a sent prompt has not run yet",
+    );
+    expect(gitChecked).toEqual([]);
+    expect(closed).toEqual([]);
+  });
+
+  it("keeps the parent of a helper that holds work", async () => {
+    const { run, closed, lines } = withPeer({
+      keepsWork: async () => "uncommitted changes",
+    });
+    await run();
+    expect(lines).toContain("k kept: its helper tab p: uncommitted changes");
+    expect(closed).toEqual([]);
+  });
+
+  it("keeps the parent of a helper used during the git check", async () => {
+    const { run, tabs, closed, lines } = withPeer({});
+    tabs.p.keepsWork = async () => {
+      tabs.p.idleMs = 0;
+      return null;
+    };
+    await run();
+    expect(lines).toEqual(["k kept: its helper tab p is still in use"]);
+    expect(closed).toEqual([]);
+  });
+
+  it("closes the parent of an idle, clean helper", async () => {
+    const { run, closed } = withPeer({});
+    await run();
+    expect(closed).toContain("k");
+  });
+});
+
+describe("createIdleClose and slow git", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("gives up on a hung git check and goes on to the next tab", async () => {
+    vi.useFakeTimers();
+    const { run, closed, lines } = setup({
+      a: { idleMs: 60 * MIN, keepsWork: () => new Promise(() => undefined) },
+      b: { idleMs: 60 * MIN },
+    });
+    const done = run();
+    await vi.advanceTimersByTimeAsync(GIT_CHECK_LIMIT_MS - 1);
+    expect(lines).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+    expect(lines).toEqual([
+      "a kept: check failed: git check timed out",
+      "b closed",
+    ]);
+    expect(closed).toEqual(["b"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    ["finds nothing", async () => null],
+    ["finds work", async () => "uncommitted changes"],
+    [
+      "fails",
+      async () => {
+        throw new Error("git gone");
+      },
+    ],
+  ])(
+    "ends the round when the PC slept during a git check that %s",
+    async (_name, result) => {
+      const { run, tabs, closed, lines, gitChecked, clock, resumed } = setup({
+        a: { idleMs: 60 * MIN },
+        b: { idleMs: 60 * MIN },
+      });
+      tabs.a.keepsWork = async () => {
+        clock.now += WAKE_GAP_MS + 1;
+        return result();
+      };
+      await run();
+      expect(gitChecked).toEqual(["a"]);
+      expect(closed).toEqual([]);
+      expect(lines).toEqual([]);
+      await run();
+      expect(resumed).toHaveBeenCalledTimes(1);
+      expect(closed).toEqual([]);
+    },
+  );
+});
+
 describe("IDLE_CLOSE_MS", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -277,5 +389,23 @@ describe("idleCloseKeys", () => {
         () => true,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("openPeersOf", () => {
+  it("matches the opener's label and skips a peer with no terminal", () => {
+    const opener = { ...session("w#1"), label: "1" };
+    const peers = [
+      { ...session("w#1-spec"), peerOf: "1" },
+      { ...session("w#1-crashed"), peerOf: "1" },
+      { ...session("w#2-spec"), peerOf: "2" },
+    ];
+    expect(
+      openPeersOf(
+        opener,
+        () => [opener, ...peers],
+        (key) => key !== "w#1-crashed",
+      ),
+    ).toEqual(["w#1-spec"]);
   });
 });
