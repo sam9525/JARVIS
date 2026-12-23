@@ -306,6 +306,8 @@ export const MAX_SAY = 500;
 /** A close refuses a terminal that printed within this window: a long Bash
  * call sends no hook, so its status can read idle while it still runs. */
 export const CLOSE_QUIET_MS = 2000;
+export const OUTPUT_REFUSAL =
+  "busy (output in the last 2 s) — it can close once it goes quiet";
 export const WATCH_DEFAULT_S = 60;
 export const WATCH_MAX_S = 300;
 /** A watcher that has been away long enough to bank 50 finishes is not
@@ -565,7 +567,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       deps.hasPty(key) &&
       deps.msSinceOutput(key) < CLOSE_QUIET_MS
     ) {
-      return "busy (output in the last 2 s) — it can close once it goes quiet";
+      return OUTPUT_REFUSAL;
     }
     return null;
   }
@@ -579,11 +581,25 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     if (!owner) return "not open";
     const blocker = closeBlocker(key, owner.id, turnEnded);
     if (blocker) return blocker;
+    const sessions =
+      deps.snapshot().find((r) => r.workspaceId === owner.id)?.sessions ?? [];
+    const row = sessions.find((s) => s.key === key);
+    if (row?.awaitingBackground) {
+      return "waiting on background work";
+    }
+    // Closing a parent force-closes its peers, so any peer that must stay
+    // keeps the parent open too. Passing turnEnded skips OUTPUT_REFUSAL on
+    // the peer without letting recent output mask its other refusals.
+    const openKeys = new Set(deps.sessionsOf(owner.id).map((s) => s.key));
+    for (const peer of sessions) {
+      if (peer.peerOf !== key || peer.key === key || !openKeys.has(peer.key))
+        continue;
+      const reason = idleCloseRefusal(peer.key, true);
+      if (reason !== null) {
+        return `its helper tab "${peer.label}" is ${reason}`;
+      }
+    }
     // The user answers a question in this tab, so it must outlive the merge.
-    const row = deps
-      .snapshot()
-      .find((r) => r.workspaceId === owner.id)
-      ?.sessions.find((s) => s.key === key);
     if (row?.ended === "question") {
       return "waiting on your answer to its question";
     }
@@ -1490,6 +1506,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       };
     },
 
+    idleCloseRefusal,
+
     /** Closes a session by key when it is idle and quiet, under the same busy
      * rule as `close`, and holds no unsent text or draft. False means it was left open.
      * `turnEnded` is for the session whose own Stop asked for the check. */
@@ -1497,7 +1515,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       if (idleCloseRefusal(key, turnEnded) !== null) return false;
       const out = await deps.close(key);
       if (out.ok) forgetSend(key);
-      return true;
+      return out.ok;
     },
 
     /** Drops the send a session still owes a finish for. A deliberate close

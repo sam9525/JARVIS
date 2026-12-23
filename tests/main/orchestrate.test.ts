@@ -7,6 +7,7 @@ import {
   CLOSE_QUIET_MS,
   MAX_SAY,
   MODEL_CONFIRM_MS,
+  OUTPUT_REFUSAL,
   QUEUE_MAX,
   QUIET_MS,
   sendPayload,
@@ -2654,6 +2655,108 @@ describe("orchestrate.closeIfIdle", () => {
     expect(await orch.closeIfIdle("d:/aero#9")).toBe(false);
     expect(closed).toEqual([]);
   });
+
+  describe("a tab with work outside its own turn", () => {
+    const rows = (...sessions: ReturnType<typeof sessionRow>[]) =>
+      withWorktree({
+        outputAgoMs: CLOSE_QUIET_MS + 1,
+        sessions: [
+          mainOf("d:/aero"),
+          worktreeOf("d:/aero", "1"),
+          worktreeOf("d:/aero", "1-spec"),
+        ],
+        statuses: [status({ sessions })],
+      });
+    const own = { key: "d:/aero#1", label: "1", kind: "idle" as const };
+    const peer = {
+      key: "d:/aero#1-spec",
+      label: "1-spec",
+      peerOf: "d:/aero#1",
+    };
+
+    it("stays open while it waits on background work", async () => {
+      const { orch, closed } = rows(
+        sessionRow({ ...own, awaitingBackground: true }),
+      );
+      expect(orch.idleCloseRefusal("d:/aero#1")).toBe(
+        "waiting on background work",
+      );
+      expect(await orch.closeIfIdle("d:/aero#1", true)).toBe(false);
+      expect(closed).toEqual([]);
+    });
+
+    it.each([
+      { kind: "working" as const },
+      { kind: "asking" as const },
+      { kind: "blocked" as const },
+      { kind: "idle" as const, awaitingBackground: true },
+      { kind: "idle" as const, ended: "question" as const },
+    ])("stays open while its peer must stay: %o", async (busy) => {
+      const { orch, closed } = rows(
+        sessionRow(own),
+        sessionRow({ ...peer, ...busy }),
+      );
+      expect(orch.idleCloseRefusal("d:/aero#1")).toContain(
+        'its helper tab "1-spec" is ',
+      );
+      expect(await orch.closeIfIdle("d:/aero#1", true)).toBe(false);
+      expect(closed).toEqual([]);
+    });
+
+    it("stays open while its peer holds a draft", () => {
+      const { orch } = withWorktree({
+        outputAgoMs: CLOSE_QUIET_MS + 1,
+        sessions: [
+          mainOf("d:/aero"),
+          worktreeOf("d:/aero", "1"),
+          worktreeOf("d:/aero", "1-spec"),
+        ],
+        statuses: [
+          status({
+            sessions: [sessionRow(own), sessionRow({ ...peer, kind: "idle" })],
+          }),
+        ],
+        drafts: ["d:/aero#1-spec"],
+      });
+      expect(orch.idleCloseRefusal("d:/aero#1")).toBe(
+        'its helper tab "1-spec" is holding unsent text',
+      );
+    });
+
+    it("ignores the row of a peer that has already closed", () => {
+      const { orch } = withWorktree({
+        outputAgoMs: CLOSE_QUIET_MS + 1,
+        statuses: [
+          status({
+            sessions: [sessionRow(own), sessionRow({ ...peer, kind: "none" })],
+          }),
+        ],
+      });
+      expect(orch.idleCloseRefusal("d:/aero#1")).toBeNull();
+    });
+
+    it("closes once its peer is idle", async () => {
+      const { orch } = rows(
+        sessionRow(own),
+        sessionRow({ ...peer, kind: "idle" }),
+      );
+      expect(orch.idleCloseRefusal("d:/aero#1")).toBeNull();
+      expect(await orch.closeIfIdle("d:/aero#1")).toBe(true);
+    });
+  });
+
+  it("reports a close that did not work as false", async () => {
+    const { orch } = withWorktree({
+      outputAgoMs: CLOSE_QUIET_MS + 1,
+      closeFails: true,
+    });
+    expect(await orch.closeIfIdle("d:/aero#1")).toBe(false);
+  });
+
+  it("names recent output with OUTPUT_REFUSAL", () => {
+    const { orch } = withWorktree({ outputAgoMs: 500 });
+    expect(orch.idleCloseRefusal("d:/aero#1")).toBe(OUTPUT_REFUSAL);
+  });
 });
 
 describe("orchestrate.trust", () => {
@@ -2877,6 +2980,30 @@ describe("closed sessions", () => {
       ok: false,
       error: `FinPulse's live session "auto" is waiting on your answer to its question — it was not replaced`,
     });
+  });
+
+  it("a refused resume names background work", async () => {
+    const { orch, closed } = setup({
+      sessions: [autoHolder()],
+      closedSessions: [closedAuto],
+      statuses: [
+        status({
+          workspaceId: "d:/fin",
+          kind: "idle",
+          sessions: [
+            sessionRow({
+              key: "d:/fin#auto",
+              label: "auto",
+              awaitingBackground: true,
+            }),
+          ],
+        }),
+      ],
+    });
+    const out = await orch.launch("FinPulse", "Auto", true);
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.error).toContain("waiting on background work");
+    expect(closed).toEqual([]);
   });
 
   it("closeIfIdle leaves a key no workspace owns", async () => {
