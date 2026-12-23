@@ -2723,6 +2723,31 @@ describe("orchestrate.closeIfIdle", () => {
       );
     });
 
+    it("a peer's recent output neither holds the parent nor hides its draft", async () => {
+      const withPeer = (drafts: string[]) =>
+        withWorktree({
+          outputAgoMs: 500,
+          sessions: [
+            mainOf("d:/aero"),
+            worktreeOf("d:/aero", "1"),
+            worktreeOf("d:/aero", "1-spec"),
+          ],
+          statuses: [
+            status({
+              sessions: [
+                sessionRow(own),
+                sessionRow({ ...peer, kind: "idle" }),
+              ],
+            }),
+          ],
+          drafts,
+        }).orch;
+      expect(
+        await withPeer(["d:/aero#1-spec"]).closeIfIdle("d:/aero#1", true),
+      ).toBe(false);
+      expect(await withPeer([]).closeIfIdle("d:/aero#1", true)).toBe(true);
+    });
+
     it("ignores the row of a peer that has already closed", () => {
       const { orch } = withWorktree({
         outputAgoMs: CLOSE_QUIET_MS + 1,
