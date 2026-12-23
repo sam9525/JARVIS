@@ -60,6 +60,7 @@ export interface WorkspaceStatus {
   call: string; // compact "Tool(subject)"; "" when there is nothing to show
   step?: string; // the current call's own description; absent when empty
   stage?: PipelineStage; // pipeline stage a Skill call entered; absent when none
+  question?: string; // the open AskUserQuestion's text; absent when none
   message?: string; // idle: the last thing Claude said, for the inbox
   messageAt?: number; // ms epoch of the Stop that set message — tells a repeated reply from the same reply pushed again
   delegatedBy?: string; // orchestrator that submitted the current turn; "" when the user did
@@ -83,6 +84,7 @@ export interface StatusEvent {
   call: string;
   step?: string; // the call's description; "" clears it, absent keeps it
   stage?: PipelineStage; // set by a pipeline Skill call; absent keeps it
+  question?: string; // asking only: the question's text; absent when it has none
   message?: string; // Stop only: the last thing Claude said, for the inbox
   ended?: TurnEnd; // Stop and StopFailure only: a turn ended, as opposed to the idle_prompt timer
   error?: string; // StopFailure only: the API error type

@@ -30,6 +30,8 @@ interface Entry {
   step: string;
   peerOf: string;
   stage: PipelineStage | "";
+  // the open question's text, "" when none
+  question: string;
   message: string;
   messageAt: number;
   delegatedBy: string;
@@ -144,6 +146,7 @@ export function createStatusStore(
         step: "",
         peerOf: "",
         stage: "",
+        question: "",
         message: "",
         messageAt: 0,
         delegatedBy: "",
@@ -245,6 +248,13 @@ export function createStatusStore(
       // turn still remembers the last thing Claude said
       const step = sessionChanged ? (ev.step ?? "") : (ev.step ?? e.step);
       const stage = sessionChanged ? (ev.stage ?? "") : (ev.stage ?? e.stage);
+      // a permission prompt leaves the question open behind it
+      const question =
+        ev.kind === "blocked"
+          ? e.question
+          : ev.kind === "asking"
+            ? (ev.question ?? "")
+            : "";
       const message = ev.message ?? e.message;
       const messageAt = ev.message === undefined ? e.messageAt : ev.ts;
       // a turn end from another session id (a hand-run CLI in the same folder,
@@ -264,6 +274,7 @@ export function createStatusStore(
         e.call !== call ||
         e.step !== step ||
         e.stage !== stage ||
+        e.question !== question ||
         e.message !== message ||
         e.messageAt !== messageAt ||
         e.awaitingBackground !== awaitingBackground;
@@ -274,6 +285,7 @@ export function createStatusStore(
       e.call = call;
       e.step = step;
       e.stage = stage;
+      e.question = question;
       e.message = message;
       e.messageAt = messageAt;
       e.awaitingBackground = awaitingBackground;
@@ -325,6 +337,8 @@ export function createStatusStore(
       if (data === ESC) {
         e.kind = "idle";
         e.call = "";
+        // only Esc: an Enter can be a step to the question's next page
+        e.question = "";
       } else if (
         e.kind === "blocked" &&
         (data.includes("\r") || /^\d$/.test(data))
@@ -414,6 +428,7 @@ export function createStatusStore(
       e.ptyOwned = false;
       e.startedAt = 0;
       e.awaitingBackground = false;
+      e.question = "";
       if (e.kind === "none") return wasOwned || hadStart || wasWaiting;
       if (exitCode !== 0) dismissed.delete(e.workspaceId);
       e.ptyAlive = false;
@@ -493,6 +508,8 @@ export function createStatusStore(
           !urgent.peerOf
             ? urgent
             : latest;
+        const question =
+          urgent.question || all.find((e) => e.question)?.question;
         const sessions: SessionStatus[] = group.map(([key, e]) => ({
           key,
           label: e.label,
@@ -525,6 +542,7 @@ export function createStatusStore(
           call: urgent.call,
           ...(urgent.step ? { step: urgent.step } : {}),
           ...(urgent.stage ? { stage: urgent.stage } : {}),
+          ...(question ? { question } : {}),
           message: said.message,
           messageAt: said.messageAt,
           delegatedBy: urgent.delegatedBy,

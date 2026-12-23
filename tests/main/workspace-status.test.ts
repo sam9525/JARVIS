@@ -1416,3 +1416,52 @@ describe("a dismissed row", () => {
     expect(hidden(s)).toBe(false);
   });
 });
+
+describe("the open question", () => {
+  const asking = (over: Partial<StatusEvent> = {}) =>
+    ev({ kind: "asking", question: "Which store?", ts: 1000, ...over });
+  const q = (s: ReturnType<typeof createStatusStore>) =>
+    s.snapshot()[0].question;
+
+  it("shows while asking and through a permission prompt", () => {
+    const s = createStatusStore();
+    expect(s.applyStatus(asking())).toBe(true);
+    s.applyStatus(ev({ kind: "blocked", ts: 2000 }));
+    expect(q(s)).toBe("Which store?");
+  });
+  it("says it changed when only the question differs", () => {
+    const s = createStatusStore();
+    s.applyStatus(asking());
+    expect(s.applyStatus(asking({ question: "Which name?" }))).toBe(true);
+    expect(q(s)).toBe("Which name?");
+  });
+  it.each(["working", "idle"] as const)("ends on %s", (kind) => {
+    const s = createStatusStore();
+    s.applyStatus(asking());
+    s.applyStatus(ev({ kind, ts: 2000 }));
+    expect(s.snapshot()[0]).not.toHaveProperty("question");
+  });
+  it("ends on Esc and on exit, and outlives an Enter until the next event", () => {
+    const esc = createStatusStore();
+    esc.applyStatus(asking());
+    esc.promptKeyed("w1", "\x1b", 2000);
+    expect(q(esc)).toBeUndefined();
+    const enter = createStatusStore();
+    enter.applyStatus(asking());
+    enter.applyStatus(ev({ kind: "blocked", ts: 2000 }));
+    enter.promptKeyed("w1", "\r", 3000);
+    expect(q(enter)).toBe("Which store?");
+    enter.applyStatus(ev({ kind: "working", ts: 4000 }));
+    expect(q(enter)).toBeUndefined();
+    const exit = createStatusStore();
+    exit.applyStatus(asking());
+    exit.ptyExited("w1", 2000, 1);
+    expect(q(exit)).toBeUndefined();
+  });
+  it("finds another tab's question behind a blocked main tab", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.applyStatus(ev({ kind: "blocked" }));
+    s.applyStatus(asking({ sessionKey: "w1#rev", sessionId: "p" }));
+    expect(q(s)).toBe("Which store?");
+  });
+});

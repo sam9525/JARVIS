@@ -244,7 +244,7 @@ export default function TerminalPanel({
   const detail =
     detailWs && detailStatus ? { ws: detailWs, status: detailStatus } : null;
 
-  // Claude's last message is markdown — run it through the same pipeline the
+  // Claude's text is markdown — run it through the same pipeline the
   // preview uses so bold/tables/lists read the same here. No vault to link
   // into, so both link deps are dead ends.
   const [detailHtml, setDetailHtml] = useState("");
@@ -260,7 +260,8 @@ export default function TerminalPanel({
   // re-renders on this session's feed or view mode changing; the values
   // themselves are read from their module caches below
   const [, setFeedRev] = useState(0);
-  const message = detail?.status.message ?? "";
+  const question = detail?.status.question;
+  const message = question ?? detail?.status.message ?? "";
   useEffect(() => {
     let stale = false;
     if (!message) {
@@ -592,7 +593,7 @@ export default function TerminalPanel({
             {message ? (
               <>
                 <div className="mb-2.5 text-[11px] tracking-[0.16em] text-accent uppercase">
-                  Last reply
+                  {question ? "Question" : "Last reply"}
                 </div>
                 <div
                   className="preview-body font-sans text-[13px] leading-relaxed text-ink [&_p]:whitespace-pre-line [&_h1]:text-[1.15em] [&_h2]:text-[1.05em] [&_h3]:text-[1em]"

@@ -25,4 +25,11 @@ describe("inboxRowsToSave", () => {
       closed,
     ]);
   });
+
+  it("saves a row without its open question", () => {
+    const asked = row({ message: "done" });
+    expect(
+      inboxRowsToSave([{ ...asked, question: "Which store?" }]),
+    ).toStrictEqual([asked]);
+  });
 });

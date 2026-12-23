@@ -300,6 +300,27 @@ describe("TerminalPanel inbox", () => {
     expect(shown).not.toContain("Claude said");
   });
 
+  it("labels an open question Question, not Last reply", () => {
+    const asking = {
+      ...inbox,
+      statuses: [
+        {
+          ...inbox.statuses[0],
+          kind: "asking" as const,
+          message: "old",
+          question: "Which store?",
+        },
+      ],
+    };
+    const tree = () => render({ inbox: asking });
+    find(tree(), (n) => typeof n.props?.onSelect === "function").props.onSelect(
+      workspace,
+    );
+    const shown = text(detail(tree()).props.children);
+    expect(shown).toContain("Question");
+    expect(shown).not.toContain("Last reply");
+  });
+
   it("offers a resize grip button", () => {
     find(open(), (n) => typeof n.props?.onSelect === "function").props.onSelect(
       workspace,

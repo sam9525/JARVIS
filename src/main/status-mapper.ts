@@ -4,6 +4,7 @@ import { resolveWorkspace } from "./workspaces";
 import { callSignature } from "../shared/call-signature";
 import { errorLabel } from "../shared/turn-end";
 import { parseTextQuestion } from "../shared/text-question";
+import { toQuestions } from "./ask-mapper";
 
 // The question's own short chip label — what AskUserQuestion provides for
 // exactly this purpose. No questions, or no header, and the bare tool name is
@@ -21,6 +22,13 @@ export const STAGE_BY_SKILL: Record<string, PipelineStage> = {
   "subagent-driven-development": "Build",
   "executing-plans": "Build",
 };
+
+function questionOf(input: Record<string, unknown>): { question?: string } {
+  const question = toQuestions(input.questions)
+    .map((q) => q.question)
+    .join("\n\n");
+  return question ? { question } : {};
+}
 
 function stepOf(input: Record<string, unknown>): { step?: string } {
   const d = input.description;
@@ -137,6 +145,7 @@ export function mapStatusEvent(
           ...common,
           kind: "asking",
           call: askHeader(raw.tool_input ?? {}),
+          ...questionOf(raw.tool_input ?? {}),
           ...stepOf(raw.tool_input ?? {}),
         };
       return {

@@ -528,6 +528,29 @@ describe("six status kinds", () => {
     expect(out?.call).toBe("Close signal");
   });
 
+  const ask = (...questions: string[]) =>
+    mapStatusEvent(
+      {
+        ...base,
+        hook_event_name: "PreToolUse",
+        tool_name: "AskUserQuestion",
+        tool_input: {
+          questions: questions.map((question) => ({ question, options: [] })),
+        },
+      },
+      workspaces,
+    );
+
+  it("carries every question's text", () => {
+    expect(ask("Which store?", "Which name?")?.question).toBe(
+      "Which store?\n\nWhich name?",
+    );
+  });
+
+  it("leaves the question out when it has no text", () => {
+    expect(ask("")).not.toHaveProperty("question");
+  });
+
   it("falls back to the tool name when the header is missing", () => {
     const out = mapStatusEvent(
       {
