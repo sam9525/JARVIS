@@ -1329,6 +1329,28 @@ describe("peer messages", () => {
   });
 });
 
+describe("a closed peer", () => {
+  it("is still listed as a peer when its waiting Stop arrives", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.ptyLaunched("w1#rev", 0);
+    s.sessionOpened("w1#rev", false, 0, "codex", "w1");
+    s.ptyExited("w1#rev", 1000, 0);
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#rev",
+        sessionId: "p",
+        fromApp: true,
+        awaitingBackground: true,
+        message: "Reading the diff.",
+        ts: 2000,
+      }),
+    );
+    expect(s.snapshot()[0].sessions).toMatchObject([
+      { key: "w1#rev", peerOf: "w1" },
+    ]);
+  });
+});
+
 describe("a dismissed row", () => {
   const closed = () => {
     const s = createStatusStore(() => ["w1"]);
@@ -1457,6 +1479,33 @@ describe("the open question", () => {
     exit.applyStatus(asking());
     exit.ptyExited("w1", 2000, 1);
     expect(q(exit)).toBeUndefined();
+  });
+  const pageTwo = () => {
+    const s = createStatusStore();
+    s.applyStatus(asking());
+    s.applyStatus(ev({ kind: "blocked", ts: 2000 }));
+    s.promptKeyed("w1", "\r", 3000);
+    return s;
+  };
+  it("ends on Esc from its second page", () => {
+    const s = pageTwo();
+    expect(s.promptKeyed("w1", "\x1b", 4000)).toBe(true);
+    expect(s.snapshot()[0]).toMatchObject({ kind: "idle", call: "" });
+    expect(q(s)).toBeUndefined();
+  });
+  it("outlives a quiet second page until Esc", () => {
+    const s = pageTwo();
+    s.sweep(3000 + STALE_MS);
+    expect(q(s)).toBe("Which store?");
+    expect(s.promptKeyed("w1", "\x1b", 4000 + STALE_MS)).toBe(true);
+    expect(q(s)).toBeUndefined();
+  });
+  it("leaves a working session with no question to its Esc", () => {
+    const s = createStatusStore();
+    s.applyStatus(ev({ call: "Bash(npm test)" }));
+    const before = s.snapshot();
+    expect(s.promptKeyed("w1", "\x1b", 2000)).toBe(false);
+    expect(s.snapshot()).toEqual(before);
   });
   it("finds another tab's question behind a blocked main tab", () => {
     const s = createStatusStore(() => ["w1"]);

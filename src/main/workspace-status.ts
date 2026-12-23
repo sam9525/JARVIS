@@ -333,7 +333,14 @@ export function createStatusStore(
 
     promptKeyed(key, data, now) {
       const e = entries.get(key);
-      if (!e || (e.kind !== "blocked" && e.kind !== "asking")) return false;
+      if (!e) return false;
+      // an Enter at a permission prompt reads as working while the question's
+      // next page is still open, and no hook reports its Esc
+      const prompted =
+        e.kind === "blocked" ||
+        e.kind === "asking" ||
+        (data === ESC && e.question !== "");
+      if (!prompted) return false;
       if (data === ESC) {
         e.kind = "idle";
         e.call = "";
