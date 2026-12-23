@@ -56,7 +56,6 @@ describe("canProposeTodo", () => {
     label: "1",
     cwd: "/x",
     worktree: false,
-    delegated: false,
     ...overrides,
   });
 

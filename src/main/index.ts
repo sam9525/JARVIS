@@ -85,7 +85,8 @@ import {
 import { createStatusStore, STALE_MS } from "./workspace-status";
 import { ensureScratch, scratchWorkspace } from "./scratch";
 import { createSessionRegistry } from "./sessions";
-import { closeQuietSessions, idleCloseKeys } from "./idle-close";
+import { createActivityClock } from "./activity-clock";
+import { createIdleClose, idleCloseKeys } from "./idle-close";
 import {
   forgetClosed,
   readClosed,
@@ -785,7 +786,7 @@ app.whenReady().then(async () => {
     hasPty: (key) => ptyManager.has(key),
     hasPendingInput: (key) => pendingInput.has(key),
     hasDraft: (key) => drafted.has(key),
-    write: (key, data) => ptyManager.write(key, data),
+    write: (key, data) => writePrompt(key, data),
     // the terminal's own defaults — Opus, Claude with permissions on; Codex and
     // Antigravity with their bypass unless read-only — at placeholder
     // geometry the panel resizes when it attaches, as with the main agent.
@@ -800,7 +801,6 @@ app.whenReady().then(async () => {
         dangerous: tab?.dangerous ?? false,
         model: tab ? tab.model : (model ?? "opus"),
         resumeId,
-        delegated: true,
         agent,
         ...(tab
           ? {
@@ -886,8 +886,7 @@ app.whenReady().then(async () => {
       ),
     openTab: (ws, label, agent, tab) =>
       orchestrator.openPeer(ws, label, agent, tab),
-    typePrompt: (key, prompt) =>
-      submitPrompt((k, data) => ptyManager.write(k, data), key, prompt),
+    typePrompt: (key, prompt) => submitPrompt(writePrompt, key, prompt),
     waitSubmit: (key) => submitWaitFor(key),
     canPressEnter: (key) => {
       const kind = statusKindOf(key);
@@ -899,7 +898,7 @@ app.whenReady().then(async () => {
         kind !== "working"
       );
     },
-    pressEnter: (key) => ptyManager.write(key, "\r"),
+    pressEnter: (key) => writePrompt(key, "\r"),
     close: async (key) => {
       const closed = await closeSession(key, true);
       return closed.kept ? { kept: closed.kept } : {};
@@ -966,6 +965,14 @@ app.whenReady().then(async () => {
   const settle = createSettle(SETTLE_MS);
   // a fresh send reads this to tell a quiet terminal from one mid-command
   const lastOutputAt = new Map<string, number>();
+  // when each session last worked or was typed in, read by the idle close
+  const activityClock = createActivityClock((key) => ptyManager.has(key));
+  // the clock restarts when a prompt is sent, before any hook reports it
+  function writePrompt(key: string, data: string): boolean {
+    const written = ptyManager.write(key, data);
+    if (written) activityClock.touch(key);
+    return written;
+  }
   // set only while a typed briefing waits for its UserPromptSubmit
   let onMainPrompt: ((prompt: string) => void) | null = null;
   // one feed for every session: the screen reads the transcript, never the pty
@@ -1070,6 +1077,7 @@ app.whenReady().then(async () => {
         commandWait.forget(id);
         submitWait.forget(id);
         startWait.forget(id);
+        activityClock.forget(id);
         subagentWatch.stop(id);
         orchestrator.resumeMenuEnded(id);
         void peerHost.gone(id);
@@ -1149,30 +1157,39 @@ app.whenReady().then(async () => {
     }
   }
 
-  // A delegate whose terminal has been silent for IDLE_CLOSE_MS is done with
-  // its task; closing it frees its claude.exe and MCP servers. The main agent
-  // opens a fresh session for the next task.
+  // A project tab with no work and no typing for IDLE_CLOSE_MS is closed, no
+  // matter who opened it; that frees its agent process and MCP servers.
+  const closeIdleTabs = createIdleClose({
+    // a crashed tab waits for the user
+    keys: () =>
+      idleCloseKeys(
+        workspaces,
+        (id) => sessions.forWorkspace(id),
+        (key) => ptyManager.has(key),
+      ),
+    msSinceActivity: (key) => activityClock.msSince(key),
+    unconfirmed: (key) => commandWait.unconfirmed(key),
+    refusal: (key) => orchestrator.idleCloseRefusal(key),
+    // orchestrator.close forces past worktreeCheck, so check it here
+    keepsWork: async (key) => {
+      const info = sessions.get(key);
+      const ws = workspaces.find((w) => w.id === info?.workspaceId);
+      if (!info?.worktree || !ws) return null;
+      const check = await worktreeCheck(
+        ws.rootPath,
+        info.cwd,
+        await peerHost.mergeTarget(key),
+      );
+      return check.clean ? null : check.reason;
+    },
+    closeIfIdle: (key) => orchestrator.closeIfIdle(key),
+    log: (line) =>
+      void appendCapped(path.join(userData, "idle-close.log"), line),
+    resumed: () => activityClock.resumed(),
+  });
   const idleCloseTimer = setInterval(() => {
     orchestrator.checkQuiet(Date.now());
-    closeQuietSessions({
-      // a crashed tab waits for the user, as does a tab the user opened
-      keys: () =>
-        idleCloseKeys(
-          workspaces,
-          (id) => sessions.forWorkspace(id),
-          (key) => ptyManager.has(key),
-          (key) => commandWait.unconfirmed(key),
-        ),
-      msSinceOutput: (key) => Date.now() - (lastOutputAt.get(key) ?? -Infinity),
-      // orchestrator.close forces past worktreeCheck, so check it here
-      keepsWork: async (key) => {
-        const info = sessions.get(key);
-        const ws = workspaces.find((w) => w.id === info?.workspaceId);
-        if (!info?.worktree || !ws) return false;
-        return !(await worktreeCheck(ws.rootPath, info.cwd)).clean;
-      },
-      closeIfIdle: (key) => orchestrator.closeIfIdle(key),
-    }).catch((err) => console.error("idle close failed:", err));
+    closeIdleTabs().catch((err) => console.error("idle close failed:", err));
   }, 60 * 1000);
   app.on("before-quit", () => clearInterval(idleCloseTimer));
 
@@ -1193,6 +1210,7 @@ app.whenReady().then(async () => {
       if (s.prompt !== undefined || s.ended !== undefined)
         commandWait.ran(s.sessionKey);
       pushStatus(status.applyStatus(s));
+      activityClock.statusEvent(s);
       followSubagents(s.sessionKey);
       const agentId = agentById(sessions.get(s.sessionKey)?.agent).id;
       if (agentId === "codex")
@@ -1421,7 +1439,6 @@ app.whenReady().then(async () => {
       dangerous: boolean;
       model?: string;
       resumeId?: string;
-      delegated?: boolean;
       agent?: AgentId;
       // a review peer: in its agent's read-only mode
       readOnly?: boolean;
@@ -1609,7 +1626,6 @@ app.whenReady().then(async () => {
       label,
       cwd,
       worktree: useWorktree,
-      delegated: opts.delegated === true,
       ...(agent
         ? { agent }
         : isClaudeModel(opts.model)
@@ -1619,6 +1635,7 @@ app.whenReady().then(async () => {
       ...(opts.dangerous ? { dangerous: true } : {}),
       ...(opts.readOnly ? { readOnly: true } : {}),
     });
+    activityClock.touch(key);
     // live again, so it is no longer offered as closed; matched by conversation
     // id because the session it replaced was just recorded under the same label
     if (opts.resumeId)
@@ -1699,6 +1716,7 @@ app.whenReady().then(async () => {
     // worktree goes
     await peerHost.gone(key);
     const killed = await ptyManager.kill(key);
+    activityClock.forget(key);
     // a crashed session has nothing to kill, and this is what ends its tab
     pushStatus(status.ptyExited(key, Date.now(), 0));
     pushPipelines(pipelines.forget(key));
@@ -1854,6 +1872,7 @@ app.whenReady().then(async () => {
     const written = ptyManager.write(id, data);
     if (id === mainAgent.id) nudgeGate.statusChanged();
     if (written) {
+      activityClock.typed(id, data);
       const keyed = status.promptKeyed(id, data, Date.now());
       pushStatus(keyed);
       antigravityTerminal.keyed(id, data, keyed);
@@ -1870,6 +1889,7 @@ app.whenReady().then(async () => {
   ipcMain.on("draft-state", (_e, key: string, has: boolean) => {
     if (has) drafted.add(String(key));
     else drafted.delete(String(key));
+    activityClock.touch(String(key));
   });
   ipcMain.on("ask-skip", (_e, key: unknown) => {
     if (typeof key === "string") pushStatus(status.skipQuestion(key));

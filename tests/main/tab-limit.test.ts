@@ -8,7 +8,6 @@ const tab = (label: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
   label,
   cwd: "d:/aero",
   worktree: false,
-  delegated: false,
   ...over,
 });
 

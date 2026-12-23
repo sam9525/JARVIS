@@ -29,7 +29,6 @@ describe("savedSessionOf", () => {
     label: "spec",
     cwd: "D:/p",
     worktree: true,
-    delegated: true,
     agent: "codex" as const,
   };
 

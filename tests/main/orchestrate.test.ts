@@ -80,7 +80,6 @@ interface Sess {
   label: string;
   cwd: string;
   worktree: boolean;
-  delegated: boolean;
   agent?: AgentId;
   peerOf?: string;
   model?: string;
@@ -98,7 +97,6 @@ const mainOf = (id: string): Sess => {
     label: "main",
     cwd: ws.rootPath,
     worktree: false,
-    delegated: false,
   };
 };
 
@@ -112,7 +110,6 @@ const worktreeOf = (id: string, label: string): Sess => {
     label,
     cwd: `${ws.rootPath}\\.worktrees\\${label}`,
     worktree: true,
-    delegated: false,
   };
 };
 
@@ -297,7 +294,6 @@ function setup(
                 label: name,
                 cwd: ws.rootPath,
                 worktree: false,
-                delegated: true,
               };
       registered.push(s);
       live.add(s.key);
@@ -2969,7 +2965,6 @@ describe("closed sessions", () => {
     label: "auto",
     cwd: "D:\\fin",
     worktree: false,
-    delegated: true,
   });
   const closedAuto: ClosedSession = { ...closedMain, label: "Auto" };
 
@@ -3960,7 +3955,6 @@ describe("review peers in the fleet", () => {
   const peer: Sess = {
     ...worktreeOf("d:/aero", "first-review-claude"),
     worktree: false,
-    delegated: true,
     peerOf: "first",
   };
 

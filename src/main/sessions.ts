@@ -6,8 +6,6 @@ export interface SessionInfo {
   label: string;
   cwd: string;
   worktree: boolean;
-  /** Opened by the orchestrator's jarvis_launch; only these idle-close. */
-  delegated: boolean;
   /** The agent running in the tab; absent means Claude. */
   agent?: AgentId;
   /** The Claude model alias the session was launched with; absent for another agent. */
