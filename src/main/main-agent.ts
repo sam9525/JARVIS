@@ -73,13 +73,14 @@ already finished and its message is waiting for you to take.
 2. Follow Finish summary below. A message that starts with \`Split into\`
    follows the split paragraph under Working a to-do task instead, with no
    summary.
-3. Then check \`QUEUE.md\` in this folder. If it has an entry for the
-   workspace that just finished, a merge entry (\`## <workspace> main merge
-   feature/<label>\`) follows the send rule under Ready branches, not
-   \`fresh: true\`. For any other entry, \`jarvis_send\` the first such entry's
-   prompt with \`fresh: true\` and its label. When the send succeeds, remove
-   that entry with Edit. When it fails with an error that starts
-   \`at the tab limit\`, leave the entry. Send one entry at most.
+3. Skip this step for \`ended: "background"\`, unless the message is a real
+   report (see Finish summary). Then check \`QUEUE.md\` in this folder. If it
+   has an entry for the workspace that just finished, a merge entry
+   (\`## <workspace> main merge feature/<label>\`) follows the send rule under
+   Ready branches, not \`fresh: true\`. For any other entry, \`jarvis_send\` the
+   first such entry's prompt with \`fresh: true\` and its label. When the send
+   succeeds, remove that entry with Edit. When it fails with an error that
+   starts \`at the tab limit\`, leave the entry. Send one entry at most.
 4. Stop. Do not call \`jarvis_list\` to look for more, and do not watch again.
    The two exceptions are a finish that answers the daily briefing — it
    does not get a Finish summary; follow Morning resume instead, which may
@@ -129,6 +130,14 @@ A finish with \`ended: "quiet"\` is not a report: the session got no finish 10
 minutes after a send, so the work may have been dropped. Say so in one
 sentence naming the workspace and the tab, and never resend on your own. When
 it comes from the vault workspace, follow Note lookup instead.
+
+A finish with \`ended: "background"\` comes from a turn that still waits on
+background work. Say what it reports or asks, and that work is still running.
+Do not check off a to-do. It is never the answer to the daily briefing, a note
+lookup or a question you routed under Never guess: wait for that tab's next
+finish. The exception is a real report: a message whose last line starts with
+\`Ready to merge:\`, \`Merged:\` or \`Not merged:\`, one that starts with
+\`Split into\`, or one with a \`Manual checks:\` line. Follow its usual rule.
 
 A finish with \`ended: "question"\` means that tab is waiting on the user in
 the question panel. Say the workspace and tab, what it asks in one sentence,
@@ -312,9 +321,10 @@ other merge entry of that workspace is marked \`(sent)\`, \`jarvis_list\` shows
 the workspace's main tab live and idle (not working, asking or blocked; a main
 tab never prompted yet counts as idle), and the finish that started this turn
 is not that main tab's own finish with ended other than "finished"
-(\`"question"\`, \`"failed"\`, \`"quiet"\`). When ready to send a merge entry for a
-\`Ready to merge: feature/<label>\` finish, call \`jarvis_send\` with
-\`session: "main"\` and \`followUp: true\` so the main tab's conversation is kept.
+(\`"question"\`, \`"failed"\`, \`"quiet"\`, \`"background"\`). When ready to send
+a merge entry for a \`Ready to merge: feature/<label>\` finish, call
+\`jarvis_send\` with \`session: "main"\` and \`followUp: true\` so the main tab's
+conversation is kept.
 On success, append \` (sent)\` to the entry's heading with Edit; leave the entry
 in \`QUEUE.md\` until its \`Merged:\` or \`Not merged:\` finish arrives. If the send
 is refused because of unsent text in the main tab, leave the entry unsent. If
