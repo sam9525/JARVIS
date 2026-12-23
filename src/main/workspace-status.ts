@@ -391,9 +391,11 @@ export function createStatusStore(
       if (!e) return false;
       const wasOwned = e.ptyOwned;
       const hadStart = e.startedAt !== 0;
+      const wasWaiting = e.awaitingBackground;
       e.ptyOwned = false;
       e.startedAt = 0;
-      if (e.kind === "none") return wasOwned || hadStart;
+      e.awaitingBackground = false;
+      if (e.kind === "none") return wasOwned || hadStart || wasWaiting;
       e.ptyAlive = false;
       e.kind = exitCode === 0 ? "none" : "crashed";
       e.ended = "";

@@ -1147,6 +1147,15 @@ describe("awaiting background work", () => {
     s.applyStatus(ev({ kind: "idle", ts: 2000 }));
     expect(waiting(s)).toBe(true);
   });
+
+  it("a pty exit clears the flag, so a reused key starts without it", () => {
+    const s = createStatusStore();
+    s.ptyLaunched("w1", 0);
+    s.applyStatus(ev({ kind: "working", awaitingBackground: true, ts: 1000 }));
+    s.ptyExited("w1", 2000, 0);
+    s.ptyLaunched("w1", 3000);
+    expect(waiting(s)).toBeUndefined();
+  });
 });
 
 describe("session start", () => {
