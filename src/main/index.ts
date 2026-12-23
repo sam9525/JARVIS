@@ -118,6 +118,7 @@ import {
 } from "../shared/session-key";
 import { readAiTitle, topicWord } from "./transcript-title";
 import { readsTopic } from "./topic-read";
+import { routeTurnEnd } from "./turn-end-route";
 import { followsSubagents } from "./subagent-follow";
 import { createTts } from "./tts";
 import { MsEdgeTTS } from "msedge-tts";
@@ -204,6 +205,7 @@ import type {
   LineChanges,
   Settings,
   StatusEvent,
+  TurnEnd,
   StatusLineView,
   TodoOp,
   TodoOpResult,
@@ -1111,7 +1113,11 @@ app.whenReady().then(async () => {
 
   // The topic is stored before the finish is published: the spoken summary and
   // the tab both read it from the snapshot. A failed read still finishes.
-  async function onStop(s: StatusEvent, message: string): Promise<void> {
+  async function onStop(
+    s: StatusEvent,
+    message: string,
+    ended: TurnEnd | "background",
+  ): Promise<void> {
     const ws = workspaces.find((w) => w.id === s.workspaceId);
     const { label } = parseSessionKey(s.sessionKey, [s.workspaceId]);
     const agent = sessions.get(s.sessionKey)?.agent;
@@ -1129,9 +1135,13 @@ app.whenReady().then(async () => {
         // no topic this turn; the finish below is still owed
       }
     }
+    if (ended === "background") {
+      orchestrator.publishFinish(s.sessionKey, message, ended);
+      return;
+    }
     await peerHost.finish(s.sessionKey, {
       message,
-      ended: s.ended ?? "finished",
+      ended,
       ...(s.error ? { error: s.error } : {}),
     });
   }
@@ -1233,8 +1243,12 @@ app.whenReady().then(async () => {
       // read working while another session's turn has just ended, and a
       // restored inbox or a sweep demotion is never mistaken for a finish.
       if (s.message !== undefined) {
-        void onStop(s, s.message);
-        if (s.ended !== "failed")
+        const route = routeTurnEnd(
+          s,
+          sessions.get(s.sessionKey)?.peerOf !== undefined,
+        );
+        if (route.finish) void onStop(s, s.message, route.finish);
+        if (route.closesMergedTabs)
           void closeMergedTabs(s.workspaceId, s.sessionKey);
       }
       if (s.sessionKey === mainAgent.id && s.prompt !== undefined)

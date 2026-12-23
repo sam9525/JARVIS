@@ -1441,6 +1441,19 @@ describe("orchestrate re-nudges until the queue is read", () => {
 });
 
 describe("orchestrate.publishFinish nudges the main agent", () => {
+  it("delivers every background finish and then the real one", async () => {
+    const { orch } = setup();
+    orch.publishFinish("d:/aero", "one", "background");
+    orch.publishFinish("d:/aero", "two", "background");
+    orch.publishFinish("d:/aero", "done");
+    const got = [await orch.watch(1), await orch.watch(1), await orch.watch(1)];
+    expect(got.map((f) => (f as Finish).message)).toEqual([
+      "one",
+      "two",
+      "done",
+    ]);
+  });
+
   it("keeps two tabs of one workspace apart, first finish first", async () => {
     const { orch } = setup();
     orch.publishFinish("d:/aero", "built the panel");
@@ -3665,6 +3678,19 @@ describe("orchestrate.checkQuiet", () => {
     orch.checkQuiet(T0 + QUIET_MS);
     orch.checkQuiet(T0 + QUIET_MS * 2);
     expect(nudges).toEqual([]);
+  });
+
+  it("a background finish keeps the quiet watch", async () => {
+    const { orch } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
+    orch.publishFinish("d:/aero", "tests run", "background");
+    await expect(orch.watch(1)).resolves.toMatchObject({
+      ended: "background",
+      message: "tests run",
+    });
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    await expect(orch.watch(1)).resolves.toMatchObject({ ended: "quiet" });
   });
 });
 

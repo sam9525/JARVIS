@@ -1156,6 +1156,55 @@ describe("awaiting background work", () => {
     s.ptyLaunched("w1", 3000);
     expect(waiting(s)).toBeUndefined();
   });
+
+  it("a waiting turn saves its message and drops its call until the next one", () => {
+    const s = createStatusStore();
+    s.applyStatus(ev({ call: "Bash(npm test)", ts: 500 }));
+    s.applyStatus(
+      ev({ awaitingBackground: true, message: "Tests run.", ts: 1000 }),
+    );
+    expect(s.snapshot()[0]).toMatchObject({
+      kind: "working",
+      call: "",
+      message: "Tests run.",
+      messageAt: 1000,
+    });
+    s.applyStatus(ev({ call: "Read(a.ts)", ts: 2000 }));
+    expect(s.snapshot()[0].call).toBe("Read(a.ts)");
+  });
+
+  it("a waiting tab's row shows its own message, not a newer sibling's", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.applyStatus(
+      ev({ awaitingBackground: true, message: "Tests run.", ts: 1000 }),
+    );
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#two",
+        sessionId: "s2",
+        kind: "idle",
+        ended: "finished",
+        message: "Other.",
+        ts: 2000,
+      }),
+    );
+    expect(s.snapshot()[0].message).toBe("Tests run.");
+  });
+
+  it("a waiting peer keeps its call", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.sessionOpened("w1#rev", false, 0, "claude", "w1");
+    s.applyStatus(ev({ sessionKey: "w1#rev", call: "Bash(x)", ts: 500 }));
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#rev",
+        awaitingBackground: true,
+        message: "m",
+        ts: 1000,
+      }),
+    );
+    expect(s.snapshot()[0].call).toBe("Bash(x)");
+  });
 });
 
 describe("session start", () => {

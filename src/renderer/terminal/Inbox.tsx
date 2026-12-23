@@ -15,9 +15,10 @@ const DOT: Record<StatusKind, string> = {
   none: "bg-ink-dim",
 };
 
-// idle shows the last message; waiting/running show the call line
+// idle shows the last message; waiting/running show the call line, and the
+// message when there is no call to show
 function preview(s: WorkspaceStatus): string {
-  return s.kind === "idle" ? (s.message ?? "") : s.call;
+  return s.kind === "idle" ? (s.message ?? "") : s.call || (s.message ?? "");
 }
 
 export default function Inbox({

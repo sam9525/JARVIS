@@ -169,8 +169,12 @@ describe("mapStatusEvent", () => {
       last_assistant_message: "Waiting on the agent.",
     });
     expect(waiting).toMatchObject({ kind: "working", call: "", step: "" });
-    expect(waiting?.message).toBeUndefined();
+    expect(waiting?.message).toBe("Waiting on the agent.");
     expect(waiting?.ended).toBeUndefined();
+    for (const blank of ["", "  \n"])
+      expect(
+        stop({ background_tasks: [{}], last_assistant_message: blank }),
+      ).not.toHaveProperty("message");
     expect(
       stop({
         background_tasks: [{}],

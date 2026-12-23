@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Finish } from "./orchestrate";
 
-const ENDS = ["finished", "question", "failed", "quiet"];
+const ENDS = ["finished", "question", "failed", "quiet", "background"];
 
 /** A file of its own for the same reason as jarvis-closed-sessions.json: the
  * renderer writes the whole settings object back and would clobber it. */

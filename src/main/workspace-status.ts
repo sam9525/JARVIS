@@ -227,8 +227,10 @@ export function createStatusStore(
         if (e.delegatedAt < e.lastEventAt) e.delegatedBy = "";
       }
       // a permission prompt carries no call of its own; the pending PreToolUse
-      // call is exactly what the user needs to see, so keep it
-      const call = ev.call || e.call;
+      // call is exactly what the user needs to see, so keep it. A turn left
+      // waiting on background work runs no call, and its row shows the message;
+      // a peer's waiting turn is not reported, so its call stays
+      const call = ev.awaitingBackground && !e.peerOf ? "" : ev.call || e.call;
       // only Stop carries a message; keep the prior one otherwise so a running
       // turn still remembers the last thing Claude said
       const step = sessionChanged ? (ev.step ?? "") : (ev.step ?? e.step);
@@ -459,6 +461,11 @@ export function createStatusStore(
         const latest = all.reduce((best, e) =>
           e.messageAt > best.messageAt ? e : best,
         );
+        // a waiting tab sets the row, so its own message goes with it
+        const said =
+          urgent.awaitingBackground && urgent.message && !urgent.peerOf
+            ? urgent
+            : latest;
         const sessions: SessionStatus[] = group.map(([key, e]) => ({
           key,
           label: e.label,
@@ -491,8 +498,8 @@ export function createStatusStore(
           call: urgent.call,
           ...(urgent.step ? { step: urgent.step } : {}),
           ...(urgent.stage ? { stage: urgent.stage } : {}),
-          message: latest.message,
-          messageAt: latest.messageAt,
+          message: said.message,
+          messageAt: said.messageAt,
           delegatedBy: urgent.delegatedBy,
           live: all.some((e) => e.ptyOwned),
           ...(workspaceEnded ? { ended: workspaceEnded } : {}),

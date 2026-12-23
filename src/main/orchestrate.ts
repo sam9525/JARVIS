@@ -314,8 +314,9 @@ export const WATCH_MAX_S = 300;
  * watching. Past the cap the oldest goes. */
 export const QUEUE_MAX = 50;
 
-/** "quiet" is a session that went silent without a turn ending. */
-export type FinishEnd = TurnEnd | "quiet";
+/** "quiet" is a session that went silent without a turn ending; "background" is
+ * a turn that stopped to wait on background work. */
+export type FinishEnd = TurnEnd | "quiet" | "background";
 
 export interface Finish {
   workspace: string;
@@ -1590,10 +1591,11 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     publishFinish(
       sessionKey: string,
       message: string,
-      ended: TurnEnd = "finished",
+      ended: FinishEnd = "finished",
       error?: string,
     ): void {
-      awaitingFinish.delete(sessionKey);
+      // the real finish is still to come, so the quiet watch stays on
+      if (ended !== "background") awaitingFinish.delete(sessionKey);
       const text = String(message ?? "").trim();
       if (!text) return;
       const target = finishTarget(sessionKey);

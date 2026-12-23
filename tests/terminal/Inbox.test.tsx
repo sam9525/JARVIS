@@ -147,6 +147,22 @@ describe("Inbox", () => {
     );
   });
 
+  it("previews a working row's message only when it has no call", () => {
+    const previewOf = (call: string) => {
+      render(
+        <Inbox
+          workspaces={workspaces}
+          statuses={[status({ kind: "working", call, message: "Tests run." })]}
+          activeId={null}
+          onSelect={() => {}}
+        />,
+      );
+      return screen.getByTestId("inbox-preview-w1").props.children;
+    };
+    expect(previewOf("")).toBe("Tests run.");
+    expect(previewOf("Bash(npm test)")).toBe("Bash(npm test)");
+  });
+
   it("calls onSelect with the workspace when a row is clicked", () => {
     let picked: Workspace | null = null;
     render(
