@@ -538,6 +538,9 @@ describe("AGENT_GUIDE Finish summary", () => {
     expect(flat).toContain(
       '(`"question"`, `"failed"`, `"quiet"`, `"background"`)',
     );
+    expect(flat).toContain(
+      "When that tab's later finish repeats a report you already handled, say so in one sentence and do not queue, send, check off or add anything again.",
+    );
   });
 });
 

@@ -137,7 +137,9 @@ Do not check off a to-do. It is never the answer to the daily briefing, a note
 lookup or a question you routed under Never guess: wait for that tab's next
 finish. The exception is a real report: a message with a line that starts with
 \`Ready to merge:\`, \`Merged:\`, \`Not merged:\` or \`Manual checks:\`, or one
-that starts with \`Split into\`. Follow its usual rule.
+that starts with \`Split into\`. Follow its usual rule. When that tab's
+later finish repeats a report you already handled, say so in one sentence and
+do not queue, send, check off or add anything again.
 
 A finish with \`ended: "question"\` means that tab is waiting on the user in
 the question panel. Say the workspace and tab, what it asks in one sentence,
