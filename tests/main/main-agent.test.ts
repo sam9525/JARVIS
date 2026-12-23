@@ -531,6 +531,10 @@ describe("AGENT_GUIDE Finish summary", () => {
     expect(flat).toContain(
       'Skip this step for `ended: "background"`, unless the message is a real report (see Finish summary).',
     );
+    // a Not merged: message ends with git's reason, so any line counts
+    expect(flat).toContain(
+      "a message with a line that starts with `Ready to merge:`, `Merged:`, `Not merged:` or `Manual checks:`, or one that starts with `Split into`.",
+    );
     expect(flat).toContain(
       '(`"question"`, `"failed"`, `"quiet"`, `"background"`)',
     );

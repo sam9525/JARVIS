@@ -135,9 +135,9 @@ A finish with \`ended: "background"\` comes from a turn that still waits on
 background work. Say what it reports or asks, and that work is still running.
 Do not check off a to-do. It is never the answer to the daily briefing, a note
 lookup or a question you routed under Never guess: wait for that tab's next
-finish. The exception is a real report: a message whose last line starts with
-\`Ready to merge:\`, \`Merged:\` or \`Not merged:\`, one that starts with
-\`Split into\`, or one with a \`Manual checks:\` line. Follow its usual rule.
+finish. The exception is a real report: a message with a line that starts with
+\`Ready to merge:\`, \`Merged:\`, \`Not merged:\` or \`Manual checks:\`, or one
+that starts with \`Split into\`. Follow its usual rule.
 
 A finish with \`ended: "question"\` means that tab is waiting on the user in
 the question panel. Say the workspace and tab, what it asks in one sentence,
