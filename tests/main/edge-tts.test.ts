@@ -357,7 +357,7 @@ describe("edge.speak retry", () => {
     ]);
   });
 
-  it("retries a part that stays silent past 8 s", async () => {
+  it("retries a part whose first try stays silent", async () => {
     vi.useFakeTimers();
     let calls = 0;
     const { Client } = fakeClient({
@@ -516,6 +516,19 @@ describe("edge.speak races", () => {
     expect(await pending).toEqual(new Uint8Array([2]));
     expect(made).toHaveLength(2);
     for (const c of made) expect(c.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("says which failed try still leaves another one running", async () => {
+    const log = vi.fn();
+    const { Client } = fakeClient({ stream: silent });
+    const pending = createEdgeTts({ Client, log }).speak("hi");
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(await pending).toBe(null);
+    expect(log.mock.calls.map((c) => c[0])).toEqual([
+      expect.stringMatching(/try 1 .* → waiting for another try$/),
+      expect.stringMatching(/try 2 .* → waiting for another try$/),
+      expect.stringMatching(/try 3 .* → line dropped$/),
+    ]);
   });
 
   it("gives up on a dead network in 14 s with every client closed", async () => {

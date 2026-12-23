@@ -190,10 +190,10 @@ export function createEdgeTts(deps: EdgeTtsDeps) {
         if (finished) return;
         finished = true;
         clearTimeout(hedge);
+        resolve(audio);
         for (const other of live) other.cancel();
         live.clear();
         flowing.clear();
-        resolve(audio);
       };
 
       const start = () => {
