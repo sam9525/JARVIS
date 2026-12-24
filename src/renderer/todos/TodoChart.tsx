@@ -245,10 +245,11 @@ export default function TodoChart({
         );
       })}
 
+      {/* the right padding clears the panel's "+" button, which floats there */}
       {activeSelection && (
         <div
           data-testid="chart-why"
-          className="sticky bottom-0 border-t border-edge bg-panel px-3 py-2 text-[11px] text-ink-muted"
+          className="sticky bottom-0 border-t border-edge bg-panel py-2 pr-12 pl-3 text-[11px] text-ink-muted"
         >
           <span className="font-semibold text-ink">
             {activeSelection.row.title}:
