@@ -222,6 +222,24 @@ describe("chartSteps", () => {
     ]);
   });
 
+  it("skips a link that would close a circle of three", () => {
+    const r = run(
+      {},
+      [waits("X", "Y"), waits("Y", "Z"), same("Z", "X")],
+      ["X", "Y", "Z"],
+    );
+    expect(at(r)).toEqual([["X"], ["Y"], ["Z"]]);
+    expect(r.steps[0][0].waits).toEqual([]);
+  });
+
+  it("makes a single task wait for a group on a waits link", () => {
+    const r = run({ a: ["A"] }, [waits("A", "Solo", "needs it")], ["Solo"]);
+    expect(at(r)).toEqual([["a"], ["Solo"]]);
+    expect(r.steps[1][0].waits).toEqual([
+      { on: "group:a", label: "a", whys: ["needs it"] },
+    ]);
+  });
+
   it("skips a link that would close a circle", () => {
     const r = run(
       {},
