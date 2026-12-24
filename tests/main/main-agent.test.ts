@@ -332,6 +332,18 @@ describe("ensureMainAgent", () => {
     expect(AGENT_GUIDE).toContain("YYYY-MM-DD");
   });
 
+  it("tells the main agent to write a title in front of the full text", () => {
+    expect(AGENT_GUIDE).toContain(
+      "- [ ] **Short title** text @project YYYY-MM-DD",
+    );
+    expect(AGENT_GUIDE).toContain(
+      "- [ ] **First version** Build the first version @<project> YYYY-MM-DD",
+    );
+    expect(AGENT_GUIDE.replace(/\s+/g, " ")).toContain(
+      "On every task you add, write a title of up to 60 characters, without *, that names the result, then the user's full text. Never shorten or reword the text. Never change an existing task only to add a title.",
+    );
+  });
+
   it("checks a task off on the user's agreement or a merge into develop, not a bare finish", () => {
     expect(AGENT_GUIDE).toContain("## Keeping the to-do list current");
     expect(AGENT_GUIDE).toContain("Manual checks: passed");

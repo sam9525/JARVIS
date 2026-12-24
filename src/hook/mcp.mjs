@@ -105,7 +105,7 @@ const TOOLS = [
       "followUp: true.\n" +
       "Never send /clear yourself. If a send says the prompt was typed but not\n" +
       "submitted, check the tab before sending more.\n\n" +
-      "To-do task: <task text, verbatim from TODO.md>\n\n" +
+      "To-do task: <task line, verbatim from TODO.md>\n\n" +
       "Working several to-do tasks: when the user asks for all open tasks of one\n" +
       "@project, send all its - [ ] lines in ONE jarvis_send, routed as above,\n" +
       "under the first line Open tasks:, so the project plans the order first.\n" +
@@ -382,10 +382,13 @@ const TOOLS = [
       '("show me the todo list", "what should we do next", "what\'s on my ' +
       'list") and before adding or changing a task. Edit the file at the ' +
       "returned path with Read and Edit. One task per line: " +
-      "'- [ ] text @project YYYY-MM-DD'; '- [/]' while a workspace is working on it; " +
+      "'- [ ] **Short title** text @project YYYY-MM-DD'; '- [/]' while a workspace is working on it; " +
       "'- [x]' when done; no @ for a " +
       "personal task; @project is a workspace name from jarvis_list with " +
       "spaces written as hyphens. Write today's date on every task you add. " +
+      "On every task you add, write a title of up to 60 characters, without *, " +
+      "that names the result, then the user's full text. Never shorten or " +
+      "reword the text. Never change an existing task only to add a title. " +
       "A manual check sits on its own line under its task: two spaces, then " +
       "'- [ ]' or '- [x]', then text only. " +
       "Call this again after each write and fix every line listed in " +
