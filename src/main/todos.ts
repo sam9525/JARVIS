@@ -7,6 +7,7 @@ import {
   type TodoOp,
   type TodoOpResult,
 } from "../shared/types";
+import { cleanText, normalizeTaskText } from "../shared/task-text";
 
 const TASK = /^- \[([ xX/])\] (.*)$/;
 const CHECK = /^ {2}- \[([ xX])\] (.*)$/;
@@ -120,14 +121,6 @@ export function formatLine(t: {
     (t.project ? " @" + projectKey(t.project) : "") +
     (t.created ? " " + t.created : "")
   );
-}
-
-// a pasted newline would split one task into two lines
-export const cleanText = (text: string): string =>
-  text.replace(/\s+/g, " ").trim();
-
-export function normalizeTaskText(text: string): string {
-  return cleanText(text).toLowerCase();
 }
 
 const sameProject = (a: string | null, b: string | null): boolean =>

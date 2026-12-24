@@ -84,11 +84,11 @@ describe("createProposalStore", () => {
       ok: false,
       error: "empty task",
     });
-    expect(store.propose(baseInput("x".repeat(301)), [])).toEqual({
+    expect(store.propose(baseInput("x".repeat(1001)), [])).toEqual({
       ok: false,
-      error: "task text is over 300 characters",
+      error: "task text is over 1000 characters",
     });
-    const ok = store.propose(baseInput("x".repeat(300)), []);
+    const ok = store.propose(baseInput("x".repeat(1000)), []);
     expect(ok.ok).toBe(true);
     expect(store.list()).toHaveLength(1);
   });

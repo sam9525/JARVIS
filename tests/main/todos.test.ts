@@ -4,11 +4,9 @@ import path from "node:path";
 import { promises as fs } from "node:fs";
 import {
   applyOp,
-  cleanText,
   createTodoStore,
   fileTodoIO,
   formatLine,
-  normalizeTaskText,
   parseLine,
   parseTodos,
 } from "../../src/main/todos";
@@ -578,11 +576,6 @@ describe("applyOp checks", () => {
 describe("unique add", () => {
   const file =
     "- [ ] Fix  the Drag @JARVIS 2026-12-01\n- [x] Old thing @JARVIS 2026-11-01\n";
-
-  it("exports cleanText and normalizeTaskText", () => {
-    expect(cleanText("  Fix \n the\tDrag  ")).toBe("Fix the Drag");
-    expect(normalizeTaskText("  Fix \n the\tDrag  ")).toBe("fix the drag");
-  });
 
   it("refuses a same-project open duplicate", () => {
     const r = applyOp(

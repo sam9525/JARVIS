@@ -320,6 +320,52 @@ export interface TodoProposal {
   tab: string;
   text: string; // cleaned, not normalised
   proposedAt: number;
+  chart?: ProposalChart;
+}
+
+export type TaskSize = "low" | "mid" | "hard";
+export type ChartLinkKind = "same-code" | "waits";
+
+export interface ChartTask {
+  text: string;
+  title: string;
+  size: TaskSize;
+  group: string | null;
+}
+
+export interface ChartGroup {
+  label: string;
+  reason: string;
+}
+
+/** `from` and `to` are task texts; for `waits`, `to` waits for `from`. */
+export interface ChartLink {
+  from: string;
+  to: string;
+  kind: ChartLinkKind;
+  why: string;
+}
+
+export interface ProjectChart {
+  groups: ChartGroup[];
+  tasks: ChartTask[];
+  links: ChartLink[];
+}
+
+/** Keyed by `projectKey(name).toLowerCase()`. */
+export type TodoChart = Record<string, ProjectChart>;
+
+export interface ProposalLink {
+  text: string;
+  kind: ChartLinkKind;
+  direction: "after" | "before" | null;
+  why: string;
+}
+
+export interface ProposalChart {
+  title: string;
+  size: TaskSize;
+  links: ProposalLink[];
 }
 
 /** A `@project` token cannot hold a space, and workspace names can. */

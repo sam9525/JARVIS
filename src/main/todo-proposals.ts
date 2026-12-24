@@ -2,16 +2,16 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { todayLocal } from "./briefing";
-import { cleanText, normalizeTaskText } from "./todos";
 import {
   projectKey,
   type Todo,
   type TodoOpResult,
   type TodoProposal,
 } from "../shared/types";
+import { cleanText, normalizeTaskText } from "../shared/task-text";
 
 const MAX_PROPOSALS = 20;
-const MAX_TEXT_LENGTH = 300;
+const MAX_TEXT_LENGTH = 1000;
 const REJECT_TTL_MS = 14 * 86_400_000;
 const TRAILING_PROJECT = /\s@\S+$/;
 const TRAILING_DATE = /\s\d{4}-\d{2}-\d{2}$/;
@@ -198,7 +198,10 @@ export function createProposalStore(
         return { ok: false, error: "empty task" };
       }
       if (clean.length > MAX_TEXT_LENGTH) {
-        return { ok: false, error: "task text is over 300 characters" };
+        return {
+          ok: false,
+          error: `task text is over ${MAX_TEXT_LENGTH} characters`,
+        };
       }
       const padded = " " + clean;
       if (TRAILING_PROJECT.test(padded) || TRAILING_DATE.test(padded)) {
