@@ -71,7 +71,7 @@ import { version as appVersion } from "../../package.json";
 import VoiceWave from "./voice/VoiceWave";
 import type { RigKind } from "./voice/head-rig";
 import Panel from "./ui/Panel";
-import TodoPanel from "./todos/TodoPanel";
+import TodoPanel, { type TodoMode } from "./todos/TodoPanel";
 import TodoComposer, { type ComposeRequest } from "./todos/TodoComposer";
 import TodoToggle from "./todos/TodoToggle";
 import GitPanel, { type GitOpenRequest, type GitSession } from "./git/GitPanel";
@@ -197,12 +197,17 @@ const OFFERED_HOLD_MS = 2000;
 // the same box on the home screen and in a workspace
 const SHARED_PANELS = new Set<PanelId>([
   "todos",
+  "todo-chart",
   "compose",
   "view",
   "ask",
   "preview",
   "progress",
 ]);
+
+// the list and the chart each keep their own box
+const todoBoxOf = (mode: TodoMode): "todos" | "todo-chart" =>
+  mode === "chart" ? "todo-chart" : "todos";
 
 // a fresh seq per line open, so clicking the same line again scrolls again
 let docLineSeq = 0;
@@ -317,6 +322,11 @@ export default function App() {
     project: string;
     seq: number;
   }>({ open: false, todo: null, project: "", seq: 0 });
+  const [todoMode, setTodoMode] = useState<TodoMode>("list");
+  const todoBox = todoBoxOf(todoMode);
+  // for readers that outlive a render, or must not re-run on a mode switch
+  const todoBoxRef = useRef(todoBox);
+  todoBoxRef.current = todoBox;
   const [deckCleared, setDeckCleared] = useState(false);
   // the terminal tab each panel owner shows, keyed by the owner's workspace id
   // (home is the main agent's); no entry, or a key that is not a tab, is main
@@ -436,8 +446,13 @@ export default function App() {
         ...s,
         panelViewport: viewport,
         panels: {
-          home: rescaleAll(s.panels.home, from, viewport),
-          workspace: rescaleAll(s.panels.workspace, from, viewport),
+          home: rescaleAll(s.panels.home, from, viewport, todoBoxRef.current),
+          workspace: rescaleAll(
+            s.panels.workspace,
+            from,
+            viewport,
+            todoBoxRef.current,
+          ),
         },
       };
     });
@@ -463,10 +478,22 @@ export default function App() {
     // stays wherever it was moved to
     const at = composeShown
       ? panelState("compose")
-      : besideTodos(panelState("todos"), viewport);
+      : besideTodos(panelState(todoBox), viewport);
     setPanels(raise({ ...panels, compose: at }, "compose"));
   };
   const closeCompose = () => setCompose((c) => ({ ...c, open: false }));
+  const switchTodoMode = (mode: TodoMode) => {
+    // the pressed option reports too, and must not pull a moved composer back
+    if (mode === todoMode) return;
+    setTodoMode(mode);
+    const box = todoBoxOf(mode);
+    if (!composeShown) return focusPanel(box);
+    // the composer follows the box and stays above it, so a draft is never hidden
+    setFocusedPanel(box);
+    const at = panelState(box);
+    const beside = { ...panels, [box]: at, compose: besideTodos(at, viewport) };
+    setPanels(raise(raise(beside, box), "compose"));
+  };
   const viewShown = showTodos && taskView.open;
   // the text height the open view last reported; a ref because it changes
   // with every edit and must not re-render the app
@@ -501,7 +528,7 @@ export default function App() {
             settings.viewWidth ?? VIEW_W,
             viewContentHeight.current,
             viewport,
-            panelState("todos").z,
+            panelState(todoBox).z,
           ),
         },
         "view",
@@ -534,7 +561,7 @@ export default function App() {
     const openTodos = () => {
       setDeckCleared(false);
       setShowTodos(true);
-      focusPanelRef.current("todos");
+      focusPanelRef.current(todoBoxRef.current);
     };
     const receiveTodos = (list: TodoList) => {
       if (todosGrew(lastTodosRef.current, list) && !showTodosRef.current) {
@@ -619,18 +646,19 @@ export default function App() {
   const todosContentHeight = useRef(0);
   const fitTodos = (px: number) => {
     todosContentHeight.current = px;
-    const s = panelState("todos");
+    const s = panelState(todoBox);
     const next = fitHeight(s, px, viewport);
     // an unchanged box would re-render, re-measure and write again forever
-    if (next !== s) setPanel("todos", next);
+    if (next !== s) setPanel(todoBox, next);
   };
   const fitTodosRef = useRef(fitTodos);
   fitTodosRef.current = fitTodos;
-  // the window resize clamps the list; its content decides the height again
+  // a window resize clamps the box, and a switch brings in one that was never
+  // fitted; the content decides the height, and reports it only when it changes
   useEffect(() => {
     if (todosContentHeight.current > 0)
       fitTodosRef.current(todosContentHeight.current);
-  }, [viewport]);
+  }, [viewport, todoBox]);
 
   // the open question's natural height; a ref for the same reason
   const askContentHeight = useRef(0);
@@ -1370,11 +1398,11 @@ export default function App() {
       if (
         showTodos &&
         focused?.closest(
-          '[data-testid="panel-todos"], [data-testid="panel-compose"], [data-testid="panel-view"]',
+          '[data-testid="panel-todos"], [data-testid="panel-todo-chart"], [data-testid="panel-compose"], [data-testid="panel-view"]',
         )
       )
         focused.blur();
-      if (!showTodos) focusPanel("todos");
+      if (!showTodos) focusPanel(todoBox);
       setShowTodos(!showTodos);
       return;
     }
@@ -1704,7 +1732,7 @@ export default function App() {
     if (showSettings)
       live.settings = { ...panelState("settings"), z: SETTINGS_Z };
     if (showMouthPicker) live.mouth = panelState("mouth");
-    if (showTodos) live.todos = panelState("todos");
+    if (showTodos) live[todoBox] = panelState(todoBox);
     if (composeShown) live.compose = panelState("compose");
     if (viewShown) live.view = panelState("view");
     if (showGit) live.git = panelState("git");
@@ -1719,6 +1747,7 @@ export default function App() {
     showSettings,
     showMouthPicker,
     showTodos,
+    todoBox,
     composeShown,
     viewShown,
     showGit,
@@ -1983,7 +2012,7 @@ export default function App() {
         open={showTodos}
         waiting={proposals.length}
         onToggle={() => {
-          if (!showTodos) focusPanel("todos");
+          if (!showTodos) focusPanel(todoBox);
           setShowTodos(!showTodos);
         }}
       />
@@ -2534,14 +2563,14 @@ export default function App() {
       {/* rendered whether or not it is open, like settings: the ☑ and
           jarvis_todos both open it from outside its title bar */}
       <Panel
-        id="todos"
+        id={todoBox}
         title="TO-DO"
         open={showTodos}
-        state={panelState("todos")}
-        focused={focusedPanel === "todos"}
+        state={panelState(todoBox)}
+        focused={focusedPanel === todoBox}
         hidden={deckCleared}
-        onChange={(next) => setPanel("todos", next)}
-        onFocus={() => focusPanel("todos")}
+        onChange={(next) => setPanel(todoBox, next)}
+        onFocus={() => focusPanel(todoBox)}
         onClose={() => setShowTodos(false)}
       >
         <TodoPanel
@@ -2563,6 +2592,8 @@ export default function App() {
           }}
           onContentHeight={(px) => fitTodosRef.current(px)}
           chart={todoChart}
+          mode={todoMode}
+          onMode={switchTodoMode}
           proposals={proposals}
           onAnswerProposal={(id, accept) =>
             window.jarvis.answerTodoProposal(id, accept)

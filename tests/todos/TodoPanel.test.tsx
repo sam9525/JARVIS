@@ -4,7 +4,7 @@ import React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
-import TodoPanel from "../../src/renderer/todos/TodoPanel";
+import TodoPanel, { type TodoMode } from "../../src/renderer/todos/TodoPanel";
 import type { Todo, TodoList } from "../../src/shared/types";
 import { parseTodos } from "../../src/main/todos";
 
@@ -29,6 +29,24 @@ afterEach(() => {
   container.remove();
 });
 
+const onModeSpy = vi.fn();
+// the panel's owner holds the mode
+function Held(
+  props: Omit<React.ComponentProps<typeof TodoPanel>, "mode" | "onMode">,
+) {
+  const [mode, setMode] = React.useState<TodoMode>("list");
+  return (
+    <TodoPanel
+      {...props}
+      mode={mode}
+      onMode={(next) => {
+        onModeSpy(next);
+        setMode(next);
+      }}
+    />
+  );
+}
+
 const FILE =
   "# Todo\n" +
   "- [ ] Fix the ring snap @JARVIS 2026-09-27\n" +
@@ -46,6 +64,7 @@ beforeEach(() => {
   onNew.mockClear();
   onEdit.mockClear();
   onView.mockClear();
+  onModeSpy.mockClear();
 });
 const render = (
   onOp = ok(),
@@ -54,7 +73,7 @@ const render = (
 ) => {
   act(() =>
     root.render(
-      <TodoPanel
+      <Held
         list={todos}
         projects={["JARVIS", "AeroGraph"]}
         editing={editing}
@@ -75,7 +94,7 @@ describe("TodoPanel titles", () => {
   const mount = (file: string, chart = {}) =>
     act(() =>
       root.render(
-        <TodoPanel
+        <Held
           list={parseTodos(file)}
           projects={["JARVIS"]}
           onOp={ok()}
@@ -137,7 +156,7 @@ describe("TodoPanel content height", () => {
   const mount = (todos: TodoList, onContentHeight: (px: number) => void) =>
     act(() =>
       root.render(
-        <TodoPanel
+        <Held
           list={todos}
           projects={[]}
           onOp={ok()}
@@ -231,7 +250,7 @@ describe("TodoPanel", () => {
     const onOpenProject = vi.fn();
     act(() =>
       root.render(
-        <TodoPanel
+        <Held
           list={list}
           projects={["JARVIS", "AeroGraph"]}
           colors={{ JARVIS: "#8b7cf6" }}
@@ -502,7 +521,7 @@ describe("TodoPanel proposals", () => {
   const renderWith = (onAnswerProposal: any) =>
     act(() =>
       root.render(
-        <TodoPanel
+        <Held
           list={list}
           projects={["JARVIS"]}
           onOp={ok()}
@@ -559,7 +578,7 @@ describe("TodoPanel chart view", () => {
   const renderWith = (props: Partial<React.ComponentProps<typeof TodoPanel>>) =>
     act(() =>
       root.render(
-        <TodoPanel
+        <Held
           list={list}
           projects={["JARVIS"]}
           onOp={ok()}
@@ -579,6 +598,7 @@ describe("TodoPanel chart view", () => {
   it("swaps the sections for the chart and back", () => {
     render();
     press("Chart");
+    expect(onModeSpy).toHaveBeenCalledWith("chart");
     expect(chartCards().length).toBeGreaterThan(0);
     expect(sections()).toHaveLength(0);
     press("List");

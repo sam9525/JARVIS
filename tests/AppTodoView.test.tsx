@@ -8,6 +8,7 @@ import { defaultSettings } from "../src/shared/types";
 import type { TodoChart, Workspace } from "../src/shared/types";
 import { parseTodos } from "../src/main/todos";
 import { TITLE_BAR_H } from "../src/renderer/ui/panel-layout";
+import { panelClass } from "../src/renderer/ui/hud";
 
 // heavy visual children are stubs — this suite is about App's to-do panels
 const nullComponent = vi.hoisted(() => ({ default: () => null }));
@@ -292,5 +293,146 @@ describe("App: panel fitting", () => {
       configurable: true,
     });
     expect($("panel-view")!.style.top).toBe(topBefore);
+  });
+});
+
+describe("App: the chart's own box", () => {
+  const innerWidth = window.innerWidth;
+  const innerHeight = window.innerHeight;
+  const size = (width: number, height: number) => {
+    Object.defineProperty(window, "innerWidth", {
+      value: width,
+      configurable: true,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      value: height,
+      configurable: true,
+    });
+  };
+  beforeEach(() => size(1280, 800));
+  afterEach(() => {
+    size(innerWidth, innerHeight);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const open = async () => {
+    await act(async () => root.render(<App />));
+    await act(async () => showTodos?.());
+  };
+  const press = async (label: string) => {
+    await act(async () => button(label).click());
+    await exitPlayed();
+  };
+  const box = (id: string) => {
+    const s = $(`panel-${id}`)!.style;
+    return {
+      left: parseFloat(s.left),
+      top: parseFloat(s.top),
+      width: parseFloat(s.width),
+      z: Number(s.zIndex),
+    };
+  };
+  const toggleKey = () =>
+    act(async () => {
+      // DEFAULT_TODO_TOGGLE, Ctrl+Shift+T
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", {
+          code: "KeyT",
+          ctrlKey: true,
+          shiftKey: true,
+          bubbles: true,
+        }),
+      );
+    });
+
+  it("switches between two boxes and keeps the list's", async () => {
+    await open();
+    const list = box("todos");
+    await press("Chart");
+    expect(box("todo-chart").width).toBe(1040);
+    expect($("panel-todos")).toBeNull();
+    await press("List");
+    expect($("panel-todo-chart")).toBeNull();
+    const back = box("todos");
+    expect([back.left, back.top, back.width]).toEqual([
+      list.left,
+      list.top,
+      list.width,
+    ]);
+  });
+
+  it("raises and focuses the box it switches to", async () => {
+    await openView();
+    await press("Chart");
+    expect(box("todo-chart").z).toBeGreaterThan(box("view").z);
+    expect($("panel-todo-chart")!.className).toContain(panelClass(true));
+    expect($("panel-view")!.className).not.toContain(panelClass(true));
+  });
+
+  it("fits the chart's height to its content, also when both views report the same height", async () => {
+    // the rows share 300px, so the list and the chart report one height
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return 300 / (this.parentElement?.children.length ?? 1);
+      },
+    );
+    await open();
+    const fitted = $("panel-todos")!.style.height;
+    // an untouched chart box is half the window high until something fits it
+    expect(parseFloat(fitted)).not.toBe(400);
+    await press("Chart");
+    expect($("panel-todo-chart")!.style.height).toBe(fitted);
+  });
+
+  it("opens in the chart's box when the panel is reopened in Chart", async () => {
+    await open();
+    await press("Chart");
+    await toggleKey();
+    await exitPlayed();
+    expect($("panel-todo-chart")).toBeNull();
+    await toggleKey();
+    expect($("panel-todo-chart")).not.toBeNull();
+    expect($("panel-todos")).toBeNull();
+  });
+
+  it("the to-do key closes the chart and blurs a focused card", async () => {
+    await open();
+    await press("Chart");
+    expect($("panel-todo-chart")).not.toBeNull();
+    const card = $("chart-card")!;
+    act(() => card.focus());
+    expect(document.activeElement).toBe(card);
+    await toggleKey();
+    await exitPlayed();
+    expect(document.activeElement).not.toBe(card);
+    expect($("panel-todo-chart")).toBeNull();
+  });
+
+  it("keeps an open composer and its draft on top after a switch", async () => {
+    await open();
+    await act(async () => button("+").click());
+    const draft = () =>
+      $("todo-composer")!.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!.call(draft(), "Half a thought");
+      draft().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Chart");
+    expect(draft().value).toBe("Half a thought");
+    expect(box("compose").z).toBeGreaterThan(box("todo-chart").z);
+  });
+
+  it("opens the composer inside the window from the chart", async () => {
+    await open();
+    await press("Chart");
+    await act(async () => button("+").click());
+    expect($("panel-todo-chart")).not.toBeNull();
+    const { left, width } = box("compose");
+    expect(left).toBeGreaterThanOrEqual(10);
+    expect(left + width).toBeLessThanOrEqual(window.innerWidth - 10);
   });
 });

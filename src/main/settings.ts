@@ -197,6 +197,7 @@ const PANEL_IDS: readonly PanelId[] = [
   "settings",
   "mouth",
   "todos",
+  "todo-chart",
   "git",
   "progress",
 ];

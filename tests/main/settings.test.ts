@@ -365,6 +365,12 @@ describe("settings", () => {
     expect((await loadSettings(f)).panels.home.todos).toEqual(todos);
   });
 
+  it("keeps the chart panel's geometry", async () => {
+    const box = { x: 9, y: 50, w: 900, h: 420, collapsed: false, z: 22 };
+    const f = await writeSettings({ panels: { home: { "todo-chart": box } } });
+    expect((await loadSettings(f)).panels.home["todo-chart"]).toEqual(box);
+  });
+
   it("keeps the progress panel's geometry", async () => {
     const progress = { x: 5, y: 44, w: 520, h: 300, collapsed: false, z: 21 };
     const f = await writeSettings({ panels: { workspace: { progress } } });

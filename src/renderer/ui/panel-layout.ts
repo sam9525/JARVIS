@@ -52,6 +52,8 @@ export function previewZ(
 const ASK_W = 560;
 const ASK_H = 420;
 const TODOS_W = 380;
+/** the chart is a map of cards side by side, so it has a box of its own */
+const TODO_CHART_W = 1040;
 const GIT_W = 860;
 const GIT_H = 520;
 const PROGRESS_W = 640;
@@ -86,6 +88,7 @@ const FIXED_W: Partial<Record<PanelId, number>> = {
   settings: 250,
   ask: ASK_W,
   todos: TODOS_W,
+  "todo-chart": TODO_CHART_W,
   compose: COMPOSE_W,
 };
 /** the picker is a fixed 520px canvas, so its panel is sized in pixels too */
@@ -111,14 +114,15 @@ export function defaultPanel(id: PanelId, vp: Viewport): PanelState {
       },
       vp,
     );
-  if (id === "todos") {
-    // half height, centred; TodoPanel fits it to the list
+  if (id === "todos" || id === "todo-chart") {
+    // half height, centred; TodoPanel fits it to its content
+    const w = id === "todos" ? TODOS_W : TODO_CHART_W;
     const h = Math.round(vp.height * 0.5);
     return clampToViewport(
       {
-        x: Math.round((vp.width - TODOS_W) / 2),
+        x: Math.round((vp.width - w) / 2),
         y: Math.round((vp.height - h) / 2),
-        w: TODOS_W,
+        w,
         h,
         collapsed: false,
         z: Z_BASE,
@@ -393,11 +397,14 @@ export function clampAll(panels: PanelMap, vp: Viewport): PanelMap {
  * The ratio is taken over the *content box* — the span between the insets, not
  * the raw window — so a panel flush against an edge is still flush afterwards.
  * Scaling the raw coordinate would drift every dock by the inset's own growth.
+ *
+ * `listBox` is the to-do box in use, the one the composer sits beside.
  */
 export function rescaleAll(
   panels: PanelMap,
   from: Viewport,
   to: Viewport,
+  listBox: "todos" | "todo-chart" = "todos",
 ): PanelMap {
   if (from.width === to.width && from.height === to.height)
     return clampAll(panels, to);
@@ -436,10 +443,12 @@ export function rescaleAll(
   }
   // the composer belongs to the list: it keeps its offset from the list
   // rather than anchoring on its own and drifting apart from it
-  const { todos, compose } = panels;
-  if (todos && compose && next.todos && next.compose)
+  const list = panels[listBox];
+  const nextList = next[listBox];
+  const { compose } = panels;
+  if (list && compose && nextList && next.compose)
     next.compose = clampToViewport(
-      { ...next.compose, x: next.todos.x + compose.x - todos.x },
+      { ...next.compose, x: nextList.x + compose.x - list.x },
       to,
     );
   return next;

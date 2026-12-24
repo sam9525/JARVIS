@@ -187,6 +187,7 @@ export type PanelId =
   | "mouth"
   | "ask"
   | "todos"
+  | "todo-chart"
   | "compose"
   | "view"
   | "git"

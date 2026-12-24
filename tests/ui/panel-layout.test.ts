@@ -73,6 +73,17 @@ describe("defaultPanel", () => {
     expect(todos.y + todos.h / 2).toBeCloseTo(VP.height / 2, 0);
   });
 
+  it("opens the chart 1040 wide, half high and centred", () => {
+    const chart = defaultPanel("todo-chart", { width: 1280, height: 800 });
+    expect(chart.w).toBe(1040);
+    expect(chart.h).toBe(400);
+    expect(chart.x + chart.w / 2).toBe(640);
+  });
+
+  it("caps the chart at a narrow window", () => {
+    expect(defaultPanel("todo-chart", { width: 900, height: 800 }).w).toBe(880);
+  });
+
   it("opens the terminal folded, and nothing else", () => {
     expect(defaultPanel("terminal", VP).collapsed).toBe(true);
     expect(defaultPanel("preview", VP).collapsed).toBe(false);
@@ -521,6 +532,31 @@ describe("the to-do list across a maximize", () => {
     // and back again
     const back = rescaleAll(out, to, from);
     expect(back.compose!.x - back.todos!.x).toBe(compose.x - todos.x);
+  });
+
+  it("keeps the chart's width across a maximize", () => {
+    const small = { width: 1280, height: 800 };
+    const chart = defaultPanel("todo-chart", small);
+    const out = rescaleAll({ "todo-chart": chart }, small, {
+      width: 1920,
+      height: 1080,
+    });
+    expect(out["todo-chart"]!.w).toBe(1040);
+  });
+
+  it("keeps the composer beside the chart when the chart is the list box in use", () => {
+    const small = { width: 1920, height: 900 };
+    const big = { width: 2560, height: 1200 };
+    const todos = at(20, 100, 380, 450);
+    const chart = at(300, 200, 1040, 400);
+    const compose = besideTodos(chart, small);
+    const out = rescaleAll(
+      { todos, "todo-chart": chart, compose },
+      small,
+      big,
+      "todo-chart",
+    );
+    expect(out.compose!.x - out["todo-chart"]!.x).toBe(compose.x - chart.x);
   });
 });
 

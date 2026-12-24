@@ -21,8 +21,8 @@ const NONE = "";
 // one identity across renders: it is a useContentHeight dep
 const NO_PROPOSALS: TodoProposal[] = [];
 const NO_CHART: TodoChartData = {};
-type View = "list" | "chart";
-const VIEWS: { value: View; label: string }[] = [
+export type TodoMode = "list" | "chart";
+const VIEWS: { value: TodoMode; label: string }[] = [
   { value: "list", label: "List" },
   { value: "chart", label: "Chart" },
 ];
@@ -52,6 +52,8 @@ export default function TodoPanel({
   proposals = NO_PROPOSALS,
   onAnswerProposal,
   chart = NO_CHART,
+  mode,
+  onMode,
 }: {
   list: TodoList;
   projects: string[];
@@ -73,8 +75,10 @@ export default function TodoPanel({
   onAnswerProposal?(id: string, accept: boolean): Promise<TodoOpResult>;
   /** the start order and links the chart view draws */
   chart?: TodoChartData;
+  /** held by the owner, which gives each mode its own panel box */
+  mode: TodoMode;
+  onMode(mode: TodoMode): void;
 }) {
-  const [view, setView] = useState<View>("list");
   const [openFolded, setOpenFolded] = useState(false);
   const [workingFolded, setWorkingFolded] = useState(false);
   const [doneFolded, setDoneFolded] = useState(true);
@@ -99,7 +103,7 @@ export default function TodoPanel({
     proposedFolded,
     proposalErrors,
     proposalBusy,
-    view,
+    mode,
     chart,
   ]);
 
@@ -351,10 +355,10 @@ export default function TodoPanel({
           <div ref={content} style={{ paddingBottom: NEW_BUTTON_CLEARANCE_PX }}>
             {/* above the chart's lines, which are positioned and would paint over it */}
             <div className="sticky top-0 z-10 flex justify-end bg-panel px-2 py-1">
-              <Segmented<View>
+              <Segmented<TodoMode>
                 options={VIEWS}
-                value={view}
-                onChange={setView}
+                value={mode}
+                onChange={onMode}
               />
             </div>
             <ProposedSection
@@ -365,7 +369,7 @@ export default function TodoPanel({
               busy={proposalBusy}
               onAnswer={answerProposal}
             />
-            {view === "chart" ? (
+            {mode === "chart" ? (
               <TodoChart
                 todos={list.todos}
                 projects={projects}
