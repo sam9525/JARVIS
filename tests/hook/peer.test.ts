@@ -130,7 +130,7 @@ describe("peer.mjs", () => {
     );
     expect(tools[1].inputSchema.required).toEqual(["peer"]);
     expect(tools[2].inputSchema.required).toEqual(["peer"]);
-    expect(tools[4].inputSchema.required).toEqual(["text"]);
+    expect(tools[4].inputSchema.required).toEqual(["text", "title"]);
     expect(tools[4].inputSchema.properties.text.type).toBe("string");
     const chart = tools[5].inputSchema;
     expect(chart.required).toEqual(["groups"]);

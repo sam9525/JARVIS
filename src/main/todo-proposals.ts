@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { todayLocal } from "./briefing";
-import { isLinkKind, isRecord, isTaskSize } from "./chart-fields";
+import { checkTitle, isLinkKind, isRecord, isTaskSize } from "./chart-fields";
 import {
   projectKey,
   type ProposalChart,
@@ -11,7 +11,12 @@ import {
   type TodoOpResult,
   type TodoProposal,
 } from "../shared/types";
-import { cleanText, normalizeTaskText } from "../shared/task-text";
+import {
+  cleanText,
+  normalizeTaskText,
+  splitTitle,
+  TITLE_IN_TEXT,
+} from "../shared/task-text";
 
 const MAX_PROPOSALS = 20;
 const MAX_TEXT_LENGTH = 1000;
@@ -27,6 +32,8 @@ export interface ProposeInput {
   workspace: string;
   tab: string;
   text: unknown;
+  /** already checked against the title rule */
+  title: string;
   chart?: ProposalChart;
 }
 
@@ -95,6 +102,15 @@ function isProposalChart(raw: unknown): raw is ProposalChart {
 function dropBadChart(proposal: TodoProposal): TodoProposal {
   const { chart, ...rest } = proposal;
   return isProposalChart(chart) ? proposal : rest;
+}
+
+// Proposals saved without a title, or with a broken one, take the chart's, so
+// the card and the saved TODO.md line always agree.
+function setTitle(proposal: TodoProposal): TodoProposal {
+  const { title, ...rest } = proposal;
+  const own = checkTitle(title);
+  const checked = own.ok ? own : checkTitle(rest.chart?.title);
+  return checked.ok ? { ...rest, title: checked.value } : rest;
 }
 
 function isRejected(raw: unknown): raw is RejectedEntry {
@@ -172,7 +188,10 @@ export function createProposalStore(
       moveAside();
       return;
     }
-    proposals = root.proposals.filter(isProposal).map(dropBadChart);
+    proposals = root.proposals
+      .filter(isProposal)
+      .map(dropBadChart)
+      .map(setTitle);
     rejected = root.rejected.filter(isRejected);
   }
 
@@ -235,6 +254,9 @@ export function createProposalStore(
           error: `task text is over ${MAX_TEXT_LENGTH} characters`,
         };
       }
+      if (splitTitle(clean).title !== null) {
+        return { ok: false, error: TITLE_IN_TEXT };
+      }
       const padded = " " + clean;
       if (TRAILING_PROJECT.test(padded) || TRAILING_DATE.test(padded)) {
         return {
@@ -290,6 +312,7 @@ export function createProposalStore(
         workspace: input.workspace,
         tab: input.tab,
         text: clean,
+        title: input.title,
         proposedAt: currentNow,
         ...(input.chart && { chart: input.chart }),
       };

@@ -68,6 +68,17 @@ describe("ProposedSection", () => {
     expect(container.textContent).toContain("Show closed tabs in Fleet view");
   });
 
+  it("shows the title above the full text", () => {
+    render({ proposals: [{ ...PROPOSAL, title: "Closed tabs" }] });
+    expect($('[data-testid="proposal-title"]').textContent).toBe("Closed tabs");
+    expect(container.textContent).toContain("Show closed tabs in Fleet view");
+  });
+
+  it("has no title element for a proposal without a title", () => {
+    render();
+    expect($('[data-testid="proposal-title"]')).toBeNull();
+  });
+
   it("Add answers yes", () => {
     const { onAnswer } = render();
     act(() => $('[data-testid="proposal-add"]').click());

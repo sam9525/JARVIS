@@ -711,6 +711,7 @@ app.whenReady().then(async () => {
             const added = await todoStore.apply({
               kind: "add",
               text: p.text,
+              title: p.title ?? null,
               project,
               unique: true,
             });
@@ -1489,6 +1490,7 @@ app.whenReady().then(async () => {
               workspace: ws.name,
               tab,
               text: input.text,
+              title: parsed.title,
               chart: parsed.chart,
             },
             list.todos,

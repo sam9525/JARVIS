@@ -329,6 +329,7 @@ export interface TodoProposal {
   workspace: string; // name at proposal time
   tab: string;
   text: string; // cleaned, not normalised
+  title?: string; // absent only on a proposal saved without one
   proposedAt: number;
   chart?: ProposalChart;
 }

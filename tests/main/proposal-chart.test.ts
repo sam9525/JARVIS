@@ -13,26 +13,37 @@ const parse = (raw: Record<string, unknown>) => parseProposalChart(raw, tasks);
 const refusal = (error: string) => ({ ok: false, error });
 
 describe("parseProposalChart", () => {
-  it("gives no chart without title, size or links", () => {
-    expect(parse({ text: "New thing" })).toEqual({ ok: true });
+  it("needs a title", () => {
+    for (const raw of [{}, { size: "low" }, { title: "  " }])
+      expect(parse(raw)).toEqual(
+        refusal("give a short title of 1 to 60 characters"),
+      );
   });
 
   it("gives a chart with empty links from title and size", () => {
     expect(parse({ title: "  Ring \n fix ", size: "hard" })).toEqual({
       ok: true,
+      title: "Ring fix",
       chart: { title: "Ring fix", size: "hard", links: [] },
     });
   });
 
-  it("wants title and size together", () => {
-    for (const raw of [{ title: "Ring" }, { size: "low" }, { links: [] }]) {
-      expect(parse(raw)).toEqual(refusal("title and size go together"));
-    }
+  it("gives the title alone without a size", () => {
+    expect(parse({ title: " Ring " })).toEqual({ ok: true, title: "Ring" });
+  });
+
+  it("needs a size for links", () => {
+    expect(parse({ title: "Ring", links: [link] })).toEqual(
+      refusal("links need a size"),
+    );
   });
 
   it("limits the title and the size", () => {
     expect(parse({ ...sized, title: "x".repeat(61) })).toEqual(
       refusal("a title must be 1 to 60 characters"),
+    );
+    expect(parse({ ...sized, title: "a*b" })).toEqual(
+      refusal("a title cannot contain *"),
     );
     expect(parse({ ...sized, size: "big" })).toEqual(
       refusal('size of "Ring" must be low, mid or hard'),
@@ -42,6 +53,7 @@ describe("parseProposalChart", () => {
   it("stores the matched task text and the direction of a waits link", () => {
     expect(parse({ ...sized, links: [link] })).toEqual({
       ok: true,
+      title: "Ring",
       chart: {
         title: "Ring",
         size: "mid",
@@ -64,6 +76,7 @@ describe("parseProposalChart", () => {
     });
     expect(result).toMatchObject({
       ok: true,
+      title: "Ring",
       chart: { links: [{ kind: "same-code", direction: null }] },
     });
   });

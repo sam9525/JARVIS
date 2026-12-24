@@ -6,21 +6,26 @@ import {
   isRecord,
 } from "./chart-fields";
 import { matchTask } from "./match-task";
+import { cleanText } from "../shared/task-text";
 import type { ProposalChart, ProposalLink, Todo } from "../shared/types";
 
 export function parseProposalChart(
   raw: Record<string, unknown>,
   tasks: Todo[],
-): { ok: true; chart?: ProposalChart } | { ok: false; error: string } {
+):
+  | { ok: true; title: string; chart?: ProposalChart }
+  | { ok: false; error: string } {
   const { title, size, links: rawLinks } = raw;
-  if (title === undefined && size === undefined && rawLinks === undefined) {
-    return { ok: true };
-  }
-  if (title === undefined || size === undefined) {
-    return { ok: false, error: "title and size go together" };
+  if (typeof title !== "string" || !cleanText(title)) {
+    return { ok: false, error: "give a short title of 1 to 60 characters" };
   }
   const checkedTitle = checkTitle(title);
   if (!checkedTitle.ok) return checkedTitle;
+  if (size === undefined) {
+    return rawLinks === undefined
+      ? { ok: true, title: checkedTitle.value }
+      : { ok: false, error: "links need a size" };
+  }
   const checkedSize = checkSize(size, checkedTitle.value);
   if (!checkedSize.ok) return checkedSize;
   if (rawLinks !== undefined && !Array.isArray(rawLinks)) {
@@ -58,6 +63,7 @@ export function parseProposalChart(
 
   return {
     ok: true,
+    title: checkedTitle.value,
     chart: { title: checkedTitle.value, size: checkedSize.value, links },
   };
 }

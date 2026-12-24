@@ -130,9 +130,9 @@ const TOOLS = [
       "Propose a follow-up task you found that is outside your current job, " +
       "written from what you know of the code. Never propose your current " +
       "task. Leave out the @project and the date — the app adds them. The " +
-      "user approves it in the app, so do not ask them about it. When you " +
-      "have read the code, give title and size too, and links to open tasks " +
-      "that change the same code or must come first or later.",
+      "user approves it in the app, so do not ask them about it. Always give " +
+      "a title. When you have read the code, give size too, and links to " +
+      "open tasks that change the same code or must come first or later.",
     inputSchema: {
       type: "object",
       properties: {
@@ -145,7 +145,8 @@ const TOOLS = [
         title: {
           type: "string",
           description:
-            "A short title, up to 60 characters; give it together with size.",
+            "A short title that names the result, up to 60 characters, " +
+            "without *.",
         },
         size: { type: "string", enum: ["low", "mid", "hard"] },
         links: {
@@ -177,7 +178,7 @@ const TOOLS = [
           },
         },
       },
-      required: ["text"],
+      required: ["text", "title"],
     },
   },
   {
@@ -223,8 +224,8 @@ const TOOLS = [
                     title: {
                       type: "string",
                       description:
-                        "A short title, up to 60 characters, unique in this " +
-                        "call.",
+                        "A short title, up to 60 characters, without *, " +
+                        "unique in this call.",
                     },
                     size: { type: "string", enum: ["low", "mid", "hard"] },
                   },
