@@ -493,16 +493,19 @@ export default function App() {
     const at = saved.collapsed
       ? clampToViewport({ ...saved, collapsed: false }, viewport)
       : saved;
-    let stack = raise({ ...panels, [box]: at }, box);
     // an open view and the composer stay above the box, so neither is hidden;
-    // the composer also follows it
-    if (viewShown)
-      stack = raise({ ...stack, view: panelState("view") }, "view");
+    // the composer also follows it. All are placed before the first raise:
+    // a z written back between two raises can tie with the one just given
+    const placed: PanelMap = { ...panels, [box]: at };
+    if (viewShown) placed.view = panelState("view");
     if (composeShown)
-      stack = raise(
-        { ...stack, compose: besideTodos(at, viewport) },
-        "compose",
-      );
+      placed.compose = {
+        ...besideTodos(at, viewport),
+        z: panelState("compose").z,
+      };
+    let stack = raise(placed, box);
+    if (viewShown) stack = raise(stack, "view");
+    if (composeShown) stack = raise(stack, "compose");
     setPanels(stack);
   };
   const viewShown = showTodos && taskView.open;

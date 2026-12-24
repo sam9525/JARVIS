@@ -364,6 +364,12 @@ describe("App: the chart's own box", () => {
       z: Number(s.zIndex),
     };
   };
+  // several in a row: only a later switch meets a box already in the z order
+  const SWITCHES = [
+    ["Chart", "todo-chart"],
+    ["List", "todos"],
+    ["Chart", "todo-chart"],
+  ] as const;
   const toggleKey = () =>
     act(async () => {
       // DEFAULT_TODO_TOGGLE, Ctrl+Shift+T
@@ -403,10 +409,12 @@ describe("App: the chart's own box", () => {
   it("keeps an open task view above the box it switches to", async () => {
     await openView();
     const before = box("view");
-    await press("Chart");
-    const after = box("view");
-    expect(after.z).toBeGreaterThan(box("todo-chart").z);
-    expect([after.left, after.top]).toEqual([before.left, before.top]);
+    for (const [label, id] of SWITCHES) {
+      await press(label);
+      const after = box("view");
+      expect(after.z).toBeGreaterThan(box(id).z);
+      expect([after.left, after.top]).toEqual([before.left, before.top]);
+    }
   });
 
   it("unfolds a chart box that was saved folded", async () => {
@@ -476,9 +484,11 @@ describe("App: the chart's own box", () => {
       )!.set!.call(draft(), "Half a thought");
       draft().dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await press("Chart");
-    expect(draft().value).toBe("Half a thought");
-    expect(box("compose").z).toBeGreaterThan(box("todo-chart").z);
+    for (const [label, id] of SWITCHES) {
+      await press(label);
+      expect(draft().value).toBe("Half a thought");
+      expect(box("compose").z).toBeGreaterThan(box(id).z);
+    }
   });
 
   it("opens the composer inside the window from the chart", async () => {
