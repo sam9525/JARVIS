@@ -179,6 +179,8 @@ import { appendAutoApprovals } from "./auto-approvals";
 import { createHookReply } from "./hook-reply";
 import { staleWorking } from "./stale-tasks";
 import { createTodoStore, fileTodoIO, parseTodos } from "./todos";
+import { createTitledTodoOps } from "./titled-todo-ops";
+import { suggestTitle } from "./todo-title";
 import { createProposalStore, proposalsPath } from "./todo-proposals";
 import { chartPath, createChartStore } from "./todo-chart";
 import { parseChartInput } from "./chart-input";
@@ -689,8 +691,17 @@ app.whenReady().then(async () => {
       .list()
       .then((list) => send("todos", list))
       .catch(console.error);
+  const applyTodoOp = createTitledTodoOps({
+    store: todoStore,
+    suggest: (text) =>
+      suggestTitle(
+        text,
+        haikuRunner(path.join(app.getPath("userData"), "question-summary")),
+      ),
+    onTitled: publishTodos,
+  });
   ipcMain.handle("todo-op", async (_e, op: TodoOp) => {
-    const result = await todoStore.apply(op);
+    const result = await applyTodoOp(op);
     if (result.ok) publishTodos();
     return result;
   });
