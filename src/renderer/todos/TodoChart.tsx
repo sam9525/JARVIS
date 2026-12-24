@@ -106,7 +106,7 @@ export default function TodoChart({
               )}
               {loose.length > 0 && (
                 <div className="w-[992px] px-5 pt-3">
-                  {anyTime.length > 0 && (
+                  {(steps.length > 0 || anyTime.length > 0) && (
                     <div className="mb-4">
                       <div className="font-semibold text-ink">Any time</div>
                       <div className="text-[11px] text-ink-muted">

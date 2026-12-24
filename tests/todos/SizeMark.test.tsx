@@ -38,6 +38,11 @@ describe("SizeMark", () => {
       expect(mark.querySelectorAll(".border-ink-dim")).toHaveLength(
         size ? 0 : 3,
       );
+      expect(
+        [...mark.children].filter((bar) =>
+          bar.classList.contains("border-accent/55"),
+        ),
+      ).toHaveLength(size ? 3 - filled : 0);
       expect(mark.getAttribute("aria-label")).toBe(label);
       expect(mark.getAttribute("title")).toBe(label);
       expect(mark.textContent).toBe("");

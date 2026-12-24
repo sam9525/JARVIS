@@ -8,7 +8,7 @@ export type BoxState = "plain" | "selected" | "lit" | "dimmed";
 const STATE_CLASSES: Record<BoxState, string> = {
   plain: "border-edge bg-abyss",
   selected: "border-accent bg-accent/10",
-  lit: "border-edge bg-abyss",
+  lit: "border-accent bg-abyss",
   dimmed: "border-edge bg-abyss opacity-60",
 };
 const LINK_WORDS: Record<ChartLinkKind, { from: string; to: string }> = {

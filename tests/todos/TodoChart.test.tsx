@@ -40,6 +40,12 @@ const dimmed = () => cards().map((c) => c.classList.contains("opacity-60"));
 const pressed = () => cards().map((c) => c.getAttribute("aria-pressed"));
 const paths = () => [...container.querySelectorAll("svg path")];
 const strokes = () => paths().map((p) => p.getAttribute("class"));
+const arrows = () =>
+  [...container.querySelectorAll("svg polygon")].map((p) =>
+    p.getAttribute("class"),
+  );
+const withClass = (name: string) =>
+  cards().map((c) => c.classList.contains(name));
 const area = () => cards()[0].closest(".w-max") as HTMLElement;
 
 /** A project of open tasks, one per line. */
@@ -232,6 +238,23 @@ describe("TodoChart", () => {
     expect(container.textContent).not.toContain("Step 1");
   });
 
+  it("heads a New box below the steps with Any time", () => {
+    renderChart(
+      open("Task A", "Task B", "Fresh"),
+      grouped({ a: ["Task A"], b: ["Task B"] }, [same("Task A", "Task B")]),
+    );
+
+    expect(headings().map((h) => h.textContent)).toEqual([
+      "1. a",
+      "2. b",
+      "New",
+    ]);
+    expect(container.textContent).toContain("Any time");
+    expect(container.textContent).toContain(
+      "These wait for nothing except a free tab.",
+    );
+  });
+
   it("marks sizes without words", () => {
     const chart = grouped({ a: ["Task A"] });
     chart.jarvis.tasks[0].size = "mid";
@@ -260,15 +283,17 @@ describe("TodoChart", () => {
     const expectSelected = () => {
       expect(pressed()).toEqual(["false", "false", "true", "false"]);
       expect(dimmed()).toEqual([false, true, false, true]);
-      expect(b().classList.contains("border-accent")).toBe(true);
-      expect(cards()[0].classList.contains("border-accent")).toBe(false);
+      expect(withClass("border-accent")).toEqual([true, false, true, false]);
+      expect(withClass("bg-accent/10")).toEqual([false, false, true, false]);
       // the lit line paints last, above the dim one
       expect(strokes()).toEqual(["stroke-ink-dim", "stroke-accent"]);
+      expect(arrows()).toEqual(["fill-ink-dim", "fill-accent"]);
     };
     const expectClear = () => {
       expect(pressed()).toEqual(["false", "false", "false", "false"]);
       expect(dimmed()).toEqual([false, false, false, false]);
       expect(strokes()).toEqual(["stroke-ink-dim", "stroke-ink-dim"]);
+      expect(arrows()).toEqual(["fill-ink-dim", "fill-ink-dim"]);
     };
 
     expectClear();
@@ -486,6 +511,7 @@ describe("TodoChart", () => {
 
     it("draws the new lines after a new start order and a resize", () => {
       renderTwice();
+      expect(paths()).toHaveLength(2);
       act(() => newest().callback());
       expect(paths()).toHaveLength(2);
     });
