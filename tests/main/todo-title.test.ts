@@ -25,7 +25,9 @@ describe("suggestTitle", () => {
 
   it.each([
     ['"Fix the ring."', "Fix the ring"],
-    ["Fix the ring", "Fix the ring"],
+    ["\u201cFix the ring\u201d", "Fix the ring"],
+    ['"Fix the ring".', "Fix the ring"],
+    ['"Add" and "Edit"', '"Add" and "Edit"'],
     ["Fix the ring.", "Fix the ring"],
     ["Fix the ring\n", "Fix the ring"],
     ["```\nFix the ring\n```", "Fix the ring"],

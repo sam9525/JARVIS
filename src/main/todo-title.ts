@@ -2,7 +2,7 @@ import { cleanText } from "../shared/task-text";
 import { checkTitle } from "./chart-fields";
 import { cliResult, TIMEOUT_MS, type RunClaude } from "./question-summary";
 
-const MIN_ASK_LENGTH = 60;
+const MAX_UNTITLED_LENGTH = 60;
 
 const PROMPT_LINES = [
   "Write a short title for this to-do task.",
@@ -22,7 +22,7 @@ const buildPrompt = (task: string): string =>
   [...PROMPT_LINES, task].join("\n");
 
 const stripSurroundingQuotes = (text: string): string =>
-  text.replace(/^"(.*)"$|^\u201c(.*)\u201d$/, "$1$2");
+  text.replace(/^"([^"]*)"\.?$|^\u201c([^\u201c\u201d]*)\u201d\.?$/, "$1$2");
 
 /** Asks Haiku for a short title for a task longer than 60 characters.
  * Returns null when the text is short, the call fails, or the reply fails
@@ -32,7 +32,7 @@ export async function suggestTitle(
   run: RunClaude,
 ): Promise<string | null> {
   const cleaned = cleanText(text);
-  if (cleaned.length <= MIN_ASK_LENGTH) return null;
+  if (cleaned.length <= MAX_UNTITLED_LENGTH) return null;
 
   let result: { text: string | null; isError: boolean };
   try {
