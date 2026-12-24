@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { isRecord } from "./chart-fields";
+import { isLinkKind, isRecord, isTaskSize } from "./chart-fields";
 import { projectOpenTodos } from "./project-todos";
 import type { ProposalStoreFs } from "./todo-proposals";
 import { normalizeTaskText } from "../shared/task-text";
@@ -43,7 +43,7 @@ function isChartTask(value: unknown): value is ChartTask {
     isRecord(value) &&
     typeof value.text === "string" &&
     typeof value.title === "string" &&
-    (value.size === "low" || value.size === "mid" || value.size === "hard") &&
+    isTaskSize(value.size) &&
     (value.group === null || typeof value.group === "string")
   );
 }
@@ -53,7 +53,7 @@ function isChartLink(value: unknown): value is ChartLink {
     isRecord(value) &&
     typeof value.from === "string" &&
     typeof value.to === "string" &&
-    (value.kind === "same-code" || value.kind === "waits") &&
+    isLinkKind(value.kind) &&
     typeof value.why === "string"
   );
 }
