@@ -127,6 +127,24 @@ describe("createTitledTodoOps", () => {
     expect(t.io.file).toBe(`${next}\n${TITLED}\n`);
   });
 
+  it("moves the task that got a title from its old line", async () => {
+    const t = setup();
+    await t.apply(ADD);
+    await t.store.apply({ kind: "add", text: "Next", project: "My App" });
+    await t.land();
+    const next = `- [ ] Next @My-App ${DAY}`;
+    expect(
+      await t.apply({
+        kind: "move",
+        line: 0,
+        raw: PLAIN,
+        toLine: 1,
+        toRaw: next,
+      }),
+    ).toEqual({ ok: true });
+    expect(t.io.file).toBe(`${next}\n${TITLED}\n`);
+  });
+
   it("still refuses an unrelated stale op", async () => {
     const t = setup();
     await t.apply(ADD);

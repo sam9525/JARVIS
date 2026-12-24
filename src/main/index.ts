@@ -686,9 +686,10 @@ app.whenReady().then(async () => {
   // old row for a frame after its own click
   // not awaited: the write already happened, so a failed re-read must not
   // report the op as unsaved
+  // queued, so it never reads a file another op has only half written
   const publishTodos = () =>
     todoStore
-      .list()
+      .read((list) => list)
       .then((list) => send("todos", list))
       .catch(console.error);
   const applyTodoOp = createTitledTodoOps({
