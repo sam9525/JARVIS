@@ -87,7 +87,7 @@ export function layoutChart(
 
   const rows: ChartRow[] = [];
   const firstRowByNorm = new Map<string, number>();
-  const seenLines = new Map<number, number>();
+  const seenTexts = new Map<string, number>();
   let y = 0;
 
   const pushHead = (
@@ -109,14 +109,15 @@ export function layoutChart(
   };
 
   const pushTask = (todo: Todo, title: string, size: TaskSize | null): void => {
-    const seen = seenLines.get(todo.line) ?? 0;
-    seenLines.set(todo.line, seen + 1);
     const norm = normalizeTaskText(todo.text);
+    const seen = seenTexts.get(norm) ?? 0;
+    seenTexts.set(norm, seen + 1);
     // Links attach to the first matching row when identical task lines exist.
     if (!firstRowByNorm.has(norm)) firstRowByNorm.set(norm, rows.length);
     rows.push({
       kind: "task",
-      key: `task:${todo.line}:${seen}`,
+      // The line number shifts when a task above goes, so the text is the key.
+      key: `task:${seen}:${norm}`,
       todo,
       title,
       size,

@@ -4,7 +4,7 @@ import type {
   Todo,
   TodoChart as TodoChartData,
 } from "../../shared/types";
-import { groupTodos, PERSONAL } from "./group-todos";
+import { groupTodos } from "./group-todos";
 import { layoutChart, type ChartLine, type ChartRow } from "./chart-layout";
 import TodoGroupHeader from "./TodoGroupHeader";
 
@@ -16,7 +16,7 @@ type TaskChartRow = Extract<ChartRow, { kind: "task" }>;
 function SizeMark({ size }: { size: TaskSize | null }) {
   if (size === null) {
     return (
-      <span className="inline-flex w-[60px] shrink-0 items-center text-[10px] text-ink-dim">
+      <span className="inline-flex w-[60px] shrink-0 items-center text-[10px] text-ink-muted">
         not sized
       </span>
     );
@@ -58,7 +58,7 @@ export default function TodoChart({
   const groups = groupTodos(
     todos.filter((t) => !t.done),
     projects,
-  ).filter((g) => g.label !== PERSONAL);
+  ).filter((g) => g.key !== "");
 
   if (groups.length === 0) {
     return (
@@ -112,15 +112,8 @@ export default function TodoChart({
         const edge = gutter - 4;
         const isSelectedProject = activeSelection?.projectKey === group.key;
 
-        const isLineSelected = (line: ChartLine): boolean => {
-          if (!isSelectedProject || selected === null) return false;
-          const fromRow = layout.rows[line.from];
-          const toRow = layout.rows[line.to];
-          return (
-            `${group.key}:${fromRow.key}` === selected ||
-            `${group.key}:${toRow.key}` === selected
-          );
-        };
+        const isLineSelected = (line: ChartLine): boolean =>
+          activeSelection?.lines.includes(line) ?? false;
 
         // Paint selected lines last so accent strokes sit above dim crossings.
         const sortedLines = [
@@ -174,7 +167,7 @@ export default function TodoChart({
                     style={{ height: row.height, paddingLeft: gutter }}
                     onClick={() => toggleSelection(selectionKey)}
                     onKeyDown={(e) => {
-                      if (e.key !== "Enter") return;
+                      if (e.key !== "Enter" && e.key !== " ") return;
                       e.preventDefault();
                       toggleSelection(selectionKey);
                     }}
@@ -255,7 +248,7 @@ export default function TodoChart({
       {activeSelection && (
         <div
           data-testid="chart-why"
-          className="border-t border-edge px-3 py-2 text-[11px] text-ink-muted"
+          className="sticky bottom-0 border-t border-edge bg-panel px-3 py-2 text-[11px] text-ink-muted"
         >
           <span className="font-semibold text-ink">
             {activeSelection.row.title}:
@@ -263,7 +256,7 @@ export default function TodoChart({
           {activeSelection.lines.length > 0
             ? activeSelection.lines.map((line) => line.why).join(" ")
             : activeSelection.row.size !== null
-              ? "No line. It shares no code with another open task."
+              ? "No line to another open task."
               : "Not sized yet. The next session that reads the code for this project places it."}
         </div>
       )}

@@ -203,6 +203,14 @@ describe("layoutChart", () => {
     expect(result.lanes).toBe(0);
   });
 
+  it("keeps a row's key when a task above it goes", () => {
+    const lastKey = (todos: Todo[]) =>
+      layoutChart(todos, undefined).rows.at(-1)?.key;
+    expect(lastKey([todo(0, "Stays")])).toBe(
+      lastKey([todo(0, "Goes"), todo(1, "Stays")]),
+    );
+  });
+
   it("assigns lanes so touching or overlapping lines differ, separate ones share lane 0, and shorter lines get lower lanes", () => {
     const todos = [
       todo(1, "T0"),
@@ -226,9 +234,9 @@ describe("layoutChart", () => {
         { from: "T0", to: "T3", kind: "waits", why: "long" },
         // Shorter inner span [2..3] -> gets lane 0
         { from: "T1", to: "T2", kind: "same-code", why: "short-inner" },
-        // Touching [1..4] at row 4, separate from [2..3] -> shares lane 0
+        // [4..5] touches [1..4] and is separate from [2..3]
         { from: "T3", to: "T4", kind: "same-code", why: "touch-end" },
-        // Touching [3..4] at row 4? No, touches [4..5] at row 5 -> needs different lane from [4..5] (lane 0), separate from [1..4] (lane 1) -> gets lane 1
+        // [5..6] touches [4..5] and is separate from [1..4]
         { from: "T4", to: "T5", kind: "waits", why: "touch-last" },
       ],
     };

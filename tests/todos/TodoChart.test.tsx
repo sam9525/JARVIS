@@ -217,6 +217,14 @@ describe("TodoChart", () => {
     expect($('[data-testid="chart-why"]')?.textContent).toContain(
       "Both edit the same store.",
     );
+
+    // Space clears it, as on a native button
+    act(() => {
+      rows()[1].dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true }),
+      );
+    });
+    expect(rows()[1].getAttribute("aria-pressed")).toBe("false");
   });
 
   it("calls onView with the task on double click", () => {
