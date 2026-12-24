@@ -12,6 +12,8 @@ import { groupTodos } from "./group-todos";
 import { useContentHeight } from "../ui/use-content-height";
 import { taskAge, type AgeTier } from "./task-age";
 import { taskTitle } from "./task-title";
+import { chartTask } from "./chart-task";
+import SizeMark from "./SizeMark";
 import ProposedSection from "./ProposedSection";
 import TodoChart from "./TodoChart";
 import TodoGroupHeader from "./TodoGroupHeader";
@@ -158,6 +160,7 @@ export default function TodoPanel({
     const lit = editing?.line === t.line && editing.raw === t.raw;
     const checksDone = t.checks.filter((c) => c.done).length;
     const title = taskTitle(t, chart);
+    const sizable = !t.done && t.project !== null;
     const tone = t.done
       ? "text-ink-dim line-through"
       : age?.tier === "stale"
@@ -263,12 +266,14 @@ export default function TodoPanel({
               {checksDone}/{t.checks.length}
             </span>
           )}
-          {age && (
+          {sizable && <SizeMark size={chartTask(t, chart)?.size ?? null} />}
+          {/* a sized row keeps the slot without a date, so the marks line up */}
+          {(age || sizable) && (
             <span
               title={t.created ?? undefined}
-              className={`w-8 shrink-0 text-right text-[10px] tabular-nums ${AGE_CLASS[age.tier]}`}
+              className={`w-8 shrink-0 text-right text-[10px] tabular-nums ${age ? AGE_CLASS[age.tier] : ""}`}
             >
-              {age.label}
+              {age?.label}
             </span>
           )}
         </div>

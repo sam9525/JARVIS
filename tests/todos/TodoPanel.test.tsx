@@ -90,6 +90,20 @@ const $ = (sel: string) => container.querySelector(sel) as HTMLElement;
 const $$ = (sel: string) =>
   [...container.querySelectorAll(sel)] as HTMLElement[];
 const rows = () => $$('[data-testid="todo-row"]');
+const renderWith = (props: Partial<React.ComponentProps<typeof TodoPanel>>) =>
+  act(() =>
+    root.render(
+      <Held
+        list={list}
+        projects={["JARVIS"]}
+        onOp={ok()}
+        onNew={onNew}
+        onEdit={onEdit}
+        {...props}
+      />,
+    ),
+  );
+
 describe("TodoPanel titles", () => {
   const mount = (file: string, chart = {}) =>
     act(() =>
@@ -232,6 +246,7 @@ describe("TodoPanel", () => {
       "Start working",
       "Edit",
       "Delete",
+      "No size yet",
       "2026-09-27",
     ]);
   });
@@ -575,20 +590,6 @@ describe("TodoPanel chart view", () => {
     );
   const sections = () => $$("section[data-testid^='todo-']");
   const chartCards = () => $$('[data-testid="chart-card"]');
-  const renderWith = (props: Partial<React.ComponentProps<typeof TodoPanel>>) =>
-    act(() =>
-      root.render(
-        <Held
-          list={list}
-          projects={["JARVIS"]}
-          onOp={ok()}
-          onNew={onNew}
-          onEdit={onEdit}
-          {...props}
-        />,
-      ),
-    );
-
   it("opens on the list", () => {
     render();
     expect($('[data-testid="todo-open"]')).not.toBeNull();
@@ -654,5 +655,57 @@ describe("TodoPanel chart view", () => {
     });
     press("Chart");
     expect(chartCards()[0].textContent).toContain("Release build");
+  });
+});
+
+describe("TodoPanel sizes", () => {
+  const mark = (row: HTMLElement) => row.querySelector('[role="img"]');
+  const sized = {
+    jarvis: {
+      groups: [],
+      tasks: ["Open one", "Busy one", "Done one"].map((text) => ({
+        text,
+        title: text,
+        size: "mid" as const,
+        group: null,
+      })),
+      links: [],
+    },
+  };
+
+  it("marks open and working project tasks, never done or Personal ones", () => {
+    renderWith({
+      list: parseTodos(
+        "- [ ] Open one @JARVIS\n- [ ] Unsized one @JARVIS\n- [ ] Errand\n" +
+          "- [/] Busy one @JARVIS\n- [x] Done one @JARVIS\n",
+      ),
+      chart: sized,
+    });
+    act(() =>
+      $$("button")
+        .find((b) => b.textContent?.includes("DONE"))!
+        .click(),
+    );
+    const label = (text: string) =>
+      mark(rows().find((r) => r.textContent!.includes(text))!)?.getAttribute(
+        "aria-label",
+      );
+    expect(label("Open one")).toBe("Size: mid");
+    expect(label("Unsized one")).toBe("No size yet");
+    expect(label("Busy one")).toBe("Size: mid");
+    expect(label("Done one")).toBeUndefined();
+    expect(label("Errand")).toBeUndefined();
+  });
+
+  it("puts the mark after the check count and keeps the age slot without a date", () => {
+    renderWith({
+      list: parseTodos("- [ ] Open one @JARVIS\n  - [x] a\n  - [ ] b\n"),
+      chart: sized,
+    });
+    const [count, size, age] = [...rows()[0].children].slice(-3);
+    expect(count.textContent).toBe("1/2");
+    expect(size).toBe(mark(rows()[0]));
+    expect(age.className).toContain("w-8");
+    expect(age.textContent).toBe("");
   });
 });
