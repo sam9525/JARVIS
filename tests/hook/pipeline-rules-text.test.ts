@@ -109,13 +109,28 @@ describe("pipeline rules file text", () => {
     }
   });
 
+  it("plans the start order for Open tasks: and skips batch step 1 for To-do group:", () => {
+    for (const text of [
+      "Open tasks:",
+      "To-do group:",
+      "jarvis_todo_chart",
+      'header "Start order"',
+      'options "Start" and "Not now"',
+      "mark neither option recommended",
+      "After: <labels>",
+      "Order not started.",
+    ]) {
+      expect(rules).toContain(text);
+    }
+  });
+
   // A reminder, not a guarantee: when this hash changes, raise the version line
   // in src/hook/pipeline-rules.md too, or installed copies keep the old rules.
   it("pins the rules version to the rules text", () => {
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 7,
-      hash: "13bf1240372d3f00ad7657c713c8de87dcbccfd3d571459c3f51e2634522fa44",
+      version: 8,
+      hash: "0ba8d1569ff6cd0153644e7bb3884b16cea70a362b430f96b7ca59aae3c8593d",
     });
   });
 });

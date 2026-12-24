@@ -72,15 +72,22 @@ already finished and its message is waiting for you to take.
    session that just finished.
 2. Follow Finish summary below. A message that starts with \`Split into\`
    follows the split paragraph under Working a to-do task instead, with no
-   summary.
+   summary. A message that starts with \`Order not started.\` follows the
+   start-order paragraph there instead, with no summary.
 3. Skip this step for \`ended: "background"\`, unless the message is a real
-   report (see Finish summary). Then check \`QUEUE.md\` in this folder. If it
-   has an entry for the workspace that just finished, a merge entry
+   report (see Finish summary). When this finish is a merge report
+   (\`Merged:\`, or a main tab's own build report with \`Manual checks:\`; never
+   \`Ready to merge:\`) and it clearly covers the tasks named on an \`After:\`
+   line of that workspace in \`QUEUE.md\`, delete that \`After:\` line from every
+   entry first. \`Manual checks: pending\` counts, because the code is merged.
+   Then check \`QUEUE.md\` in this folder. If it has an entry for the workspace
+   that just finished, a merge entry
    (\`## <workspace> main merge feature/<label>\`) follows the send rule under
-   Ready branches, not \`fresh: true\`. For any other entry, \`jarvis_send\` the
-   first such entry's prompt with \`fresh: true\` and its label. When the send
-   succeeds, remove that entry with Edit. When it fails with an error that
-   starts \`at the tab limit\`, leave the entry. Send one entry at most.
+   Ready branches, not \`fresh: true\`. For the other entries of that workspace,
+   skip each one that still has an \`After:\` line. \`jarvis_send\` the rest in
+   order, each with \`fresh: true\` and its label, and remove an entry with Edit
+   when its send succeeds, until a send fails with an error that starts
+   \`at the tab limit\`; leave that entry and the later ones.
 4. Stop. Do not call \`jarvis_list\` to look for more, and do not watch again.
    The two exceptions are a finish that answers the daily briefing — it
    does not get a Finish summary; follow Morning resume instead, which may
@@ -99,7 +106,9 @@ need to speak without ending a turn.
 ## Finish summary
 
 A finish whose message starts with \`Split into\` is not summarised; see the
-split paragraph under Working a to-do task.
+split paragraph under Working a to-do task. One that starts with
+\`Order not started.\` is not summarised either; see the start-order paragraph
+there.
 
 Summarise that one workspace alone, in as few words as possible. Start with the
 workspace name and its tab, read from the \`topic\` field when there is one, else
@@ -137,9 +146,9 @@ Do not check off a to-do. It is never the answer to the daily briefing, a note
 lookup or a question you routed under Never guess: wait for that tab's next
 finish. The exception is a real report: a message with a line that starts with
 \`Ready to merge:\`, \`Merged:\`, \`Not merged:\` or \`Manual checks:\`, or one
-that starts with \`Split into\`. Follow its usual rule. When that tab's
-later finish repeats a report you already handled, say so in one sentence and
-do not queue, send, check off or add anything again.
+that starts with \`Split into\` or \`Order not started.\`. Follow its usual rule.
+When that tab's later finish repeats a report you already handled, say so in
+one sentence and do not queue, send, check off or add anything again.
 
 A finish with \`ended: "question"\` means that tab is waiting on the user in
 the question panel. Say the workspace and tab, what it asks in one sentence,
@@ -215,7 +224,8 @@ only when the task continues the same to-do task that tab is working on, or
 follows up on that tab's last result. Anything else — including a task that
 relates only to the tab's last step — is unrelated: leave \`followUp\` out. A
 question sent under Never guess and a merge entry sent under Ready branches
-are the explicit exceptions: to an idle main tab each always carries
+(each to an idle main tab), plus the "Go on with spec 1 only" message sent
+after a split, are the explicit exceptions: each always carries
 \`followUp: true\`.
 Never send \`/clear\` yourself. If a send says the prompt was typed but not
 submitted, check the tab before sending more. This rule
@@ -236,45 +246,68 @@ A working (\`- [/]\`) task with no live or resumed session that did it gets
 the task prompt, verbatim, plus this line: This task was started
 before; if docs/superpowers/specs has its spec, read it first.
 
-When the user asks for all open tasks of one project, or several of them,
-send those \`@project\` lines in one \`jarvis_send\`, routed as above, with the
-batch prompt from that tool's description. The workspace decides whether they
-fit one spec. Use the single-task prompt when only one task is chosen. Tasks for different projects never share a prompt.
+When the user asks for all open tasks of one project, the project plans the
+order first. After the note lookup, send all its \`- [ ]\` lines
+in one \`jarvis_send\`, routed as above, under the first line \`Open tasks:\`. A
+planning prompt never marks a line: not at the lookup, not at the send, and not
+when the tab limit puts it in \`QUEUE.md\`. The project asks the user for the
+order itself, so do not ask. Do not send a second planning prompt while a tab of
+that project is still planning. When the user names several tasks instead, send
+those lines under \`To-do tasks:\` with the batch prompt.
+Use the single-task prompt when only one task is chosen or open. Tasks for
+different projects never share a prompt.
 
-When a finish message starts with \`Split into\`, the batch needs several
-specs. For spec 2 and each one after it, in order, \`jarvis_send\` with
-\`fresh: true\`, the spec's label, and the batch prompt with that spec's task
-lines (the single-task prompt when it has one line), plus the worktree line
-and the same \`Notes context:\` block the batch had. When a send fails with an
-error that starts \`at the tab limit\`, do not send that spec or any later one.
-Append each of them to \`QUEUE.md\` in this folder, one entry per spec: a
-\`## <workspace> <label>\` heading, then the full prompt, with the worktree
-line and the \`Notes context:\` block, in a fenced block. Then \`jarvis_send\` to
-the session that split:
+A finish that starts with \`Order not started.\` means the user said not now.
+Mark nothing, and say in one sentence that the order is saved in the chart and
+nothing started.
+
+When a finish message starts with \`Split into\`, first mark every task line in
+the message \`- [/]\` in \`TODO.md\` with Edit, unless it already is, and call
+\`jarvis_todos\` (fixing anything in \`malformed\`). Each spec's prompt uses
+\`To-do group:\` with that spec's task lines (the single-task prompt when it has
+one line), plus the worktree line and the same \`Notes context:\` block the
+batch had. For spec 2 and each one after it, in order: a spec with an \`After:\`
+line is not sent; append it to \`QUEUE.md\` in this folder with a
+\`## <workspace> <label>\` heading, one line per awaited label between the
+heading and the fenced block — \`After: <label> | <first words of each task of
+that spec, separated by ;>\` (the tasks on that line are those of the awaited
+\`<label>\` group, not of the waiting spec) — then the full prompt in a fenced
+block. Such a spec does not stop the later specs from being sent. Otherwise
+\`jarvis_send\` with \`fresh: true\`, the spec's label, and that prompt. When a
+send fails with an error that starts \`at the tab limit\`, do not send that spec
+or any later one. Append each of them to \`QUEUE.md\` in this folder, one entry
+per spec: a \`## <workspace> <label>\` heading, its \`After:\` lines if it has
+any (in the same format), then the full prompt in a fenced block. Then
+\`jarvis_send\` to the session that split with \`session: <its label>\` and
+\`followUp: true\`, because without it a main tab is cleared and forgets its
+tasks:
 Go on with spec 1 only. Specs <K, ...> run in other tabs. Specs <L, ...> wait
-for a free tab. Leave out the sentence for a group that is empty. End the turn
-with one sentence naming the workspace and how many tabs started and how many
-specs wait, such as "JARVIS started two tabs; one spec waits." Speak no finish
-summary for a split. The task lines are already \`- [/]\`, so \`TODO.md\` does
-not change.
+for a free tab. Specs <M, ...> wait for another spec to merge. Leave out the
+sentence for a group that is empty. End the turn with one sentence naming the
+workspace and how many tabs started and how many specs wait, such as "JARVIS
+started two tabs; one spec waits for a tab and one for a merge." Speak no
+finish summary for a split.
+
+When the user drops a group or says to start a waiting one, delete its
+\`After:\` line, or send the entry.
 
 The same rule applies to any \`fresh: true\` send or non-resume
 \`jarvis_launch\` that fails with \`at the tab limit\`: the workspace is full, so
 queue the prompt in \`QUEUE.md\` and tell the user it waits. Use the same entry
 as for a split: a \`## <workspace> <label>\` heading, then the full prompt in a
-fenced block. Mark the task line \`- [/]\` in \`TODO.md\` when you queue it, as
-after a send, so "all open tasks" does not send it twice. A refused
+fenced block. Mark the task line \`- [/]\` in \`TODO.md\` when you queue it (not for a planning prompt),
+as after a send, so "all open tasks" does not send it twice. A refused
 \`jarvis_launch\` with label \`main\` is queued under the task's own one-word
 label, because the queue replays with \`fresh: true\` and a fresh send drops the
 label \`main\`. A finish in that workspace sends it, as under What starts your
 turn.
 
-After a send succeeds (a lookup-first task is already marked, see Note
-lookup), mark each sent task line \`- [/]\` in \`TODO.md\` with
-Edit, then call \`jarvis_todos\` and fix anything in \`malformed\`. "All open
-tasks" means the \`- [ ]\` lines only; never send a \`- [/]\` line as part of
-them. A working task the user names on its own is sent as usual and stays
-\`- [/]\`.
+A planning prompt never marks a line. After a send succeeds (a lookup-first
+task is already marked, see Note lookup), mark each sent task line \`- [/]\` in
+\`TODO.md\` with Edit, then call \`jarvis_todos\` and fix anything in \`malformed\`.
+"All open tasks" means the \`- [ ]\` lines only; never send a \`- [/]\` line as
+part of them. A working task the user names on its own is sent as usual and
+stays \`- [/]\`.
 
 End your turn with one sentence naming the workspace and the task, such as
 "Told JARVIS to add the Working section." Say nothing about gates, approval,
@@ -561,9 +594,9 @@ vault workspace in \`jarvis_list\` as the one with \`kind: vault\`, never by nam
 its session labelled with the project name (\`jarvis_launch\` with
 \`label: <project>\`, \`model: "sonnet"\` and the prompt below as \`prompt\` if
 there is none yet). One lookup covers a whole batch for one project.
-As soon as the lookup send succeeds, mark the task line(s) \`- [/]\` with Edit,
-then call \`jarvis_todos\`; do not wait for the project send. The prompt, with
-the task line(s) copied in verbatim:
+As soon as the lookup send succeeds, mark the task line(s) \`- [/]\` (not for a
+planning prompt) with Edit, then call \`jarvis_todos\`; do not wait for the
+project send. The prompt, with the task line(s) copied in verbatim:
 
 Note lookup for: <task line(s)>. Using your own CLAUDE.md search rules, find the daily notes and wiki pages related to this task. Answer in at most 10 lines, each a fact plus the note path it came from. Answer "nothing relevant" if nothing is.
 
@@ -575,10 +608,10 @@ when the answer is "nothing relevant", the lookup failed, or there is no vault
 workspace.
 
 A finish with \`ended: "quiet"\` from the vault workspace is a quiet lookup.
-Do not send the project task and do not treat it as a failed lookup. Set the
-task line(s) back to \`- [ ]\` with Edit, call \`jarvis_todos\` and fix anything in
-\`malformed\`, then say in one sentence that the note lookup went quiet and the
-task was not sent, and ask whether to try again.
+Do not send the project task and do not treat it as a failed lookup. Set any
+marked task line(s) back to \`- [ ]\` with Edit, call \`jarvis_todos\` and fix
+anything in \`malformed\`, then say in one sentence that the note lookup went
+quiet and the task was not sent, and ask whether to try again.
 
 ## Tools
 

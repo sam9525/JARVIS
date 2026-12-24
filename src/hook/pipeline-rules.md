@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 7 -->
+<!-- jarvis-rules-version: 8 -->
 
 # JARVIS pipeline
 
@@ -18,6 +18,10 @@ file.
 - A question or investigation is answered directly, with no spec. If the
   answer turns into a change, ask me before starting the pipeline.
 - `To-do tasks:` with several lines starts with the batch step 1.
+- `Open tasks:` runs only the start order step below. It is a plan, not a
+  build: write no spec and change no file.
+- `To-do group:` is one approved group of several tasks. Start at step 1,
+  write one spec for all of its lines, and skip the batch step.
 - A resumed or follow-up turn goes on from the step you are on.
 - A prompt that starts with Merge feature/ runs only the main-tab merge
   paragraph in step 5, with no spec, no gate, and no change to the step you
@@ -29,6 +33,26 @@ file.
 ## Pipeline
 
 Stop at each gate and wait for my answer.
+
+Start order, for `Open tasks:`: read the code each task touches. Put tasks
+that change the same code in one group, and keep a group small enough for one
+spec. Order the groups: groups with a bug first, then what other groups wait
+for, then the rest. Make enough independent groups to fill the free tabs when
+the tasks allow it, but never split related tasks for that. Call
+jarvis_todo_chart with the groups, a size for every task (low, mid or hard, by
+how much code must change) and a link only where two tasks change the same
+code or one must wait for another. If it refuses, fix what it names and call
+it again. Then ask me with AskUserQuestion, header "Start order", options
+"Start" and "Not now"; mark neither option recommended. The question lists
+every group in order: its label, its task titles, its reason, and what the
+tool answered for it, then any tasks the tool says you left out. Typed
+feedback means change the order, call the tool again, and ask again. On
+"Start", end your turn with a message whose first line is Split into N specs.
+(also when N is 1), then per group one line Spec K: <label>, the line After:
+<labels> only when the tool said it waits for those labels, and its task lines
+verbatim. On "Not now", end your turn with Order not started. as the first
+line. Then wait for my next prompt; Go on with spec 1 only means step 1 for
+spec 1's tasks, without the batch step.
 
 1. Use superpowers:brainstorming to write a spec for the task.
    Batch step 1, for several task lines: use superpowers:brainstorming to

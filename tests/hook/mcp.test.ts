@@ -536,6 +536,23 @@ describe("mcp.mjs", () => {
     );
   });
 
+  it("jarvis_send's description names Open tasks:, To-do group:, To-do tasks: and the planning marking rule", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 46, method: "tools/list" });
+    const send: string = res.result.tools
+      .find((t: any) => t.name === "jarvis_send")
+      .description.replace(/\s+/g, " ");
+    for (const needle of [
+      "Open tasks:",
+      "To-do group:",
+      "To-do tasks:",
+      "A planning prompt never marks a line",
+      "Go on with spec 1 only",
+    ]) {
+      expect(send).toContain(needle);
+    }
+  });
+
   it("tools/call jarvis_send forwards fresh", async () => {
     const listener = await fakeListener({ ok: true });
     const { request } = startMcp(listener.port);
