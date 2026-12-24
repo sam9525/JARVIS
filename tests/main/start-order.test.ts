@@ -78,7 +78,7 @@ describe("startOrder", () => {
     );
   });
 
-  it("appends open tasks left out of the chart, truncated to 80 chars, skipping working tasks", () => {
+  it("appends open tasks left out of the chart, once each, truncated to 80 chars, skipping working tasks", () => {
     const chart = makeChart([
       { from: "Task A", to: "Task B", kind: "same-code", why: "shared" },
     ]);
@@ -90,6 +90,7 @@ describe("startOrder", () => {
         "- [ ] Task C @JARVIS 2026-12-01",
         "- [ ] Task D @JARVIS 2026-12-01",
         "- [ ] Short extra task @JARVIS 2026-12-02",
+        "- [ ] short  extra task @JARVIS 2026-12-03",
         `- [ ] ${longTask} @JARVIS 2026-12-02`,
         "- [/] Currently working task @JARVIS 2026-12-02",
       ].join("\n"),

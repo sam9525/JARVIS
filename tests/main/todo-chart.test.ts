@@ -289,6 +289,17 @@ describe("createChartStore", () => {
       ok: false,
       error: "the chart file cannot be read now; try again",
     });
+    expect(
+      busyStore.addTask(
+        "JARVIS",
+        "Task A",
+        { title: "A", size: "low", links: [] },
+        todos,
+      ),
+    ).toEqual({
+      ok: false,
+      error: "the chart file cannot be read now; try again",
+    });
     expect(writeSpy).not.toHaveBeenCalled();
   });
 

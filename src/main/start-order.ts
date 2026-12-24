@@ -63,16 +63,14 @@ export function startOrder(
     }
   });
 
-  const leftOut = open
-    .filter(
-      (task) =>
-        !task.done &&
-        !task.working &&
-        !inChart.has(normalizeTaskText(task.text)),
-    )
-    .map((task) => clipTask(task.text));
-  if (leftOut.length > 0) {
-    lines.push(`Left out: ${leftOut.join("; ")}`);
+  const leftOut = new Map<string, string>();
+  for (const task of open) {
+    const norm = normalizeTaskText(task.text);
+    if (task.done || task.working || inChart.has(norm)) continue;
+    if (!leftOut.has(norm)) leftOut.set(norm, clipTask(task.text));
+  }
+  if (leftOut.size > 0) {
+    lines.push(`Left out: ${[...leftOut.values()].join("; ")}`);
   }
 
   return lines.join("\n");
