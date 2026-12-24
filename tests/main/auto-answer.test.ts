@@ -164,6 +164,11 @@ describe("autoAnswerOutput", () => {
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 
+  it("never answers the Start order question", () => {
+    const raw = ask([q("Start order", ["Start (Recommended)", "Not now"])]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
   it("never answers a Trust question even with a recommended option", () => {
     const raw = ask([q("Trust", ["Trust (Recommended)", "Don't trust"])]);
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();

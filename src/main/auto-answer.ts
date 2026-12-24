@@ -34,11 +34,14 @@ function chooseLabel(q: AskQuestion): string | null {
       ? REVIEW_FIX_NONE
       : null;
   }
-  // opening other agents' tabs, the Manual check gate and Trust prompts are the user's call, recommended or not
+  // opening other agents' tabs, the Start order question, the Manual check gate and Trust prompts are the user's call, recommended or not
   if (
-    ["peers", "manual check", TRUST_HEADER.toLowerCase()].includes(
-      q.header.trim().toLowerCase(),
-    )
+    [
+      "peers",
+      "start order",
+      "manual check",
+      TRUST_HEADER.toLowerCase(),
+    ].includes(q.header.trim().toLowerCase())
   )
     return null;
   if (q.multiSelect) return null;

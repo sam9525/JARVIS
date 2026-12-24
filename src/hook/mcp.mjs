@@ -99,26 +99,32 @@ const TOOLS = [
       "only when the task continues the same to-do task that tab is working on, or\n" +
       "follows up on that tab's last result. Anything else — including a task that\n" +
       "relates only to the tab's last step — is unrelated: leave followUp out.\n" +
-      "A question sent under Never guess in your CLAUDE.md is the exception: to\n" +
-      "an idle main tab it always carries followUp: true.\n" +
+      "A question sent under Never guess and a merge entry sent under Ready\n" +
+      'branches in your CLAUDE.md (each to an idle main tab), plus a "Go on with\n' +
+      'spec 1 only" message after a split, are the exceptions: each always carries\n' +
+      "followUp: true.\n" +
       "Never send /clear yourself. If a send says the prompt was typed but not\n" +
       "submitted, check the tab before sending more.\n\n" +
       "To-do task: <task text, verbatim from TODO.md>\n\n" +
       "Working several to-do tasks: when the user asks for all open tasks of one\n" +
-      "@project, or several of them, send them in ONE jarvis_send, routed as above,\n" +
-      "with the prompt below, each task line copied in verbatim.\n" +
-      "Use the single-task prompt when only one task is chosen.\n" +
+      "@project, send all its - [ ] lines in ONE jarvis_send, routed as above,\n" +
+      "under the first line Open tasks:, so the project plans the order first.\n" +
+      "When the user names several tasks instead, send those lines under\n" +
+      "To-do tasks:. For a spec of several lines from a Split into message, send\n" +
+      "its lines under To-do group:. Copy each task line in verbatim.\n" +
+      "Use the single-task prompt when only one task is chosen or open.\n" +
       "Tasks for different projects never share a prompt.\n\n" +
-      "To-do tasks:\n" +
+      "Open tasks: / To-do tasks: / To-do group:\n" +
       "<task line 1, verbatim from TODO.md>\n" +
       "<task line 2, verbatim from TODO.md>\n\n" +
       "Add the worktree line, the started-before line and the Notes context block\n" +
       "only when they apply; the session's pipeline rules do the rest.\n\n" +
       "After a to-do send succeeds, mark each sent task line - [/] in TODO.md\n" +
-      'with Edit, then call jarvis_todos and fix anything in malformed. "All\n' +
-      'open tasks" means the - [ ] lines only; never send a - [/] line as part\n' +
-      "of them. A working task the user names on its own is sent as usual and\n" +
-      "stays - [/].\n" +
+      "with Edit, then call jarvis_todos and fix anything in malformed. A planning\n" +
+      "prompt never marks a line; mark its lines when its Split into finish\n" +
+      'arrives. "All open tasks" means the - [ ] lines only; never send a - [/] line\n' +
+      "as part of them. A working task the user names on its own is sent as usual\n" +
+      "and stays - [/].\n" +
       "End your turn with one sentence naming the workspace and the task,\n" +
       'such as "Told JARVIS to add the Working section." Say nothing about\n' +
       "gates, approval, what the session will do, or what you will check later. " +

@@ -533,7 +533,7 @@ describe("AGENT_GUIDE Finish summary", () => {
     );
     // a Not merged: message ends with git's reason, so any line counts
     expect(flat).toContain(
-      "a message with a line that starts with `Ready to merge:`, `Merged:`, `Not merged:` or `Manual checks:`, or one that starts with `Split into`.",
+      "a message with a line that starts with `Ready to merge:`, `Merged:`, `Not merged:` or `Manual checks:`, or one that starts with `Split into` or `Order not started.`.",
     );
     expect(flat).toContain(
       '(`"question"`, `"failed"`, `"quiet"`, `"background"`)',
@@ -1158,5 +1158,41 @@ describe("new projects get their own workspace", () => {
     expect(section("Note lookup")).toContain(
       "The first task of a new project gets no lookup: see New project.",
     );
+  });
+});
+
+describe("AGENT_GUIDE start order", () => {
+  const flat = AGENT_GUIDE.replace(/\s+/g, " ");
+
+  it("plans open tasks first, queues After: specs, and replays all unblocked entries", () => {
+    for (const needle of [
+      "Open tasks:",
+      "To-do group:",
+      "After: <label> |",
+      "Order not started.",
+      "A planning prompt never marks a line",
+      "wait for another spec to merge",
+      "until a send fails with an error that starts",
+    ]) {
+      expect(flat).toContain(needle);
+    }
+    expect(flat).not.toContain("Send one entry at most.");
+  });
+
+  it("passes followUp: true in the split paragraph and never marks on a planning prompt in After a send succeeds", () => {
+    const paragraphs = AGENT_GUIDE.split(/\n\n+/).map((p) =>
+      p.replace(/\s+/g, " "),
+    );
+    const split = paragraphs.find((p) =>
+      p.startsWith("When a finish message starts with `Split into`"),
+    );
+    expect(split).toBeDefined();
+    expect(split).toContain("followUp: true");
+
+    const afterSend = paragraphs.find((p) =>
+      p.includes("After a send succeeds"),
+    );
+    expect(afterSend).toBeDefined();
+    expect(afterSend).toContain("A planning prompt never marks a line");
   });
 });
