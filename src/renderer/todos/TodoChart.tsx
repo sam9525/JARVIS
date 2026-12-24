@@ -181,7 +181,8 @@ export default function TodoChart({
                         aria-label="Working"
                         className="shrink-0 text-[9px] text-accent"
                       >
-                        ▶
+                        {/* the variation selector keeps Windows from drawing an emoji */}
+                        {"▶\uFE0E"}
                       </span>
                     )}
                     <span
@@ -245,12 +246,12 @@ export default function TodoChart({
         );
       })}
 
-      {/* Always there with room for two lines, so a selection does not resize
+      {/* Always there at one height, so a selection does not resize
           the panel between the two clicks of a double click. The right padding
           clears the panel's "+" button, which floats there. */}
       <div
         data-testid="chart-why"
-        className="sticky bottom-0 min-h-[52px] border-t border-edge bg-panel py-2 pr-12 pl-3 text-[11px] text-ink-muted"
+        className="sticky bottom-0 h-[68px] overflow-y-auto border-t border-edge bg-panel py-2 pr-12 pl-3 text-[11px] text-ink-muted"
       >
         {activeSelection ? (
           <>
