@@ -144,7 +144,8 @@ const TOOLS = [
         },
         title: {
           type: "string",
-          description: "A short title; give it together with size.",
+          description:
+            "A short title, up to 60 characters; give it together with size.",
         },
         size: { type: "string", enum: ["low", "mid", "hard"] },
         links: {
@@ -156,7 +157,8 @@ const TOOLS = [
                 type: "string",
                 description:
                   "The start of an open task's text from TODO.md, enough to " +
-                  "match one task.",
+                  "match one task, without the - [ ], the @project or the " +
+                  "date.",
               },
               kind: { type: "string", enum: ["same-code", "waits"] },
               direction: {
@@ -166,7 +168,10 @@ const TOOLS = [
                   'Needed for "waits": whether the new task comes after or ' +
                   "before that task.",
               },
-              why: { type: "string", description: "One short reason." },
+              why: {
+                type: "string",
+                description: "One short reason, up to 160 characters.",
+              },
             },
             required: ["task", "kind", "why"],
           },
@@ -194,11 +199,14 @@ const TOOLS = [
             properties: {
               label: {
                 type: "string",
-                description: "One word naming the group.",
+                description:
+                  "One word naming the group: up to 20 letters, digits or " +
+                  "hyphens.",
               },
               reason: {
                 type: "string",
-                description: "Why these tasks go together.",
+                description:
+                  "Why these tasks go together, up to 160 characters.",
               },
               tasks: {
                 type: "array",
@@ -209,11 +217,14 @@ const TOOLS = [
                       type: "string",
                       description:
                         "The start of the task's text from TODO.md, enough " +
-                        "to match one task.",
+                        "to match one task, without the - [ ], the " +
+                        "@project or the date.",
                     },
                     title: {
                       type: "string",
-                      description: "A short title, unique in this call.",
+                      description:
+                        "A short title, up to 60 characters, unique in this " +
+                        "call.",
                     },
                     size: { type: "string", enum: ["low", "mid", "hard"] },
                   },
@@ -233,10 +244,14 @@ const TOOLS = [
               to: {
                 type: "string",
                 description:
-                  'A task\'s title; for "waits", the one that waits for from.',
+                  'A task\'s title; for "waits", the one that waits for from. ' +
+                  "It must come later in the order than from.",
               },
               kind: { type: "string", enum: ["same-code", "waits"] },
-              why: { type: "string", description: "One short reason." },
+              why: {
+                type: "string",
+                description: "One short reason, up to 160 characters.",
+              },
             },
             required: ["from", "to", "kind", "why"],
           },

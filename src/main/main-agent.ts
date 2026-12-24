@@ -72,14 +72,18 @@ already finished and its message is waiting for you to take.
    session that just finished.
 2. Follow Finish summary below. A message that starts with \`Split into\`
    follows the split paragraph under Working a to-do task instead, with no
-   summary. A message that starts with \`Order not started.\` follows the
-   start-order paragraph there instead, with no summary.
+   summary, also when it comes with \`ended: "question"\`, because a task line
+   can end in a question mark. A message that starts with
+   \`Order not started.\` follows the start-order paragraph there instead, with
+   no summary.
 3. Skip this step for \`ended: "background"\`, unless the message is a real
    report (see Finish summary). When this finish is a merge report
    (\`Merged:\`, or a main tab's own build report with \`Manual checks:\`; never
-   \`Ready to merge:\`) and it clearly covers the tasks named on an \`After:\`
-   line of that workspace in \`QUEUE.md\`, delete that \`After:\` line from every
-   entry first. \`Manual checks: pending\` counts, because the code is merged.
+   \`Ready to merge:\`) and it matches an \`After:\` line of that workspace in
+   \`QUEUE.md\`, delete that \`After:\` line from every entry first. It matches
+   when its \`feature/<label>\` is the label on that line (an ending such as
+   \`-2\` still counts), or when it clearly covers the tasks named there.
+   \`Manual checks: pending\` counts, because the code is merged.
    Then check \`QUEUE.md\` in this folder. If it has an entry for the workspace
    that just finished, a merge entry
    (\`## <workspace> main merge feature/<label>\`) follows the send rule under
@@ -292,10 +296,12 @@ say that its first group started. Speak no finish summary for a split.
 
 When the user drops a group, remove its own entry from \`QUEUE.md\` if it has
 one, set its task lines back to \`- [ ]\` in \`TODO.md\`, and delete the
-\`After:\` lines that name it from the other entries. When the user says to
-start a waiting group, delete the \`After:\` lines of its entry. In both cases
-then send that workspace's entries that have no \`After:\` line, as in step 3 of
-What starts your turn.
+\`After:\` lines that name it from the other entries. If its tab already runs,
+do none of this yet: ask whether to close that tab, and keep the \`After:\`
+lines until it is closed or merged. When the user says to start a waiting
+group, delete the \`After:\` lines of its entry. In both cases then send that
+workspace's entries that have no \`After:\` line, as in step 3 of What starts
+your turn.
 
 The same rule applies to any \`fresh: true\` send or non-resume
 \`jarvis_launch\` that fails with \`at the tab limit\`: the workspace is full, so
@@ -353,7 +359,7 @@ verbatim):
 \`\`\`
 Merge feature/<label>
 Worktree tab: <tab label>
-Task: <task subject>
+Task: <task subject; for a To-do group:, the first words of each task>
 <Manual checks block verbatim>
 \`\`\`
 

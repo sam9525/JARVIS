@@ -1181,11 +1181,30 @@ describe("AGENT_GUIDE start order", () => {
 
   it("clears a merged group's After: lines before it reads the queue", () => {
     const clear = flat.indexOf(
-      "never `Ready to merge:`) and it clearly covers the tasks named on an `After:` line",
+      "never `Ready to merge:`) and it matches an `After:` line of that workspace",
     );
     expect(clear).toBeGreaterThan(-1);
     expect(clear).toBeLessThan(
       flat.indexOf("Then check `QUEUE.md` in this folder."),
+    );
+  });
+
+  it("matches a merge to a waiting group by its label, not only its tasks", () => {
+    expect(flat).toContain(
+      "It matches when its `feature/<label>` is the label on that line (an ending such as `-2` still counts), or when it clearly covers the tasks named there.",
+    );
+    expect(flat).toContain(
+      "Task: <task subject; for a To-do group:, the first words of each task>",
+    );
+  });
+
+  it("follows the split paragraph even when the split reads as a question", () => {
+    expect(flat).toContain('also when it comes with `ended: "question"`');
+  });
+
+  it("asks before it drops a group whose tab runs", () => {
+    expect(flat).toContain(
+      "keep the `After:` lines until it is closed or merged",
     );
   });
 
