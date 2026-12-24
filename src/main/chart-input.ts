@@ -1,33 +1,24 @@
+import {
+  checkKind,
+  checkReason,
+  checkSize,
+  checkTitle,
+  isRecord,
+} from "./chart-fields";
 import { matchTask } from "./match-task";
 import { cleanText, normalizeTaskText } from "../shared/task-text";
 import type {
   ChartGroup,
   ChartLink,
-  ChartLinkKind,
   ChartTask,
   ProjectChart,
-  TaskSize,
   Todo,
 } from "../shared/types";
 
 const LABEL_PATTERN = /^[A-Za-z0-9-]{1,20}$/;
-const MAX_REASON_LENGTH = 160;
-const MAX_TITLE_LENGTH = 60;
 
 export type ChartInput =
   { ok: true; chart: ProjectChart } | { ok: false; error: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isTaskSize(value: unknown): value is TaskSize {
-  return value === "low" || value === "mid" || value === "hard";
-}
-
-function isLinkKind(value: unknown): value is ChartLinkKind {
-  return value === "same-code" || value === "waits";
-}
 
 export function parseChartInput(raw: unknown, tasks: Todo[]): ChartInput {
   if (!isRecord(raw) || !Array.isArray(raw.groups) || raw.groups.length === 0) {
@@ -65,44 +56,29 @@ export function parseChartInput(raw: unknown, tasks: Todo[]): ChartInput {
     }
     seenLabels.set(labelKey, label);
 
-    const reason =
-      typeof rawGroup.reason === "string" ? cleanText(rawGroup.reason) : "";
-    if (reason.length < 1 || reason.length > MAX_REASON_LENGTH) {
-      return {
-        ok: false,
-        error: `the reason of "${label}" must be 1 to ${MAX_REASON_LENGTH} characters`,
-      };
-    }
+    const reason = checkReason(rawGroup.reason, `the reason of "${label}"`);
+    if (!reason.ok) return reason;
 
     if (!Array.isArray(rawGroup.tasks) || rawGroup.tasks.length === 0) {
       return { ok: false, error: `group "${label}" has no tasks` };
     }
 
-    groups.push({ label, reason });
+    groups.push({ label, reason: reason.value });
 
     for (const rawTask of rawGroup.tasks) {
       if (!isRecord(rawTask)) {
         return { ok: false, error: "each task must be an object" };
       }
 
-      const title =
-        typeof rawTask.title === "string" ? cleanText(rawTask.title) : "";
-      if (title.length < 1 || title.length > MAX_TITLE_LENGTH) {
-        return {
-          ok: false,
-          error: `a title must be 1 to ${MAX_TITLE_LENGTH} characters`,
-        };
-      }
+      const checkedTitle = checkTitle(rawTask.title);
+      if (!checkedTitle.ok) return checkedTitle;
+      const title = checkedTitle.value;
       if (titleToInfo.has(title)) {
         return { ok: false, error: `title "${title}" is used twice` };
       }
 
-      if (!isTaskSize(rawTask.size)) {
-        return {
-          ok: false,
-          error: `size of "${title}" must be low, mid or hard`,
-        };
-      }
+      const size = checkSize(rawTask.size, title);
+      if (!size.ok) return size;
 
       const matched = matchTask(rawTask.task, tasks);
       if (!matched.ok) return matched;
@@ -117,7 +93,7 @@ export function parseChartInput(raw: unknown, tasks: Todo[]): ChartInput {
       chartTasks.push({
         text: matched.text,
         title,
-        size: rawTask.size,
+        size: size.value,
         group: label,
       });
     }
@@ -152,20 +128,14 @@ export function parseChartInput(raw: unknown, tasks: Todo[]): ChartInput {
       return { ok: false, error: `"${fromTitle}" is linked to itself` };
     }
 
-    if (!isLinkKind(rawLink.kind)) {
-      return { ok: false, error: "link kind must be same-code or waits" };
-    }
+    const kind = checkKind(rawLink.kind);
+    if (!kind.ok) return kind;
 
-    const why = typeof rawLink.why === "string" ? cleanText(rawLink.why) : "";
-    if (why.length < 1 || why.length > MAX_REASON_LENGTH) {
-      return {
-        ok: false,
-        error: `the why of a link must be 1 to ${MAX_REASON_LENGTH} characters`,
-      };
-    }
+    const why = checkReason(rawLink.why, "the why of a link");
+    if (!why.ok) return why;
 
     // Order is group by group then task by task, so a waits link must point forward.
-    if (rawLink.kind === "waits" && toInfo.index < fromInfo.index) {
+    if (kind.value === "waits" && toInfo.index < fromInfo.index) {
       return {
         ok: false,
         error: `"${toTitle}" waits for "${fromTitle}", so it must come after it`,
@@ -175,8 +145,8 @@ export function parseChartInput(raw: unknown, tasks: Todo[]): ChartInput {
     links.push({
       from: fromInfo.text,
       to: toInfo.text,
-      kind: rawLink.kind,
-      why,
+      kind: kind.value,
+      why: why.value,
     });
   }
 

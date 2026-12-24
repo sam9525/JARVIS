@@ -72,6 +72,53 @@ describe("createProposalStore", () => {
     expect(store2.list()).toEqual([r.proposal]);
   });
 
+  it("keeps a chart across a reload", () => {
+    const file = proposalsPath(makeDir());
+    const chart = {
+      title: "Drag",
+      size: "low" as const,
+      links: [
+        {
+          text: "Fix ring",
+          kind: "waits" as const,
+          direction: "after" as const,
+          why: "base",
+        },
+      ],
+    };
+    createProposalStore(file, () => BASE_TIME).propose(
+      { ...baseInput("Fix drag"), chart },
+      [],
+    );
+
+    const [proposal] = createProposalStore(file, () => BASE_TIME).list();
+    expect(proposal.chart).toEqual(chart);
+  });
+
+  it("drops a malformed chart on reload and keeps the proposal", () => {
+    const file = proposalsPath(makeDir());
+    const saved = {
+      id: "p-1",
+      workspaceId: "w-jarvis",
+      workspace: "JARVIS",
+      tab: "main",
+      text: "Fix drag",
+      proposedAt: BASE_TIME,
+    };
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        proposals: [{ ...saved, chart: { size: 3 } }],
+        rejected: [],
+      }),
+      "utf8",
+    );
+
+    expect(createProposalStore(file, () => BASE_TIME).list()).toStrictEqual([
+      saved,
+    ]);
+  });
+
   it("refuses non-string, empty and over-long text", () => {
     const file = proposalsPath(makeDir());
     const store = createProposalStore(file, () => BASE_TIME);

@@ -2,8 +2,11 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { todayLocal } from "./briefing";
+import { isLinkKind, isRecord, isTaskSize } from "./chart-fields";
 import {
   projectKey,
+  type ProposalChart,
+  type ProposalLink,
   type Todo,
   type TodoOpResult,
   type TodoProposal,
@@ -24,6 +27,7 @@ export interface ProposeInput {
   workspace: string;
   tab: string;
   text: unknown;
+  chart?: ProposalChart;
 }
 
 export type ProposeResult =
@@ -63,6 +67,34 @@ function isProposal(raw: unknown): raw is TodoProposal {
     typeof r.proposedAt === "number" &&
     Number.isFinite(r.proposedAt)
   );
+}
+
+function isProposalLink(raw: unknown): raw is ProposalLink {
+  return (
+    isRecord(raw) &&
+    typeof raw.text === "string" &&
+    isLinkKind(raw.kind) &&
+    (raw.direction === null ||
+      raw.direction === "after" ||
+      raw.direction === "before") &&
+    typeof raw.why === "string"
+  );
+}
+
+function isProposalChart(raw: unknown): raw is ProposalChart {
+  return (
+    isRecord(raw) &&
+    typeof raw.title === "string" &&
+    isTaskSize(raw.size) &&
+    Array.isArray(raw.links) &&
+    raw.links.every(isProposalLink)
+  );
+}
+
+// the chart only decorates the task, so a damaged one never costs the proposal
+function dropBadChart(proposal: TodoProposal): TodoProposal {
+  const { chart, ...rest } = proposal;
+  return isProposalChart(chart) ? proposal : rest;
 }
 
 function isRejected(raw: unknown): raw is RejectedEntry {
@@ -140,7 +172,7 @@ export function createProposalStore(
       moveAside();
       return;
     }
-    proposals = root.proposals.filter(isProposal);
+    proposals = root.proposals.filter(isProposal).map(dropBadChart);
     rejected = root.rejected.filter(isRejected);
   }
 
@@ -259,6 +291,7 @@ export function createProposalStore(
         tab: input.tab,
         text: clean,
         proposedAt: currentNow,
+        ...(input.chart && { chart: input.chart }),
       };
       const err = persist([...proposals, proposal], rejected, currentNow);
       if (err) {

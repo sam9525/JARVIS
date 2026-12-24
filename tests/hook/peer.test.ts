@@ -269,6 +269,19 @@ describe("peer.mjs", () => {
     );
   });
 
+  it("jarvis_todo_add passes title, size and links to the app", async () => {
+    const { seen, port } = await startStub({ ok: true, id: "p-1" });
+    const request = startPeer(port, "sess-7", "tok-secret");
+    const args = {
+      text: "Clean up old flag",
+      title: "Flag",
+      size: "low",
+      links: [{ task: "Fix ring", kind: "same-code", why: "same file" }],
+    };
+    await request(call("jarvis_todo_add", args));
+    expect(seen[0].body).toEqual(args);
+  });
+
   it("jarvis_todo_add turns an app refusal into an error result", async () => {
     const { port } = await startStub({ ok: false, error: "already proposed" });
     const request = startPeer(port, "sess-7", "tok-secret");

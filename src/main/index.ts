@@ -182,6 +182,8 @@ import { createTodoStore, fileTodoIO, parseTodos } from "./todos";
 import { createProposalStore, proposalsPath } from "./todo-proposals";
 import { chartPath, createChartStore } from "./todo-chart";
 import { parseChartInput } from "./chart-input";
+import { parseProposalChart } from "./proposal-chart";
+import { projectOpenTodos } from "./project-todos";
 import { startOrder } from "./start-order";
 import { countedTabs } from "./tab-limit";
 import { lineChanges } from "./git-diff";
@@ -212,13 +214,13 @@ import type {
   StatusEvent,
   TurnEnd,
   StatusLineView,
-  Todo,
   TodoOp,
   TodoOpResult,
+  ProposalChart,
+  TodoProposal,
   VaultGraph,
   Workspace,
 } from "../shared/types";
-import { projectKey } from "../shared/types";
 
 if (started) app.quit();
 
@@ -699,14 +701,17 @@ app.whenReady().then(async () => {
     async (_e, id: unknown, accept: unknown): Promise<TodoOpResult> => {
       if (typeof id !== "string" || typeof accept !== "boolean")
         return { ok: false, error: "malformed answer" };
+      let accepted: { proposal: TodoProposal; project: string } | undefined;
       const result = accept
         ? await proposalStore.accept(id, async (p) => {
+            const project =
+              workspaces.find((w) => w.id === p.workspaceId)?.name ??
+              p.workspace;
+            accepted = { proposal: p, project };
             const added = await todoStore.apply({
               kind: "add",
               text: p.text,
-              project:
-                workspaces.find((w) => w.id === p.workspaceId)?.name ??
-                p.workspace,
+              project,
               unique: true,
             });
             return !added.ok && added.error === "duplicate"
@@ -716,6 +721,13 @@ app.whenReady().then(async () => {
         : proposalStore.reject(id);
       if (accept && result.ok) publishTodos();
       send("todo-proposals", proposalStore.list(), []);
+      if (result.ok && accepted?.proposal.chart) {
+        await chartAcceptedTask(
+          accepted.project,
+          accepted.proposal.text,
+          accepted.proposal.chart,
+        );
+      }
       return result;
     },
   );
@@ -727,6 +739,22 @@ app.whenReady().then(async () => {
       send("todo-chart", chartStore.all());
     } catch (err) {
       console.error("reading the task chart failed:", err);
+    }
+  };
+  // the task is already saved, so a chart failure never fails the answer
+  const chartAcceptedTask = async (
+    project: string,
+    text: string,
+    info: ProposalChart,
+  ): Promise<void> => {
+    try {
+      const saved = await todoStore.read((list) =>
+        chartStore.addTask(project, text, info, list.todos),
+      );
+      if (saved.ok) publishChart();
+      else console.error("adding to the task chart failed:", saved.error);
+    } catch (err) {
+      console.error("adding to the task chart failed:", err);
     }
   };
   ipcMain.handle("get-todo-chart", () => {
@@ -1373,15 +1401,6 @@ app.whenReady().then(async () => {
       };
     return { ok: true as const, ws, info };
   };
-  const openTodosOf = (ws: Workspace, todos: Todo[]): Todo[] => {
-    const project = projectKey(ws.name).toLowerCase();
-    return todos.filter(
-      (t) =>
-        !t.done &&
-        t.project !== null &&
-        projectKey(t.project).toLowerCase() === project,
-    );
-  };
   startListener(
     Number(process.env.JARVIS_PORT ?? DEFAULT_PORT),
     listenerSinks.onEvent,
@@ -1458,12 +1477,23 @@ app.whenReady().then(async () => {
       const own = siblings.find((s) => s.key === key);
       const tab = own ? shownName(own, siblings) : info.label;
       try {
-        const result = await todoStore.read((list) =>
-          proposalStore.propose(
-            { workspaceId: ws.id, workspace: ws.name, tab, text: input.text },
+        const result = await todoStore.read((list) => {
+          const parsed = parseProposalChart(
+            input,
+            projectOpenTodos(ws.name, list.todos),
+          );
+          if (!parsed.ok) return parsed;
+          return proposalStore.propose(
+            {
+              workspaceId: ws.id,
+              workspace: ws.name,
+              tab,
+              text: input.text,
+              chart: parsed.chart,
+            },
             list.todos,
-          ),
-        );
+          );
+        });
         if (!result.ok) return result;
         send("todo-proposals", proposalStore.list(), [result.proposal.id]);
         return { ok: true, id: result.proposal.id };
@@ -1489,7 +1519,7 @@ app.whenReady().then(async () => {
         // the caller's own tab takes one of the places
         const freeTabs = Math.max(0, maxTabs - 1 - others.length);
         const result = await todoStore.read((list) => {
-          const open = openTodosOf(ws, list.todos);
+          const open = projectOpenTodos(ws.name, list.todos);
           const parsed = parseChartInput(input, open);
           if (!parsed.ok) return parsed;
           const saved = chartStore.save(ws.name, parsed.chart, list.todos);

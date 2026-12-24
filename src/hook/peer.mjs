@@ -130,13 +130,46 @@ const TOOLS = [
       "Propose a follow-up task you found that is outside your current job, " +
       "written from what you know of the code. Never propose your current " +
       "task. Leave out the @project and the date — the app adds them. The " +
-      "user approves it in the app, so do not ask them about it.",
+      "user approves it in the app, so do not ask them about it. When you " +
+      "have read the code, give title and size too, and links to open tasks " +
+      "that change the same code or must come first or later.",
     inputSchema: {
       type: "object",
       properties: {
         text: {
           type: "string",
-          description: "Short task description without @project or date.",
+          description:
+            "State the problem and the fix, up to 1000 characters, without " +
+            "@project or date.",
+        },
+        title: {
+          type: "string",
+          description: "A short title; give it together with size.",
+        },
+        size: { type: "string", enum: ["low", "mid", "hard"] },
+        links: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              task: {
+                type: "string",
+                description:
+                  "The start of an open task's text from TODO.md, enough to " +
+                  "match one task.",
+              },
+              kind: { type: "string", enum: ["same-code", "waits"] },
+              direction: {
+                type: "string",
+                enum: ["after", "before"],
+                description:
+                  'Needed for "waits": whether the new task comes after or ' +
+                  "before that task.",
+              },
+              why: { type: "string", description: "One short reason." },
+            },
+            required: ["task", "kind", "why"],
+          },
         },
       },
       required: ["text"],
@@ -289,7 +322,12 @@ async function callTool(name, args) {
     if (name === "jarvis_todo_add")
       return await call(
         "/todo/propose",
-        { text: args?.text },
+        {
+          text: args?.text,
+          title: args?.title,
+          size: args?.size,
+          links: args?.links,
+        },
         15000,
         "jarvis_todo_add failed",
         {

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isRecord } from "./chart-fields";
+import { projectOpenTodos } from "./project-todos";
 import type { ProposalStoreFs } from "./todo-proposals";
 import { normalizeTaskText } from "../shared/task-text";
 import {
@@ -27,10 +29,6 @@ const defaultFs: ProposalStoreFs = {
   renameSync,
   rmSync,
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isChartGroup(value: unknown): value is ChartGroup {
   return (
@@ -69,16 +67,6 @@ function isProjectChart(value: unknown): value is ProjectChart {
     value.tasks.every(isChartTask) &&
     Array.isArray(value.links) &&
     value.links.every(isChartLink)
-  );
-}
-
-function projectOpenTodos(project: string, todos: Todo[]): Todo[] {
-  const key = projectKey(project).toLowerCase();
-  return todos.filter(
-    (todo) =>
-      !todo.done &&
-      todo.project !== null &&
-      projectKey(todo.project).toLowerCase() === key,
   );
 }
 
