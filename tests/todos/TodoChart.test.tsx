@@ -285,6 +285,7 @@ describe("TodoChart", () => {
       expect(dimmed()).toEqual([false, true, false, true]);
       expect(withClass("border-accent")).toEqual([true, false, true, false]);
       expect(withClass("bg-accent/10")).toEqual([false, false, true, false]);
+      expect(withClass("hover:bg-edge/30")).toEqual([true, true, false, true]);
       // the lit line paints last, above the dim one
       expect(strokes()).toEqual(["stroke-ink-dim", "stroke-accent"]);
       expect(arrows()).toEqual(["fill-ink-dim", "fill-accent"]);
@@ -321,6 +322,7 @@ describe("TodoChart", () => {
 
     expect(c.hasAttribute("role")).toBe(false);
     expect(c.hasAttribute("tabindex")).toBe(false);
+    expect(withClass("hover:bg-edge/30")).toEqual([true, true, false]);
     click(c);
     expect(dimmed()).toEqual([false, false, false]);
   });

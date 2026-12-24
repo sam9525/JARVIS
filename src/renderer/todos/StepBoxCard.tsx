@@ -56,7 +56,7 @@ export default function StepBoxCard({
         onSelect
           ? "cursor-pointer focus-visible:border-accent focus-visible:outline-none"
           : ""
-      }`}
+      } ${onSelect && state !== "selected" ? "hover:bg-edge/30" : ""}`}
     >
       {box.heading !== null && (
         <div
