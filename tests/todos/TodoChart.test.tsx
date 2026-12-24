@@ -176,7 +176,9 @@ describe("TodoChart", () => {
       colors: { JARVIS: "#8b7cf6", AeroGraph: "#7cc6fe" },
     });
 
-    expect($('[data-testid="chart-why"]')).toBeNull();
+    expect($('[data-testid="chart-why"]')?.textContent).toBe(
+      "Click a task to see why its lines are there.",
+    );
 
     // Click Alpha -> selects Alpha, lights Beta, dims Gamma and other projects
     act(() => rows()[0].click());
@@ -203,7 +205,9 @@ describe("TodoChart", () => {
     expect(rows()[0].getAttribute("aria-pressed")).toBe("false");
     expect(rows()[2].classList.contains("opacity-60")).toBe(false);
     expect(rows()[3].classList.contains("opacity-60")).toBe(false);
-    expect($('[data-testid="chart-why"]')).toBeNull();
+    expect($('[data-testid="chart-why"]')?.textContent).toBe(
+      "Click a task to see why its lines are there.",
+    );
 
     // Enter selects as well
     act(() => {

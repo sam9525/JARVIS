@@ -324,7 +324,7 @@ export default function TodoPanel({
       <div className="relative min-h-0 flex-1">
         <div className="h-full overflow-y-auto">
           <div ref={content} style={{ paddingBottom: NEW_BUTTON_CLEARANCE_PX }}>
-            {/* above the chart rows, which are positioned and would paint over it */}
+            {/* above the chart's lines, which are positioned and would paint over it */}
             <div className="sticky top-0 z-10 flex justify-end bg-panel px-2 py-1">
               <Segmented<View>
                 options={VIEWS}

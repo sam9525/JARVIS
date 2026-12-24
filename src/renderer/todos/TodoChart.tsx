@@ -245,22 +245,28 @@ export default function TodoChart({
         );
       })}
 
-      {/* the right padding clears the panel's "+" button, which floats there */}
-      {activeSelection && (
-        <div
-          data-testid="chart-why"
-          className="sticky bottom-0 border-t border-edge bg-panel py-2 pr-12 pl-3 text-[11px] text-ink-muted"
-        >
-          <span className="font-semibold text-ink">
-            {activeSelection.row.title}:
-          </span>{" "}
-          {activeSelection.lines.length > 0
-            ? activeSelection.lines.map((line) => line.why).join(" ")
-            : activeSelection.row.size !== null
-              ? "No line to another open task."
-              : "Not sized yet. The next session that reads the code for this project places it."}
-        </div>
-      )}
+      {/* Always there with room for two lines, so a selection does not resize
+          the panel between the two clicks of a double click. The right padding
+          clears the panel's "+" button, which floats there. */}
+      <div
+        data-testid="chart-why"
+        className="sticky bottom-0 min-h-[52px] border-t border-edge bg-panel py-2 pr-12 pl-3 text-[11px] text-ink-muted"
+      >
+        {activeSelection ? (
+          <>
+            <span className="font-semibold text-ink">
+              {activeSelection.row.title}:
+            </span>{" "}
+            {activeSelection.lines.length > 0
+              ? activeSelection.lines.map((line) => line.why).join(" ")
+              : activeSelection.row.size !== null
+                ? "No line to another open task."
+                : "Not sized yet. The next session that reads the code for this project places it."}
+          </>
+        ) : (
+          "Click a task to see why its lines are there."
+        )}
+      </div>
 
       <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-edge px-3 py-2 text-[11px] text-ink-muted">
         <span className="inline-flex items-center gap-1.5">
