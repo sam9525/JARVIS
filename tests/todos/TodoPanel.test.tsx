@@ -629,7 +629,7 @@ describe("TodoPanel chart view", () => {
     render();
     press("Chart");
     act(() => {
-      chartCards()[0].dispatchEvent(
+      $$('[data-testid="chart-task"]')[0].dispatchEvent(
         new MouseEvent("dblclick", { bubbles: true }),
       );
     });

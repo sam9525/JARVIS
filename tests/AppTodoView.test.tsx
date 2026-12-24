@@ -460,6 +460,27 @@ describe("App: the chart's own box", () => {
   });
 
   it("the to-do key closes the chart and blurs a focused card", async () => {
+    (window as any).jarvis.getTodos = () =>
+      Promise.resolve(
+        parseTodos("- [ ] Task A @JARVIS\n- [ ] Task B @JARVIS\n"),
+      );
+    const task = (text: string, group: string) => ({
+      text,
+      title: text,
+      size: "low" as const,
+      group,
+    });
+    const chart: TodoChart = {
+      jarvis: {
+        groups: [
+          { label: "a", reason: "r" },
+          { label: "b", reason: "r" },
+        ],
+        tasks: [task("Task A", "a"), task("Task B", "b")],
+        links: [{ from: "Task A", to: "Task B", kind: "same-code", why: "w" }],
+      },
+    };
+    (window as any).jarvis.getTodoChart = () => Promise.resolve(chart);
     await open();
     await press("Chart");
     expect($("panel-todo-chart")).not.toBeNull();
