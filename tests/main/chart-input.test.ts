@@ -316,6 +316,24 @@ describe("parseChartInput", () => {
             {
               label: "ring",
               reason: "ok",
+              tasks: [{ task: "Fix the ring", title: "a*b", size: "low" }],
+            },
+          ],
+        },
+        SAMPLE_TODOS,
+      ),
+    ).toEqual({
+      ok: false,
+      error: "a title cannot contain *",
+    });
+
+    expect(
+      parseChartInput(
+        {
+          groups: [
+            {
+              label: "ring",
+              reason: "ok",
               tasks: [
                 { task: "Fix the ring", title: "Ring snap", size: "low" },
                 { task: "Add ring", title: "Ring snap", size: "low" },

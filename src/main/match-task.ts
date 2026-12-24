@@ -1,4 +1,4 @@
-import { cleanText, normalizeTaskText } from "../shared/task-text";
+import { cleanText, normalizeTaskText, splitTitle } from "../shared/task-text";
 import type { Todo } from "../shared/types";
 
 export function matchTask(
@@ -8,8 +8,9 @@ export function matchTask(
   if (typeof start !== "string") {
     return { ok: false, error: "task must be the start of a task's text" };
   }
-  const label = cleanText(start);
-  const needle = normalizeTaskText(start);
+  // A caller may copy a whole line's title along with the start of its text.
+  const label = splitTitle(cleanText(start)).text;
+  const needle = normalizeTaskText(label);
   if (!needle) {
     return { ok: false, error: "task must be the start of a task's text" };
   }

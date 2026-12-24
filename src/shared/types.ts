@@ -284,6 +284,8 @@ export interface Todo {
   done: boolean;
   /** `[/]`: the agent is on it. Never true together with `done`. */
   working: boolean;
+  title: string | null;
+  /** The task without its title: what tasks are matched by. */
   text: string;
   project: string | null;
   created: string | null;
@@ -302,13 +304,21 @@ export type TodoOp =
       kind: "edit";
       line: number;
       raw: string;
+      /** Absent keeps the line's title; null or blank removes it. */
+      title?: string | null;
       text: string;
       project: string | null;
     }
   | { kind: "work"; line: number; raw: string }
   | { kind: "delete"; line: number; raw: string }
   | { kind: "check"; line: number; raw: string }
-  | { kind: "add"; text: string; project: string | null; unique?: boolean }
+  | {
+      kind: "add";
+      title?: string | null;
+      text: string;
+      project: string | null;
+      unique?: boolean;
+    }
   | { kind: "move"; line: number; raw: string; toLine: number; toRaw: string };
 
 export type TodoOpResult = { ok: true } | { ok: false; error: string };

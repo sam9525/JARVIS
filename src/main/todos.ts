@@ -7,7 +7,13 @@ import {
   type TodoOp,
   type TodoOpResult,
 } from "../shared/types";
-import { cleanText, normalizeTaskText } from "../shared/task-text";
+import {
+  cleanText,
+  normalizeTaskText,
+  splitTitle,
+  TITLE_IN_TEXT,
+} from "../shared/task-text";
+import { checkTitle, type Checked } from "./chart-fields";
 
 const TASK = /^- \[([ xX/])\] (.*)$/;
 const CHECK = /^ {2}- \[([ xX])\] (.*)$/;
@@ -56,14 +62,15 @@ export function parseLine(raw: string, line: number): Todo | null {
     project = p[1];
     rest = rest.slice(0, p.index);
   }
-  const text = rest.trim();
-  if (!text) return null;
+  if (!rest.trim()) return null;
+  const { title, text } = splitTitle(rest.trim());
   const working = m[1] === "/";
   return {
     line,
     raw,
     done: m[1] !== " " && !working,
     working,
+    title,
     text,
     project,
     created,
@@ -109,6 +116,7 @@ export function parseTodos(file: string): TodoList {
 export function formatLine(t: {
   done: boolean;
   working?: boolean;
+  title?: string | null;
   text: string;
   project: string | null;
   created: string | null;
@@ -117,6 +125,7 @@ export function formatLine(t: {
     "- [" +
     (t.done ? "x" : t.working ? "/" : " ") +
     "] " +
+    (t.title ? "**" + t.title + "** " : "") +
     t.text +
     (t.project ? " @" + projectKey(t.project) : "") +
     (t.created ? " " + t.created : "")
@@ -131,9 +140,21 @@ const sameProject = (a: string | null, b: string | null): boolean =>
 const UNREADABLE = "text cannot end in @word or a date";
 
 // A trailing @word or date in the text would parse back as the project or
-// the created date, so the panel would write a task it then reads differently.
-function readsBack(row: string, text: string): boolean {
-  return parseLine(row, 0)?.text === text;
+// the created date, and a leading bold run as the title, so the panel would
+// write a task it then reads differently.
+function readsBack(row: string, title: string | null, text: string): boolean {
+  const task = parseLine(row, 0);
+  return task?.title === title && task.text === text;
+}
+
+const unreadable = (title: string | null, text: string): ApplyResult => ({
+  ok: false,
+  error: !title && splitTitle(text).title ? TITLE_IN_TEXT : UNREADABLE,
+});
+
+function cleanTitle(value: string | null | undefined): Checked<string | null> {
+  const title = cleanText(value ?? "");
+  return title ? checkTitle(title) : { ok: true, value: null };
 }
 
 // Index after the last check line directly below the task line.
@@ -172,13 +193,17 @@ export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
   if (op.kind === "add") {
     const text = cleanText(op.text);
     if (!text) return { ok: false, error: "empty task" };
+    const title = cleanTitle(op.title);
+    if (!title.ok) return title;
     const row = formatLine({
       done: false,
+      title: title.value,
       text,
       project: op.project,
       created: today,
     });
-    if (!readsBack(row, text)) return { ok: false, error: UNREADABLE };
+    if (!readsBack(row, title.value, text))
+      return unreadable(title.value, text);
     if (op.unique) {
       const want = normalizeTaskText(text);
       const duplicate = lines.some((raw, i) => {
@@ -221,8 +246,20 @@ export function applyOp(file: string, op: TodoOp, today: string): ApplyResult {
   } else if (op.kind === "edit") {
     const text = cleanText(op.text);
     if (!text) return { ok: false, error: "empty task" };
-    const row = formatLine({ ...current, text, project: op.project });
-    if (!readsBack(row, text)) return { ok: false, error: UNREADABLE };
+    // A title read from the file may break the writing rule; it is kept as is.
+    const title: Checked<string | null> =
+      op.title === undefined
+        ? { ok: true, value: current.title }
+        : cleanTitle(op.title);
+    if (!title.ok) return title;
+    const row = formatLine({
+      ...current,
+      title: title.value,
+      text,
+      project: op.project,
+    });
+    if (!readsBack(row, title.value, text))
+      return unreadable(title.value, text);
     lines[op.line] = row;
   } else {
     if (lines[op.toLine] !== op.toRaw) return { ok: false, error: "stale" };

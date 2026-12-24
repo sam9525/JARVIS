@@ -4,12 +4,14 @@ import path from "node:path";
 import { promises as fs } from "node:fs";
 import {
   applyOp,
+  type ApplyResult,
   createTodoStore,
   fileTodoIO,
   formatLine,
   parseLine,
   parseTodos,
 } from "../../src/main/todos";
+import { TITLE_IN_TEXT } from "../../src/shared/task-text";
 
 const TODAY = "2026-09-27";
 
@@ -22,6 +24,7 @@ describe("parseLine", () => {
       working: false,
       text: "Fix the ring snap",
       project: "JARVIS",
+      title: null,
       created: "2026-09-27",
       checks: [],
     });
@@ -31,6 +34,7 @@ describe("parseLine", () => {
     expect(parseLine("- [x] Call the bank", 0)).toMatchObject({
       done: true,
       project: null,
+      title: null,
       created: null,
     });
     expect(parseLine("- [X] Call the bank", 0)?.done).toBe(true);
@@ -39,6 +43,7 @@ describe("parseLine", () => {
   it("keeps a date the user typed inside the text", () => {
     expect(parseLine("- [ ] Pay rent 2026-10-01 2026-09-27", 0)).toMatchObject({
       text: "Pay rent 2026-10-01",
+      title: null,
       created: "2026-09-27",
     });
   });
@@ -121,6 +126,7 @@ describe("formatLine", () => {
         done: false,
         text: "Ship",
         project: "my app",
+        title: null,
         created: TODAY,
       }),
     ).toBe("- [ ] Ship @my-app 2026-09-27");
@@ -427,6 +433,7 @@ describe("working mark", () => {
         working: true,
         text: "a",
         project: "JARVIS",
+        title: null,
         created: "2026-10-24",
       }),
     ).toBe("- [/] a @JARVIS 2026-10-24");
@@ -658,6 +665,7 @@ describe("unique add", () => {
     expect(parseTodos(r.file).todos.at(-1)).toMatchObject({
       text: "New task",
       project: "JARVIS",
+      title: null,
       created: "2026-12-07",
     });
   });
@@ -711,5 +719,128 @@ describe("store.read", () => {
       await store.apply({ kind: "add", text: "After error", project: null }),
     ).toEqual({ ok: true });
     expect(await store.read((list) => list.todos.length)).toBe(1);
+  });
+});
+
+describe("titles", () => {
+  const LINE = "- [ ] **Fix ring** The ring snaps @JARVIS 2026-12-24";
+  const FILE = LINE + "\n- [ ] other @JARVIS 2026-12-24\n";
+  const line0 = (r: ApplyResult) => (r.ok ? r.file.split("\n")[0] : r.error);
+
+  it("reads the title apart from the text", () => {
+    expect(parseLine(LINE, 0)).toMatchObject({
+      title: "Fix ring",
+      text: "The ring snaps",
+      project: "JARVIS",
+    });
+  });
+
+  it("reads a line without a title as before", () => {
+    expect(parseLine("- [ ] Plain @JARVIS", 0)).toMatchObject({
+      title: null,
+      text: "Plain",
+    });
+  });
+
+  it("toggle, work and move keep the title", () => {
+    const at = { line: 0, raw: LINE };
+    expect(line0(applyOp(FILE, { kind: "toggle", ...at }, "2026-12-24"))).toBe(
+      LINE.replace("[ ]", "[x]"),
+    );
+    expect(line0(applyOp(FILE, { kind: "work", ...at }, "2026-12-24"))).toBe(
+      LINE.replace("[ ]", "[/]"),
+    );
+    const moved = applyOp(
+      FILE,
+      {
+        kind: "move",
+        ...at,
+        toLine: 1,
+        toRaw: "- [ ] other @JARVIS 2026-12-24",
+      },
+      "2026-12-24",
+    );
+    expect(moved.ok && moved.file.split("\n")[1]).toBe(LINE);
+  });
+
+  it("add writes a title, cleaned", () => {
+    const added = applyOp(
+      "",
+      {
+        kind: "add",
+        title: " Fix  ring ",
+        text: "The ring snaps",
+        project: "JARVIS",
+      },
+      "2026-12-24",
+    );
+    expect(line0(added)).toBe(LINE);
+  });
+
+  it("edit without a title keeps it, null or blank removes it, a new one replaces it", () => {
+    const edit = (title?: string | null) =>
+      line0(
+        applyOp(
+          FILE,
+          {
+            kind: "edit",
+            line: 0,
+            raw: LINE,
+            text: "New text",
+            project: "JARVIS",
+            ...(title === undefined ? {} : { title }),
+          },
+          "2026-12-24",
+        ),
+      );
+    expect(edit()).toBe("- [ ] **Fix ring** New text @JARVIS 2026-12-24");
+    expect(edit(null)).toBe("- [ ] New text @JARVIS 2026-12-24");
+    expect(edit("  ")).toBe("- [ ] New text @JARVIS 2026-12-24");
+    expect(edit("Ring")).toBe("- [ ] **Ring** New text @JARVIS 2026-12-24");
+  });
+
+  it("an edit of the text keeps a title over 60 characters", () => {
+    const raw = `- [ ] **${"x".repeat(80)}** a @JARVIS`;
+    const edited = applyOp(
+      raw + "\n",
+      { kind: "edit", line: 0, raw, text: "b", project: "JARVIS" },
+      "2026-12-24",
+    );
+    expect(line0(edited)).toBe(`- [ ] **${"x".repeat(80)}** b @JARVIS`);
+  });
+
+  it("refuses a bad title and a title inside the text", () => {
+    const add = (title: string | null, text: string) =>
+      applyOp("", { kind: "add", title, text, project: null }, "2026-12-24");
+    expect(add("x".repeat(61), "a")).toEqual({
+      ok: false,
+      error: "a title must be 1 to 60 characters",
+    });
+    expect(add("a*b", "a")).toEqual({
+      ok: false,
+      error: "a title cannot contain *",
+    });
+    expect(add(null, "**T** a")).toEqual({ ok: false, error: TITLE_IN_TEXT });
+  });
+
+  it("a duplicate is found by text alone", () => {
+    const added = applyOp(
+      FILE,
+      {
+        kind: "add",
+        title: "Other",
+        text: "the ring snaps",
+        project: "JARVIS",
+        unique: true,
+      },
+      "2026-12-24",
+    );
+    expect(added).toEqual({ ok: false, error: "duplicate" });
+  });
+
+  it("reads a title in a CRLF file with a byte order mark", () => {
+    expect(parseTodos("\uFEFF" + LINE + "\r\n").todos[0].title).toBe(
+      "Fix ring",
+    );
   });
 });

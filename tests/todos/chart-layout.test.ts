@@ -9,6 +9,7 @@ const todo = (line: number, text: string, working = false): Todo => ({
   working,
   text,
   project: "JARVIS",
+  title: null,
   created: null,
   checks: [],
 });

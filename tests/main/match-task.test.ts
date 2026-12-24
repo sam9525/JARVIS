@@ -64,4 +64,15 @@ describe("matchTask", () => {
       error: "task must be the start of a task's text",
     });
   });
+
+  it("ignores a title copied in front of the text", () => {
+    const tasks = parseTodos(
+      "- [ ] **Fix ring** The ring snaps @JARVIS\n",
+    ).todos;
+
+    expect(matchTask("  **Fix ring** The ring", tasks)).toEqual({
+      ok: true,
+      text: "The ring snaps",
+    });
+  });
 });

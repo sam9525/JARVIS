@@ -25,8 +25,13 @@ function checkText(value: unknown, what: string, max: number): Checked<string> {
     : { ok: false, error: `${what} must be 1 to ${max} characters` };
 }
 
-export const checkTitle = (value: unknown): Checked<string> =>
-  checkText(value, "a title", MAX_TITLE_LENGTH);
+// A `*` would end the bold marks a TODO.md line keeps its title in.
+export function checkTitle(value: unknown): Checked<string> {
+  const checked = checkText(value, "a title", MAX_TITLE_LENGTH);
+  return checked.ok && checked.value.includes("*")
+    ? { ok: false, error: "a title cannot contain *" }
+    : checked;
+}
 
 export const checkReason = (value: unknown, what: string): Checked<string> =>
   checkText(value, what, MAX_REASON_LENGTH);
