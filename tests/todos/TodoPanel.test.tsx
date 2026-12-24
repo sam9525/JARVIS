@@ -71,6 +71,57 @@ const $ = (sel: string) => container.querySelector(sel) as HTMLElement;
 const $$ = (sel: string) =>
   [...container.querySelectorAll(sel)] as HTMLElement[];
 const rows = () => $$('[data-testid="todo-row"]');
+describe("TodoPanel titles", () => {
+  const mount = (file: string, chart = {}) =>
+    act(() =>
+      root.render(
+        <TodoPanel
+          list={parseTodos(file)}
+          projects={["JARVIS"]}
+          onOp={ok()}
+          onNew={onNew}
+          onEdit={onEdit}
+          chart={chart}
+        />,
+      ),
+    );
+  const title = () => $('[data-testid="todo-title"]');
+  const text = () => $('[data-testid="todo-text"]');
+
+  it("shows a title over the full text and labels the box with the text", () => {
+    mount("- [ ] **Ring** Fix the ring snap @JARVIS\n");
+    expect(title().textContent).toBe("Ring");
+    expect(text().textContent).toBe("Fix the ring snap");
+    expect($('input[type="checkbox"]').getAttribute("aria-label")).toBe(
+      "Done: Fix the ring snap",
+    );
+  });
+
+  it("shows only the text of a task with no title", () => {
+    mount("- [ ] Fix the ring snap @JARVIS\n");
+    expect(title()).toBeNull();
+    expect(text().textContent).toBe("Fix the ring snap");
+  });
+
+  it("takes a title from the chart", () => {
+    mount("- [ ] Fix the ring snap @JARVIS\n", {
+      jarvis: {
+        groups: [],
+        tasks: [
+          {
+            text: "Fix the ring snap",
+            title: "Ring snap",
+            size: "low",
+            group: null,
+          },
+        ],
+        links: [],
+      },
+    });
+    expect(title().textContent).toBe("Ring snap");
+  });
+});
+
 describe("TodoPanel content height", () => {
   // jsdom lays nothing out: a section is 10px plus 20px per row
   beforeEach(() => {

@@ -87,6 +87,7 @@ import { nextViewState } from "./todos/view-geometry";
 import { nextAskState } from "./ui/ask-geometry";
 import AutoAnswerToggle from "./ui/AutoAnswerToggle";
 import TodoView from "./todos/TodoView";
+import { taskTitle } from "./todos/task-title";
 import { todosGrew } from "./todos/todo-growth";
 import { proposalLine } from "./todos/proposal-line";
 import { ENTER_MS, runMs, useBootStage } from "./ui/boot-stage";
@@ -2583,6 +2584,13 @@ export default function App() {
         <TodoComposer
           key={compose.seq}
           request={compose.request}
+          chartTitle={
+            // without the line's own title, so a removed one does not come
+            // back as its placeholder
+            compose.request.mode === "edit"
+              ? taskTitle({ ...compose.request.todo, title: null }, todoChart)
+              : null
+          }
           projects={todoProjects}
           colors={todoColors}
           onOp={onTodoOp}
@@ -2615,6 +2623,7 @@ export default function App() {
           <TodoView
             key={taskView.seq}
             todo={taskView.todo}
+            title={taskTitle(taskView.todo, todoChart)}
             project={taskView.project}
             colors={todoColors}
             onOp={onTodoOp}

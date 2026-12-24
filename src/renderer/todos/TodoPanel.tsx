@@ -11,6 +11,7 @@ import {
 import { groupTodos } from "./group-todos";
 import { useContentHeight } from "../ui/use-content-height";
 import { taskAge, type AgeTier } from "./task-age";
+import { taskTitle } from "./task-title";
 import ProposedSection from "./ProposedSection";
 import TodoChart from "./TodoChart";
 import TodoGroupHeader from "./TodoGroupHeader";
@@ -152,6 +153,12 @@ export default function TodoPanel({
     const age = taskAge(t.created, now);
     const lit = editing?.line === t.line && editing.raw === t.raw;
     const checksDone = t.checks.filter((c) => c.done).length;
+    const title = taskTitle(t, chart);
+    const tone = t.done
+      ? "text-ink-dim line-through"
+      : age?.tier === "stale"
+        ? "text-ink-muted"
+        : "text-ink";
     return (
       <li key={t.line}>
         <div
@@ -197,11 +204,29 @@ export default function TodoPanel({
             }
             className="cursor-pointer accent-cyan-400"
           />
-          <span
-            className={`min-w-0 flex-1 truncate ${t.done ? "text-ink-dim line-through" : age?.tier === "stale" ? "text-ink-muted" : "text-ink"}`}
-          >
-            {t.text}
-          </span>
+          {title ? (
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span
+                data-testid="todo-title"
+                className={`truncate font-semibold ${tone}`}
+              >
+                {title}
+              </span>
+              <span
+                data-testid="todo-text"
+                className={`truncate text-[11px] text-ink-dim ${t.done ? "line-through" : ""}`}
+              >
+                {t.text}
+              </span>
+            </span>
+          ) : (
+            <span
+              data-testid="todo-text"
+              className={`min-w-0 flex-1 truncate ${tone}`}
+            >
+              {t.text}
+            </span>
+          )}
           {!t.done && (
             <button
               title={t.working ? "Back to to do" : "Start working"}

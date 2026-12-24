@@ -33,6 +33,7 @@ const button = (label: string) =>
 const render = (
   onOp = vi.fn().mockResolvedValue({ ok: true }),
   shown = todo,
+  title: string | null = null,
 ) => {
   const onEdit = vi.fn();
   const onClose = vi.fn();
@@ -40,6 +41,7 @@ const render = (
     root.render(
       <TodoView
         todo={shown}
+        title={title}
         project="JARVIS"
         colors={{}}
         onOp={onOp}
@@ -58,6 +60,16 @@ describe("TodoView", () => {
     expect(text).toContain("Fix the ring snap");
     expect(text).toContain("JARVIS");
     expect(text).toContain("2026-09-27");
+  });
+
+  it("shows a title above the full text, and none without one", () => {
+    const shown = () =>
+      container.querySelector('[data-testid="todo-view-title"]');
+    render(undefined, todo, "Ring");
+    expect(shown()?.textContent).toBe("Ring");
+    expect(shown()?.nextElementSibling?.textContent).toBe("Fix the ring snap");
+    render(undefined, todo, null);
+    expect(shown()).toBeNull();
   });
 
   it("labels a working task Working", () => {
@@ -97,11 +109,15 @@ describe("TodoView", () => {
   describe("content height", () => {
     let observers: { cb: () => void; disconnect: ReturnType<typeof vi.fn> }[];
     let textHeight: number;
-    const mount = (onContentHeight: (px: number) => void) =>
+    const mount = (
+      onContentHeight: (px: number) => void,
+      title: string | null = null,
+    ) =>
       act(() =>
         root.render(
           <TodoView
             todo={todo}
+            title={title}
             project="JARVIS"
             colors={{}}
             onOp={vi.fn()}
@@ -148,6 +164,14 @@ describe("TodoView", () => {
       mount(report);
       expect(report).toHaveBeenCalledTimes(1);
       expect(report).toHaveBeenCalledWith(174);
+    });
+
+    it("counts the title, and reports again when the title changes", () => {
+      const report = vi.fn();
+      mount(report, "Ring");
+      expect(report).toHaveBeenLastCalledWith(202);
+      mount(report, null);
+      expect(report).toHaveBeenLastCalledWith(174);
     });
 
     it("stays quiet when the observer fires with the same size", () => {

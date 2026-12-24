@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { cleanText } from "../../shared/task-text";
 import type { Todo, TodoOp, TodoOpResult } from "../../shared/types";
 
 const NO_HUE = "#5a7a8a";
@@ -11,17 +12,25 @@ export type ComposeRequest =
 // from the request and never from whatever the last one left behind.
 export default function TodoComposer({
   request,
+  chartTitle,
   projects,
   colors,
   onOp,
   onClose,
 }: {
   request: ComposeRequest;
+  /** shown in an empty title box; an edit never writes it to TODO.md */
+  chartTitle?: string | null;
   projects: string[];
   colors: Record<string, string>;
   onOp(op: TodoOp): Promise<TodoOpResult>;
   onClose(): void;
 }) {
+  const [title, setTitle] = useState(
+    request.mode === "edit" ? (request.todo.title ?? "") : "",
+  );
+  const titleRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(
     request.mode === "edit" ? request.todo.text : "",
   );
@@ -36,22 +45,36 @@ export default function TodoComposer({
       if (request.mode === "edit") onClose();
       return;
     }
+    const typed = cleanText(title);
+    // an untouched title stays out of the op, so the line keeps one that is
+    // longer than the box lets a person type
+    const retitled =
+      request.mode === "edit" && typed !== cleanText(request.todo.title ?? "");
     const op: TodoOp =
       request.mode === "add"
-        ? { kind: "add", text, project: project || null }
+        ? {
+            kind: "add",
+            title: typed || null,
+            text,
+            project: project || null,
+          }
         : {
             kind: "edit",
             line: request.todo.line,
             raw: request.todo.raw,
             text,
             project: project || null,
+            ...(retitled && { title: typed || null }),
           };
     const r = await onOp(op);
     setError(r.ok ? null : `Not saved: ${r.error}`);
     if (!r.ok) return;
     // an add stays open for the next task, keeping the chosen project
-    if (request.mode === "add") setText("");
-    else onClose();
+    if (request.mode === "add") {
+      setTitle("");
+      setText("");
+      titleRef.current?.focus();
+    } else onClose();
   };
 
   // a token that names no workspace still shows, so an edit never silently
@@ -108,8 +131,29 @@ export default function TodoComposer({
       data-testid="todo-composer"
       className="flex h-full flex-col gap-2 px-2.5 pt-2 pb-2.5 text-[12px]"
     >
+      <input
+        ref={titleRef}
+        autoFocus={request.mode === "add"}
+        aria-label="Task title"
+        maxLength={60}
+        placeholder={chartTitle || "Short title (optional)"}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            textRef.current?.focus();
+          }
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+        className="rounded border border-edge bg-abyss px-2 py-1 text-[13px] font-semibold text-ink outline-none placeholder:font-normal placeholder:text-ink-dim focus:border-accent"
+      />
       <textarea
-        autoFocus
+        ref={textRef}
+        autoFocus={request.mode === "edit"}
         aria-label="Task text"
         placeholder="What needs doing?"
         value={text}

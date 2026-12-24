@@ -208,6 +208,34 @@ describe("App: task chart", () => {
   });
 });
 
+describe("App: chart titles", () => {
+  it("shows the chart title in the view and as the composer placeholder", async () => {
+    (window as any).jarvis.onTodoChart = (cb: (c: TodoChart) => void) => {
+      cb({
+        jarvis: {
+          groups: [],
+          tasks: [
+            {
+              text: "Fix the ring snap",
+              title: "Ring snap",
+              size: "low",
+              group: null,
+            },
+          ],
+          links: [],
+        },
+      });
+      return () => undefined;
+    };
+    await openView();
+    expect($("todo-view-title")?.textContent).toBe("Ring snap");
+    await act(async () => button("Edit").click());
+    const box = $("todo-composer")?.querySelector("input") as HTMLInputElement;
+    expect(box.placeholder).toBe("Ring snap");
+    expect(box.value).toBe("");
+  });
+});
+
 describe("App: panel fitting", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

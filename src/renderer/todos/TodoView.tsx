@@ -6,6 +6,7 @@ const NO_HUE = "#5a7a8a";
 /** One task read in full, with the two things you can do to it from here. */
 export default function TodoView({
   todo,
+  title,
   project,
   colors,
   onOp,
@@ -14,6 +15,7 @@ export default function TodoView({
   onContentHeight,
 }: {
   todo: Todo;
+  title: string | null;
   /** "" for Personal */
   project: string;
   colors: Record<string, string>;
@@ -62,7 +64,7 @@ export default function TodoView({
     observer.observe(root);
     observer.observe(text);
     return () => observer.disconnect();
-  }, [todo, error]);
+  }, [todo, title, error]);
 
   const remove = async () => {
     const r = await onOp({ kind: "delete", line: todo.line, raw: todo.raw });
@@ -76,6 +78,14 @@ export default function TodoView({
       data-testid="todo-view"
       className="flex h-full flex-col gap-2 px-2.5 pt-2 pb-2.5 text-[12px]"
     >
+      {title && (
+        <div
+          data-testid="todo-view-title"
+          className={`text-[13px] font-semibold break-words ${todo.done ? "text-ink-dim line-through" : "text-ink"}`}
+        >
+          {title}
+        </div>
+      )}
       <p
         ref={textRef}
         className={`min-h-0 flex-1 overflow-y-auto text-[13px] leading-normal break-words whitespace-pre-wrap ${todo.done ? "text-ink-dim line-through" : "text-ink"}`}
