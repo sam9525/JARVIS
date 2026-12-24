@@ -537,13 +537,15 @@ describe("layoutMap", () => {
     const links: ChartLink[] = [];
     let kindIdx = 0;
     for (let i = 0; i < groupedCount; i += 1) {
-      for (const delta of [1, 3, 4, 7]) {
+      for (const delta of [1, 2, 3, 4, 7]) {
         if (i + delta >= groupedCount) continue;
+        // every other link runs backwards, for right-to-left routes
+        const [a, b] = kindIdx % 2 === 0 ? [i, i + delta] : [i + delta, i];
         links.push({
-          from: `Task ${i}`,
-          to: `Task ${i + delta}`,
-          kind: kindIdx % 2 === 0 ? "waits" : "same-code",
-          why: `${i}->${i + delta}`,
+          from: `Task ${a}`,
+          to: `Task ${b}`,
+          kind: kindIdx % 3 === 0 ? "waits" : "same-code",
+          why: `${a}->${b}`,
         });
         kindIdx += 1;
       }
@@ -552,6 +554,20 @@ describe("layoutMap", () => {
     const layout = layoutMap(todos, { groups, tasks, links });
 
     expect(layout.lines.length).toBe(links.length);
+
+    // above 9 lines on a card side the ports are closer and lines can touch
+    const perSide = new Map<string, number>();
+    for (const line of layout.lines) {
+      for (const [index, end, next] of [
+        [line.from, line.points[0], line.points[1]],
+        [line.to, line.points.at(-1)!, line.points.at(-2)!],
+      ] as const) {
+        if (end[1] !== next[1]) continue;
+        const side = `${index}:${end[0] === layout.cards[index].x ? "l" : "r"}`;
+        perSide.set(side, (perSide.get(side) ?? 0) + 1);
+      }
+    }
+    expect(Math.max(...perSide.values())).toBeLessThanOrEqual(9);
 
     const allSegments = layout.lines.map((line) => segments(line));
     for (let i = 0; i < allSegments.length; i += 1) {

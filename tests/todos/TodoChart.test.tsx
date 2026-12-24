@@ -307,6 +307,52 @@ describe("TodoChart", () => {
     expect(same.polygons).toHaveLength(0);
   });
 
+  it("points a right and a left arrow at the end of their lines", () => {
+    const list = parseTodos(
+      "- [ ] First task @JARVIS\n- [ ] Second task @JARVIS\n",
+    );
+    const column = (label: string) => ({ label, reason: "r" });
+    const task = (text: string, group: string) => ({
+      text,
+      title: text,
+      size: "low" as const,
+      group,
+    });
+    const draw = (from: string, to: string) => {
+      const chart: TodoChartData = {
+        jarvis: {
+          groups: [column("a"), column("b")],
+          tasks: [task("First task", "a"), task("Second task", "b")],
+          links: [{ from, to, kind: "waits", why: "w" }],
+        },
+      };
+      renderChart(list.todos, chart);
+      const [line] = layoutMap(list.todos, chart.jarvis).lines;
+      const [x, y] = line.points[line.points.length - 1];
+      return {
+        arrow: line.arrow,
+        x,
+        y,
+        points: $("svg polygon")!.getAttribute("points"),
+      };
+    };
+
+    const right = draw("First task", "Second task");
+    expect(right.arrow).toBe("right");
+    expect(right.points).toBe(
+      `${right.x - 6},${right.y - 4} ${right.x},${right.y} ${right.x - 6},${right.y + 4}`,
+    );
+
+    const left = draw("Second task", "First task");
+    expect(left.arrow).toBe("left");
+    expect(left.points).toBe(
+      `${left.x + 6},${left.y - 4} ${left.x},${left.y} ${left.x + 6},${left.y + 4}`,
+    );
+    expect($("svg polygon")!.getAttribute("class")).toBe("fill-ink-dim");
+    click(cards()[0]);
+    expect($("svg polygon")!.getAttribute("class")).toBe("fill-accent");
+  });
+
   it("puts the full text and each link's reason in the tooltip", () => {
     const list = parseTodos(
       "- [ ] Full text @JARVIS\n" +

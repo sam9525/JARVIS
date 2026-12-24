@@ -102,6 +102,7 @@ function portY(
   n: number,
   side: "left" | "right",
 ): number {
+  // above 9 lines on a side the ports are closer, so two lines can touch
   const step = n > 9 ? 48 / (n - 1) : 6;
   const center = n > 9 ? (n - 1) / 2 : Math.floor((n - 1) / 2);
   // The 3 px shift keeps opposite-side ports in the same row on distinct y lines.
@@ -476,7 +477,11 @@ export function layoutMap(
     return laneX(g, k);
   };
 
-  const lines: MapLine[] = resolved.map((link, linkIndex) => {
+  // A reversed line is the forward line read backwards.
+  const routeLink = (
+    link: ResolvedLink,
+    linkIndex: number,
+  ): Pick<MapLine, "points" | "arrow"> => {
     const fromCard = cards[link.from];
     const toCard = cards[link.to];
 
@@ -485,30 +490,14 @@ export function layoutMap(
       const siblings = directPairs.get(pairKey) ?? [linkIndex];
       const i = siblings.indexOf(linkIndex);
       const x = fromCard.x + CARD_W / 2 + 12 * (i - (siblings.length - 1) / 2);
-      if (link.fromRow < link.toRow) {
-        return {
-          from: link.from,
-          to: link.to,
-          kind: link.kind,
-          why: link.why,
-          points: [
-            [x, fromCard.y + CARD_H],
-            [x, toCard.y],
-          ],
-          arrow: "down",
-        };
-      }
-      return {
-        from: link.from,
-        to: link.to,
-        kind: link.kind,
-        why: link.why,
-        points: [
-          [x, fromCard.y],
-          [x, toCard.y + CARD_H],
-        ],
-        arrow: "up",
-      };
+      const down = link.fromRow < link.toRow;
+      const points: [number, number][] = [
+        [x, (down ? fromCard : toCard).y + CARD_H],
+        [x, (down ? toCard : fromCard).y],
+      ];
+      return down
+        ? { points, arrow: "down" }
+        : { points: points.reverse(), arrow: "up" };
     }
 
     const yFrom = fromPortY[linkIndex];
@@ -517,10 +506,6 @@ export function layoutMap(
     if (link.route === "same-gap") {
       const lx = takeLane(link.fromCol);
       return {
-        from: link.from,
-        to: link.to,
-        kind: link.kind,
-        why: link.why,
         points: [
           [fromCard.x, yFrom],
           [lx, yFrom],
@@ -531,91 +516,38 @@ export function layoutMap(
       };
     }
 
-    const lo = Math.min(link.fromCol, link.toCol);
-    const hi = Math.max(link.fromCol, link.toCol);
+    const forward = link.fromCol < link.toCol;
+    const [left, leftY] = forward ? [fromCard, yFrom] : [toCard, yTo];
+    const [right, rightY] = forward ? [toCard, yTo] : [fromCard, yFrom];
+    const start: [number, number] = [left.x + CARD_W, leftY];
+    const end: [number, number] = [right.x, rightY];
+    let points: [number, number][];
 
     if (link.route === "adj") {
-      const lx = takeLane(hi);
-      if (link.fromCol < link.toCol) {
-        const points: [number, number][] =
-          yFrom === yTo
-            ? [
-                [fromCard.x + CARD_W, yFrom],
-                [toCard.x, yTo],
-              ]
-            : [
-                [fromCard.x + CARD_W, yFrom],
-                [lx, yFrom],
-                [lx, yTo],
-                [toCard.x, yTo],
-              ];
-        return {
-          from: link.from,
-          to: link.to,
-          kind: link.kind,
-          why: link.why,
-          points,
-          arrow: "right",
-        };
-      }
-      const points: [number, number][] =
-        yFrom === yTo
-          ? [
-              [fromCard.x, yFrom],
-              [toCard.x + CARD_W, yTo],
-            ]
-          : [
-              [fromCard.x, yFrom],
-              [lx, yFrom],
-              [lx, yTo],
-              [toCard.x + CARD_W, yTo],
-            ];
-      return {
-        from: link.from,
-        to: link.to,
-        kind: link.kind,
-        why: link.why,
-        points,
-        arrow: "left",
-      };
+      const lx = takeLane(Math.max(link.fromCol, link.toCol));
+      points =
+        leftY === rightY
+          ? [start, end]
+          : [start, [lx, leftY], [lx, rightY], end];
+    } else {
+      const xLo = takeLane(Math.min(link.fromCol, link.toCol) + 1);
+      const xHi = takeLane(Math.max(link.fromCol, link.toCol));
+      const cy = channelY(farChannelByLink.get(linkIndex) ?? 0);
+      points = [start, [xLo, leftY], [xLo, cy], [xHi, cy], [xHi, rightY], end];
     }
 
-    const xLo = takeLane(lo + 1);
-    const xHi = takeLane(hi);
-    const cy = channelY(farChannelByLink.get(linkIndex) ?? 0);
-    if (link.fromCol < link.toCol) {
-      return {
-        from: link.from,
-        to: link.to,
-        kind: link.kind,
-        why: link.why,
-        points: [
-          [fromCard.x + CARD_W, yFrom],
-          [xLo, yFrom],
-          [xLo, cy],
-          [xHi, cy],
-          [xHi, yTo],
-          [toCard.x, yTo],
-        ],
-        arrow: "right",
-      };
-    }
-    return {
-      from: link.from,
-      to: link.to,
-      kind: link.kind,
-      why: link.why,
-      points: [
-        [fromCard.x, yFrom],
-        [xHi, yFrom],
-        [xHi, cy],
-        [xLo, cy],
-        [xLo, yTo],
-        [toCard.x + CARD_W, yTo],
-      ],
-      arrow: "left",
-    };
-  });
+    return forward
+      ? { points, arrow: "right" }
+      : { points: points.reverse(), arrow: "left" };
+  };
+
+  const lines: MapLine[] = resolved.map((link, linkIndex) => ({
+    from: link.from,
+    to: link.to,
+    kind: link.kind,
+    why: link.why,
+    ...routeLink(link, linkIndex),
+  }));
 
   const columnsRight =
     columns.length > 0 ? colX[columns.length - 1] + CARD_W : 0;
