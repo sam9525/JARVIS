@@ -252,8 +252,10 @@ in one \`jarvis_send\`, routed as above, under the first line \`Open tasks:\`. A
 planning prompt never marks a line: not at the lookup, not at the send, and not
 when the tab limit puts it in \`QUEUE.md\`. The project asks the user for the
 order itself, so do not ask. Do not send a second planning prompt while a tab of
-that project is still planning. When the user names several tasks instead, send
-those lines under \`To-do tasks:\` with the batch prompt.
+that project is still planning or one waits in \`QUEUE.md\`. Before you send a
+queued one, remove its task lines that are no longer \`- [ ]\` in \`TODO.md\`;
+with none left, delete the entry instead. When the user names several tasks
+instead, send those lines under \`To-do tasks:\` with the batch prompt.
 Use the single-task prompt when only one task is chosen or open. Tasks for
 different projects never share a prompt.
 
@@ -285,18 +287,23 @@ Go on with spec 1 only. Specs <K, ...> run in other tabs. Specs <L, ...> wait
 for a free tab. Specs <M, ...> wait for another spec to merge. Leave out the
 sentence for a group that is empty. End the turn with one sentence naming the
 workspace and how many tabs started and how many specs wait, such as "JARVIS
-started two tabs; one spec waits for a tab and one for a merge." Speak no
-finish summary for a split.
+started two tabs; one spec waits for a tab and one for a merge." With one spec,
+say that its first group started. Speak no finish summary for a split.
 
-When the user drops a group or says to start a waiting one, delete its
-\`After:\` line, or send the entry.
+When the user drops a group, remove its own entry from \`QUEUE.md\` if it has
+one, set its task lines back to \`- [ ]\` in \`TODO.md\`, and delete the
+\`After:\` lines that name it from the other entries. When the user says to
+start a waiting group, delete the \`After:\` lines of its entry. In both cases
+then send that workspace's entries that have no \`After:\` line, as in step 3 of
+What starts your turn.
 
 The same rule applies to any \`fresh: true\` send or non-resume
 \`jarvis_launch\` that fails with \`at the tab limit\`: the workspace is full, so
 queue the prompt in \`QUEUE.md\` and tell the user it waits. Use the same entry
 as for a split: a \`## <workspace> <label>\` heading, then the full prompt in a
-fenced block. Mark the task line \`- [/]\` in \`TODO.md\` when you queue it (not for a planning prompt),
-as after a send, so "all open tasks" does not send it twice. A refused
+fenced block. Mark the task line \`- [/]\` in \`TODO.md\` when you queue it (not
+for a planning prompt), as after a send, so "all open tasks" does not send it
+twice. A refused
 \`jarvis_launch\` with label \`main\` is queued under the task's own one-word
 label, because the queue replays with \`fresh: true\` and a fresh send drops the
 label \`main\`. A finish in that workspace sends it, as under What starts your

@@ -1179,6 +1179,30 @@ describe("AGENT_GUIDE start order", () => {
     expect(flat).not.toContain("Send one entry at most.");
   });
 
+  it("clears a merged group's After: lines before it reads the queue", () => {
+    const clear = flat.indexOf(
+      "never `Ready to merge:`) and it clearly covers the tasks named on an `After:` line",
+    );
+    expect(clear).toBeGreaterThan(-1);
+    expect(clear).toBeLessThan(
+      flat.indexOf("Then check `QUEUE.md` in this folder."),
+    );
+  });
+
+  it("drops a group without starting it, and starts what waited for it", () => {
+    expect(flat).toContain(
+      "When the user drops a group, remove its own entry from `QUEUE.md` if it has one, set its task lines back to `- [ ]` in `TODO.md`, and delete the `After:` lines that name it from the other entries.",
+    );
+    expect(flat).toContain(
+      "In both cases then send that workspace's entries that have no `After:` line",
+    );
+  });
+
+  it("keeps one planning prompt per project and drops its stale lines", () => {
+    expect(flat).toContain("still planning or one waits in `QUEUE.md`");
+    expect(flat).toContain("remove its task lines that are no longer `- [ ]`");
+  });
+
   it("passes followUp: true in the split paragraph and never marks on a planning prompt in After a send succeeds", () => {
     const paragraphs = AGENT_GUIDE.split(/\n\n+/).map((p) =>
       p.replace(/\s+/g, " "),

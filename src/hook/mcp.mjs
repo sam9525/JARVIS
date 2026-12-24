@@ -114,7 +114,7 @@ const TOOLS = [
       "its lines under To-do group:. Copy each task line in verbatim.\n" +
       "Use the single-task prompt when only one task is chosen or open.\n" +
       "Tasks for different projects never share a prompt.\n\n" +
-      "Open tasks: / To-do tasks: / To-do group:\n" +
+      "<one heading only: Open tasks:, To-do tasks: or To-do group:>\n" +
       "<task line 1, verbatim from TODO.md>\n" +
       "<task line 2, verbatim from TODO.md>\n\n" +
       "Add the worktree line, the started-before line and the Notes context block\n" +

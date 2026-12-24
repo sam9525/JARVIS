@@ -548,6 +548,7 @@ describe("mcp.mjs", () => {
       "To-do tasks:",
       "A planning prompt never marks a line",
       "Go on with spec 1 only",
+      "<one heading only: Open tasks:, To-do tasks: or To-do group:>",
     ]) {
       expect(send).toContain(needle);
     }
