@@ -1191,10 +1191,16 @@ describe("AGENT_GUIDE start order", () => {
 
   it("matches a merge to a waiting group by its label, not only its tasks", () => {
     expect(flat).toContain(
-      "It matches when its `feature/<label>` is the label on that line (an ending such as `-2` still counts), or when it clearly covers the tasks named there.",
+      "It matches when its `feature/<label>` is the label on that line (an ending such as `-2` still counts, unless another group has that exact label), or when it clearly covers the tasks named there.",
     );
     expect(flat).toContain(
       "Task: <task subject; for a To-do group:, the first words of each task>",
+    );
+  });
+
+  it("has the first group build on a branch that carries its label", () => {
+    expect(flat).toContain(
+      "Go on with spec 1 only. Build it on branch feature/<spec 1's label> and name that branch in your last message.",
     );
   });
 

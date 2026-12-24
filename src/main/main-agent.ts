@@ -82,7 +82,8 @@ already finished and its message is waiting for you to take.
    \`Ready to merge:\`) and it matches an \`After:\` line of that workspace in
    \`QUEUE.md\`, delete that \`After:\` line from every entry first. It matches
    when its \`feature/<label>\` is the label on that line (an ending such as
-   \`-2\` still counts), or when it clearly covers the tasks named there.
+   \`-2\` still counts, unless another group has that exact label), or when it
+   clearly covers the tasks named there.
    \`Manual checks: pending\` counts, because the code is merged.
    Then check \`QUEUE.md\` in this folder. If it has an entry for the workspace
    that just finished, a merge entry
@@ -287,8 +288,9 @@ any (in the same format), then the full prompt in a fenced block. Then
 \`jarvis_send\` to the session that split with \`session: <its label>\` and
 \`followUp: true\`, because without it a main tab is cleared and forgets its
 tasks:
-Go on with spec 1 only. Specs <K, ...> run in other tabs. Specs <L, ...> wait
-for a free tab. Specs <M, ...> wait for another spec to merge. Leave out the
+Go on with spec 1 only. Build it on branch feature/<spec 1's label> and name
+that branch in your last message. Specs <K, ...> run in other tabs. Specs
+<L, ...> wait for a free tab. Specs <M, ...> wait for another spec to merge. Leave out the
 sentence for a group that is empty. End the turn with one sentence naming the
 workspace and how many tabs started and how many specs wait, such as "JARVIS
 started two tabs; one spec waits for a tab and one for a merge." With one spec,
