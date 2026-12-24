@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import TodoChart from "../../src/renderer/todos/TodoChart";
+import { layoutMap } from "../../src/renderer/todos/map-layout";
 import type { Todo, TodoChart as TodoChartData } from "../../src/shared/types";
 import { parseTodos } from "../../src/main/todos";
 
@@ -28,7 +29,35 @@ afterEach(() => {
 const $ = (sel: string) => container.querySelector(sel) as HTMLElement | null;
 const $$ = (sel: string) =>
   [...container.querySelectorAll(sel)] as HTMLElement[];
-const rows = () => $$('[data-testid="chart-row"]');
+const cards = () => $$('[data-testid="chart-card"]');
+const click = (el: HTMLElement) => act(() => el.click());
+const press = (el: HTMLElement, key: string) =>
+  act(() => {
+    el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+const dimmed = () => cards().map((c) => c.classList.contains("opacity-60"));
+const pressed = () => cards().map((c) => c.getAttribute("aria-pressed"));
+const strokes = () =>
+  [...container.querySelectorAll("svg path")].map((p) =>
+    p.getAttribute("class"),
+  );
+
+/** One project whose tasks share a group, so every linked task gets a column. */
+const oneGroup = (
+  titles: Record<string, string>,
+  links: TodoChartData[string]["links"] = [],
+): TodoChartData => ({
+  jarvis: {
+    groups: [{ label: "g", reason: "Together" }],
+    tasks: Object.entries(titles).map(([text, title]) => ({
+      text,
+      title,
+      size: "low" as const,
+      group: "g",
+    })),
+    links,
+  },
+});
 
 function renderChart(
   todos: Todo[],
@@ -70,7 +99,7 @@ describe("TodoChart", () => {
 
     renderChart(list.todos);
 
-    const visible = rows();
+    const visible = cards();
     expect(visible).toHaveLength(2);
     expect(container.textContent).not.toContain("Done task");
     expect(container.textContent).not.toContain("Personal errand");
@@ -104,8 +133,8 @@ describe("TodoChart", () => {
     });
 
     expect($('[data-testid="todo-group-name"]')?.textContent).toBe("My App");
-    expect(rows()[0].textContent).toContain("Splash fix");
-    expect(rows()[0].textContent).toContain("low");
+    expect(cards()[0].textContent).toContain("Splash fix");
+    expect(cards()[0].textContent).toContain("low");
 
     act(() => ($('[title="Open My App"]') as HTMLElement).click());
     expect(onOpenProject).toHaveBeenCalledWith("My App");
@@ -132,103 +161,103 @@ describe("TodoChart", () => {
 
     renderChart(list.todos, chart);
 
-    const items = rows();
+    const items = cards();
     expect(items[0].textContent).toContain("low");
     expect(items[1].textContent).toContain("mid");
     expect(items[2].textContent).toContain("hard");
     expect(items[3].textContent).toContain("not sized");
   });
 
-  it("selects on click and Enter, shows link reasons, dims unlinked rows, and clears on second click", () => {
+  it("shows the title, or the full text without one", () => {
+    const list = parseTodos(
+      "- [ ] Own title wins @JARVIS\n" +
+        "- [ ] Chart title next @JARVIS\n" +
+        "- [ ] No title at all @JARVIS\n",
+    );
+    const todos = [
+      { ...list.todos[0], title: "Typed title" },
+      list.todos[1],
+      list.todos[2],
+    ];
+
+    renderChart(
+      todos,
+      oneGroup({
+        "Own title wins": "Sized title",
+        "Chart title next": "Charted",
+      }),
+    );
+
+    expect(cards()[0].textContent).toContain("Typed title");
+    expect(cards()[0].textContent).not.toContain("Sized title");
+    expect(cards()[1].textContent).toContain("Charted");
+    expect(cards()[1].textContent).not.toContain("Chart title next");
+    expect(cards()[2].textContent).toContain("No title at all");
+  });
+
+  it("selects on click, Enter and Space, lights the lines and linked cards, dims the rest, clears on the second click", () => {
     const list = parseTodos(
       "- [ ] Task A @JARVIS\n" +
         "- [ ] Task B @JARVIS\n" +
         "- [ ] Task C @JARVIS\n" +
+        "- [ ] Task D @JARVIS\n" +
         "- [ ] Other proj task @AeroGraph\n",
     );
-    const chart: TodoChartData = {
-      jarvis: {
-        groups: [{ label: "work", reason: "Core work" }],
-        tasks: [
-          { text: "Task A", title: "Alpha", size: "low", group: "work" },
-          { text: "Task B", title: "Beta", size: "mid", group: "work" },
-          { text: "Task C", title: "Gamma", size: "hard", group: "work" },
-        ],
-        links: [
-          {
-            from: "Task A",
-            to: "Task B",
-            kind: "same-code",
-            why: "Both edit the same store.",
-          },
-          {
-            from: "Task A",
-            to: "Task B",
-            kind: "waits",
-            why: "Beta needs Alpha first.",
-          },
-        ],
+    const chart = oneGroup(
+      {
+        "Task A": "Alpha",
+        "Task B": "Beta",
+        "Task C": "Gamma",
+        "Task D": "Delta",
       },
-    };
-
+      [
+        { from: "Task A", to: "Task B", kind: "waits", why: "first" },
+        { from: "Task C", to: "Task D", kind: "same-code", why: "pair" },
+      ],
+    );
+    const onView = vi.fn();
     renderChart(list.todos, chart, {
       projects: ["JARVIS", "AeroGraph"],
       colors: { JARVIS: "#8b7cf6", AeroGraph: "#7cc6fe" },
+      onView,
     });
+    expect(dimmed()).toEqual([false, false, false, false, false]);
 
-    expect($('[data-testid="chart-why"]')?.textContent).toBe(
-      "Click a task to see why its lines are there.",
-    );
+    click(cards()[0]);
+    expect(pressed()).toEqual(["true", "false", "false", "false", "false"]);
+    expect(dimmed()).toEqual([false, false, true, true, true]);
+    expect(cards()[0].className).toContain("border-accent");
+    // the selected line paints last, above the dim one
+    expect(strokes()).toEqual(["stroke-ink-dim", "stroke-accent"]);
+    expect(onView).not.toHaveBeenCalled();
 
-    // Click Alpha -> selects Alpha, lights Beta, dims Gamma and other projects
-    act(() => rows()[0].click());
-    expect(rows()[0].getAttribute("aria-pressed")).toBe("true");
-    expect(rows()[1].getAttribute("aria-pressed")).toBe("false");
-    expect(rows()[0].classList.contains("opacity-60")).toBe(false);
-    expect(rows()[1].classList.contains("opacity-60")).toBe(false);
-    expect(rows()[2].classList.contains("opacity-60")).toBe(true);
-    expect(rows()[3].classList.contains("opacity-60")).toBe(true);
-    expect($('[data-testid="chart-why"]')?.textContent).toContain(
-      "Both edit the same store.",
-    );
-    expect($('[data-testid="chart-why"]')?.textContent).toContain(
-      "Beta needs Alpha first.",
-    );
-    expect(
-      [...container.querySelectorAll("svg path")].every((p) =>
-        p.getAttribute("class")?.includes("stroke-accent"),
-      ),
-    ).toBe(true);
+    click(cards()[0]);
+    expect(pressed()[0]).toBe("false");
+    expect(dimmed()).toEqual([false, false, false, false, false]);
+    expect(strokes()).toEqual(["stroke-ink-dim", "stroke-ink-dim"]);
 
-    // Second click clears selection
-    act(() => rows()[0].click());
-    expect(rows()[0].getAttribute("aria-pressed")).toBe("false");
-    expect(rows()[2].classList.contains("opacity-60")).toBe(false);
-    expect(rows()[3].classList.contains("opacity-60")).toBe(false);
-    expect($('[data-testid="chart-why"]')?.textContent).toBe(
-      "Click a task to see why its lines are there.",
-    );
+    press(cards()[1], "Enter");
+    expect(pressed()[1]).toBe("true");
+    expect(dimmed()).toEqual([false, false, true, true, true]);
 
-    // Enter selects as well
-    act(() => {
-      rows()[1].dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-      );
-    });
-    expect(rows()[1].getAttribute("aria-pressed")).toBe("true");
-    expect(rows()[0].classList.contains("opacity-60")).toBe(false);
-    expect(rows()[2].classList.contains("opacity-60")).toBe(true);
-    expect($('[data-testid="chart-why"]')?.textContent).toContain(
-      "Both edit the same store.",
-    );
+    press(cards()[1], " ");
+    expect(pressed()[1]).toBe("false");
 
-    // Space clears it, as on a native button
-    act(() => {
-      rows()[1].dispatchEvent(
-        new KeyboardEvent("keydown", { key: " ", bubbles: true }),
-      );
-    });
-    expect(rows()[1].getAttribute("aria-pressed")).toBe("false");
+    press(cards()[2], " ");
+    expect(dimmed()).toEqual([true, true, false, false, true]);
+    expect(cards()[2].getAttribute("tabindex")).toBe("0");
+    expect(cards()[2].classList.contains("select-none")).toBe(true);
+  });
+
+  it("keeps the selection on its task when a task above it goes", () => {
+    const list = parseTodos("- [ ] Goes @JARVIS\n- [ ] Stays @JARVIS\n");
+    renderChart(list.todos);
+    click(cards()[1]);
+
+    renderChart(parseTodos("- [ ] Stays @JARVIS\n").todos);
+
+    expect(cards()).toHaveLength(1);
+    expect(pressed()).toEqual(["true"]);
   });
 
   it("calls onView with the task on double click", () => {
@@ -238,75 +267,111 @@ describe("TodoChart", () => {
     renderChart(list.todos, {}, { onView });
 
     act(() => {
-      rows()[0].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      cards()[0].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     });
     expect(onView).toHaveBeenCalledTimes(1);
     expect(onView).toHaveBeenCalledWith(list.todos[0]);
   });
 
-  it("draws a polygon at the to row and stroke-dasharray for waits, and neither for same-code", () => {
+  it("draws waits dashed with a polygon and same code solid without one", () => {
     const list = parseTodos(
-      "- [ ] First task @JARVIS\n" +
-        "- [ ] Waiting task @JARVIS\n" +
-        "- [ ] Sibling A @JARVIS\n" +
-        "- [ ] Sibling B @JARVIS\n",
+      "- [ ] First task @JARVIS\n- [ ] Second task @JARVIS\n",
+    );
+    const titles = { "First task": "First", "Second task": "Second" };
+    const link = { from: "First task", to: "Second task", why: "w" };
+    const draw = (kind: "waits" | "same-code") => {
+      const chart = oneGroup(titles, [{ ...link, kind }]);
+      renderChart(list.todos, chart);
+      const [line] = layoutMap(list.todos, chart.jarvis).lines;
+      return {
+        line,
+        paths: [...container.querySelectorAll("svg path")],
+        polygons: [...container.querySelectorAll("svg polygon")],
+      };
+    };
+
+    const waits = draw("waits");
+    const [[x, y1], [, y2]] = waits.line.points;
+    expect(waits.paths).toHaveLength(1);
+    expect(waits.paths[0].getAttribute("stroke-dasharray")).toBe("4 3");
+    expect(waits.paths[0].getAttribute("d")).toBe(`M${x} ${y1}L${x} ${y2 - 6}`);
+    expect(waits.polygons).toHaveLength(1);
+    expect(waits.polygons[0].getAttribute("points")).toBe(
+      `${x - 4},${y2 - 6} ${x},${y2} ${x + 4},${y2 - 6}`,
     );
 
-    // Case 1: waits line
-    const waitsChart: TodoChartData = {
-      jarvis: {
-        groups: [{ label: "seq", reason: "Ordered" }],
-        tasks: [
-          { text: "First task", title: "First", size: "low", group: "seq" },
-          { text: "Waiting task", title: "Waiting", size: "mid", group: "seq" },
-        ],
-        links: [
+    const same = draw("same-code");
+    expect(same.paths).toHaveLength(1);
+    expect(same.paths[0].getAttribute("stroke-dasharray")).toBeNull();
+    expect(same.paths[0].getAttribute("d")).toBe(`M${x} ${y1}L${x} ${y2}`);
+    expect(same.polygons).toHaveLength(0);
+  });
+
+  it("puts the full text and each link's reason in the tooltip", () => {
+    const list = parseTodos(
+      "- [ ] Full text @JARVIS\n" +
+        "- [ ] Ring work @JARVIS\n" +
+        "- [ ] Sound work @JARVIS\n",
+    );
+    renderChart(
+      list.todos,
+      oneGroup(
+        { "Full text": "Short", "Ring work": "Ring", "Sound work": "Sound" },
+        [
           {
-            from: "First task",
-            to: "Waiting task",
-            kind: "waits",
-            why: "Waiting needs First.",
-          },
-        ],
-      },
-    };
-
-    renderChart(list.todos.slice(0, 2), waitsChart);
-
-    const waitsPaths = [...container.querySelectorAll("svg path")];
-    const waitsPolygons = [...container.querySelectorAll("svg polygon")];
-    expect(waitsPaths).toHaveLength(1);
-    expect(waitsPaths[0].getAttribute("stroke-dasharray")).toBeTruthy();
-    expect(waitsPolygons).toHaveLength(1);
-    // Head is 42, First row is 42..68 (center 55), Waiting row is 68..94 (center 81)
-    expect(waitsPolygons[0].getAttribute("points")).toContain(",81 ");
-
-    // Case 2: same-code line
-    const sameCodeChart: TodoChartData = {
-      jarvis: {
-        groups: [{ label: "pair", reason: "Shared file" }],
-        tasks: [
-          { text: "Sibling A", title: "A", size: "low", group: "pair" },
-          { text: "Sibling B", title: "B", size: "low", group: "pair" },
-        ],
-        links: [
-          {
-            from: "Sibling A",
-            to: "Sibling B",
+            from: "Full text",
+            to: "Ring work",
             kind: "same-code",
-            why: "Same module.",
+            why: "both change A",
+          },
+          {
+            from: "Sound work",
+            to: "Full text",
+            kind: "waits",
+            why: "needs B",
           },
         ],
-      },
-    };
+      ),
+    );
 
-    renderChart(list.todos.slice(2, 4), sameCodeChart);
+    expect(cards().map((c) => c.getAttribute("title"))).toEqual([
+      "Full text\nSame code as Ring: both change A\nWaits for Sound: needs B",
+      "Ring work\nSame code as Short: both change A",
+      "Sound work\nNeeded by Short: needs B",
+    ]);
+  });
 
-    const samePaths = [...container.querySelectorAll("svg path")];
-    const samePolygons = [...container.querySelectorAll("svg polygon")];
-    expect(samePaths).toHaveLength(1);
-    expect(samePaths[0].getAttribute("stroke-dasharray")).toBeNull();
-    expect(samePolygons).toHaveLength(0);
+  it("has no detail strip and no line guide", () => {
+    const list = parseTodos("- [ ] Task A @JARVIS\n- [ ] Task B @JARVIS\n");
+    renderChart(
+      list.todos,
+      oneGroup({ "Task A": "Alpha", "Task B": "Beta" }, [
+        { from: "Task A", to: "Task B", kind: "waits", why: "reason text" },
+      ]),
+    );
+
+    click(cards()[0]);
+
+    expect($('[data-testid="chart-why"]')).toBeNull();
+    expect(container.textContent).not.toContain("reason text");
+    expect(container.textContent).not.toContain("same code");
+    expect(container.textContent).not.toContain("arrow points");
+    expect(container.textContent).not.toContain("Click a task");
+  });
+
+  it("scrolls sideways inside its own area", () => {
+    const list = parseTodos("- [ ] Task A @JARVIS\n- [ ] Task B @JARVIS\n");
+    const chart = oneGroup({ "Task A": "Alpha", "Task B": "Beta" });
+
+    renderChart(list.todos, chart);
+
+    const map = cards()[0].parentElement!;
+    const layout = layoutMap(list.todos, chart.jarvis);
+    expect(map.parentElement!.classList.contains("overflow-x-auto")).toBe(true);
+    expect(map.style.width).toBe(`${layout.width}px`);
+    expect(map.style.height).toBe(`${layout.height}px`);
+    expect(cards()[0].style.left).toBe(`${layout.cards[0].x}px`);
+    expect(cards()[0].style.top).toBe(`${layout.cards[0].y}px`);
   });
 
   it("shows an empty message when there are no open project tasks", () => {
@@ -315,6 +380,6 @@ describe("TodoChart", () => {
     renderChart(list.todos);
 
     expect(container.textContent).toContain("No open project tasks.");
-    expect(rows()).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
   });
 });

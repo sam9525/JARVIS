@@ -204,7 +204,7 @@ describe("App: task chart", () => {
     );
     await act(async () => boot({}));
     await act(async () => button("Chart").click());
-    expect($("chart-row")?.textContent).toContain("Ring snap");
+    expect($("chart-card")?.textContent).toContain("Ring snap");
   });
 });
 

@@ -1,17 +1,37 @@
 import React, { useState } from "react";
 import type {
+  ChartLinkKind,
   TaskSize,
   Todo,
   TodoChart as TodoChartData,
 } from "../../shared/types";
 import { groupTodos } from "./group-todos";
-import { layoutChart, type ChartLine, type ChartRow } from "./chart-layout";
+import {
+  CARD_H,
+  CARD_W,
+  layoutMap,
+  type MapCard,
+  type MapLayout,
+  type MapLine,
+} from "./map-layout";
 import TodoGroupHeader from "./TodoGroupHeader";
 
 const SIZE_BARS: Record<TaskSize, number> = { low: 1, mid: 2, hard: 3 };
 const BAR_LEVELS = [1, 2, 3] as const;
 
-type TaskChartRow = Extract<ChartRow, { kind: "task" }>;
+const ARROW_LENGTH = 6;
+const ARROW_HALF_WIDTH = 4;
+// the unit vector each arrow points along
+const HEADING: Record<MapLine["arrow"], [number, number]> = {
+  right: [1, 0],
+  left: [-1, 0],
+  down: [0, 1],
+  up: [0, -1],
+};
+const LINK_WORDS: Record<ChartLinkKind, { from: string; to: string }> = {
+  "same-code": { from: "Same code as", to: "Same code as" },
+  waits: { from: "Needed by", to: "Waits for" },
+};
 
 function SizeMark({ size }: { size: TaskSize | null }) {
   if (size === null) {
@@ -35,6 +55,53 @@ function SizeMark({ size }: { size: TaskSize | null }) {
       ))}
       <span className="ml-1 text-ink-muted">{size}</span>
     </span>
+  );
+}
+
+function cardLabel(card: MapCard): string {
+  return card.todo.title ?? card.chartTitle ?? card.todo.text;
+}
+
+function tooltip(layout: MapLayout, index: number): string {
+  const links = layout.lines.flatMap((line) => {
+    if (line.from !== index && line.to !== index) return [];
+    const isFrom = line.from === index;
+    const other = layout.cards[isFrom ? line.to : line.from];
+    const words = LINK_WORDS[line.kind][isFrom ? "from" : "to"];
+    return [`${words} ${cardLabel(other)}: ${line.why}`];
+  });
+  return [layout.cards[index].todo.text, ...links].join("\n");
+}
+
+function LinePath({ line, lit }: { line: MapLine; lit: boolean }) {
+  const waits = line.kind === "waits";
+  const [dx, dy] = HEADING[line.arrow];
+  const [tipX, tipY] = line.points[line.points.length - 1];
+  const baseX = tipX - dx * ARROW_LENGTH;
+  const baseY = tipY - dy * ARROW_LENGTH;
+  // a waits line stops where its arrow head starts
+  const points = waits
+    ? [...line.points.slice(0, -1), [baseX, baseY]]
+    : line.points;
+  const corner = (side: number) =>
+    `${baseX + side * Math.abs(dy) * ARROW_HALF_WIDTH},${baseY + side * Math.abs(dx) * ARROW_HALF_WIDTH}`;
+
+  return (
+    <>
+      <path
+        d={points.map(([x, y], i) => `${i ? "L" : "M"}${x} ${y}`).join("")}
+        fill="none"
+        strokeWidth={1.5}
+        strokeDasharray={waits ? "4 3" : undefined}
+        className={lit ? "stroke-accent" : "stroke-ink-dim"}
+      />
+      {waits && (
+        <polygon
+          points={`${corner(-1)} ${tipX},${tipY} ${corner(1)}`}
+          className={lit ? "fill-accent" : "fill-ink-dim"}
+        />
+      )}
+    </>
   );
 }
 
@@ -70,35 +137,23 @@ export default function TodoChart({
 
   const sections = groups.map((group) => ({
     group,
-    layout: layoutChart(group.todos, chart[group.key]),
+    layout: layoutMap(group.todos, chart[group.key]),
   }));
 
-  let activeSelection: {
-    projectKey: string;
-    row: TaskChartRow;
-    linkedRows: Set<number>;
-    lines: ChartLine[];
-  } | null = null;
-
-  if (selected !== null) {
-    for (const { group, layout } of sections) {
-      const rowIndex = layout.rows.findIndex(
-        (r) => r.kind === "task" && `${group.key}:${r.key}` === selected,
-      );
-      if (rowIndex === -1) continue;
-      const row = layout.rows[rowIndex] as TaskChartRow;
-      const linkedRows = new Set<number>([rowIndex]);
-      const lines: ChartLine[] = [];
-      for (const line of layout.lines) {
-        if (line.from === rowIndex || line.to === rowIndex) {
-          linkedRows.add(line.from);
-          linkedRows.add(line.to);
-          lines.push(line);
-        }
-      }
-      activeSelection = { projectKey: group.key, row, linkedRows, lines };
-      break;
+  // the selected card and every card one line away, or null without a selection
+  let lit: Set<string> | null = null;
+  for (const { group, layout } of sections) {
+    const index = layout.cards.findIndex(
+      (card) => `${group.key}:${card.key}` === selected,
+    );
+    if (index === -1) continue;
+    const linked = [index];
+    for (const line of layout.lines) {
+      if (line.from === index) linked.push(line.to);
+      if (line.to === index) linked.push(line.from);
     }
+    lit = new Set(linked.map((i) => `${group.key}:${layout.cards[i].key}`));
+    break;
   }
 
   const toggleSelection = (selectionKey: string) => {
@@ -108,12 +163,10 @@ export default function TodoChart({
   return (
     <div className="text-[12px]">
       {sections.map(({ group, layout }) => {
-        const gutter = 16 + layout.lanes * 10;
-        const edge = gutter - 4;
-        const isSelectedProject = activeSelection?.projectKey === group.key;
-
-        const isLineSelected = (line: ChartLine): boolean =>
-          activeSelection?.lines.includes(line) ?? false;
+        const isLineSelected = (line: MapLine): boolean =>
+          [line.from, line.to].some(
+            (i) => `${group.key}:${layout.cards[i].key}` === selected,
+          );
 
         // Paint selected lines last so accent strokes sit above dim crossings.
         const sortedLines = [
@@ -129,159 +182,96 @@ export default function TodoChart({
               color={colors[group.label]}
               onOpenProject={onOpenProject}
             />
-            <div className="relative" style={{ height: layout.height }}>
-              {layout.rows.map((row, rowIndex) => {
-                if (row.kind === "head") {
+            <div className="overflow-x-auto">
+              <div
+                className="relative"
+                style={{ width: layout.width, height: layout.height }}
+              >
+                <svg
+                  width={layout.width}
+                  height={layout.height}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-0 left-0"
+                >
+                  {sortedLines.map((line, index) => (
+                    <LinePath
+                      key={`${line.from}-${line.to}-${index}`}
+                      line={line}
+                      lit={isLineSelected(line)}
+                    />
+                  ))}
+                </svg>
+
+                {layout.heads.map((head) => (
+                  <div
+                    key={head.key}
+                    style={{ left: head.x, top: head.y, width: CARD_W }}
+                    className="absolute truncate font-semibold text-ink"
+                  >
+                    {head.text}
+                  </div>
+                ))}
+
+                {layout.cards.map((card, index) => {
+                  const selectionKey = `${group.key}:${card.key}`;
+                  const isSelected = selected === selectionKey;
+                  const isLit = lit === null || lit.has(selectionKey);
+
                   return (
                     <div
-                      key={row.key}
-                      style={{ height: row.height, paddingLeft: gutter }}
-                      className="overflow-hidden pt-2 pr-3"
+                      key={card.key}
+                      data-testid="chart-card"
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={isSelected}
+                      title={tooltip(layout, index)}
+                      style={{
+                        left: card.x,
+                        top: card.y,
+                        width: CARD_W,
+                        height: CARD_H,
+                      }}
+                      onClick={() => toggleSelection(selectionKey)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter" && e.key !== " ") return;
+                        e.preventDefault();
+                        toggleSelection(selectionKey);
+                      }}
+                      onDoubleClick={() => onView?.(card.todo)}
+                      className={`absolute flex cursor-pointer select-none flex-col justify-between border px-2.5 py-1.5 leading-[1.3] focus-visible:border-accent focus-visible:outline-none ${
+                        isSelected
+                          ? "border-accent bg-accent/10"
+                          : "border-edge bg-abyss hover:bg-edge/30"
+                      } ${isLit ? "" : "opacity-60"}`}
                     >
-                      <div className="truncate text-[12px] font-semibold text-ink">
-                        {row.number !== null
-                          ? `${row.number}. ${row.label}`
-                          : row.label}
-                      </div>
-                      <div className="truncate text-[10.5px] text-ink-dim">
-                        {row.reason}
-                      </div>
+                      <span className="line-clamp-2 break-words text-ink">
+                        {cardLabel(card)}
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        {card.todo.working && (
+                          <span
+                            aria-label="Working"
+                            className="shrink-0 text-[9px] text-accent"
+                          >
+                            {/* the variation selector keeps Windows from drawing an emoji */}
+                            {"▶\uFE0E"}
+                          </span>
+                        )}
+                        <SizeMark size={card.size} />
+                        {card.tag !== null && (
+                          <span className="ml-auto min-w-0 truncate text-[10px] text-ink-dim">
+                            {card.tag}
+                          </span>
+                        )}
+                      </span>
                     </div>
                   );
-                }
-
-                const selectionKey = `${group.key}:${row.key}`;
-                const isSelected = selected === selectionKey;
-                const isLit =
-                  activeSelection === null ||
-                  (isSelectedProject &&
-                    activeSelection.linkedRows.has(rowIndex));
-
-                return (
-                  <div
-                    key={row.key}
-                    data-testid="chart-row"
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={isSelected}
-                    style={{ height: row.height, paddingLeft: gutter }}
-                    onClick={() => toggleSelection(selectionKey)}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Enter" && e.key !== " ") return;
-                      e.preventDefault();
-                      toggleSelection(selectionKey);
-                    }}
-                    onDoubleClick={() => onView?.(row.todo)}
-                    className={`flex cursor-pointer items-center gap-2 border border-transparent pr-3 focus:border-accent focus:outline-none ${
-                      isSelected ? "bg-accent/10" : "hover:bg-edge/30"
-                    } ${isLit ? "" : "opacity-60"}`}
-                  >
-                    {row.todo.working && (
-                      <span
-                        aria-label="Working"
-                        className="shrink-0 text-[9px] text-accent"
-                      >
-                        {/* the variation selector keeps Windows from drawing an emoji */}
-                        {"▶\uFE0E"}
-                      </span>
-                    )}
-                    <span
-                      title={row.todo.text}
-                      className="min-w-0 flex-1 truncate text-ink"
-                    >
-                      {row.title}
-                    </span>
-                    <SizeMark size={row.size} />
-                  </div>
-                );
-              })}
-
-              <svg
-                width={gutter}
-                height={layout.height}
-                aria-hidden="true"
-                className="pointer-events-none absolute top-0 left-0"
-              >
-                {sortedLines.map((line, index) => {
-                  const fromRow = layout.rows[line.from];
-                  const toRow = layout.rows[line.to];
-                  const y1 = fromRow.y + fromRow.height / 2;
-                  const y2 = toRow.y + toRow.height / 2;
-                  const x = edge - 10 - line.lane * 10;
-                  const lit = isLineSelected(line);
-                  const strokeClass = lit ? "stroke-accent" : "stroke-ink-dim";
-                  const fillClass = lit ? "fill-accent" : "fill-ink-dim";
-
-                  if (line.kind === "waits") {
-                    return (
-                      <g key={`${line.from}-${line.to}-${index}`}>
-                        <path
-                          d={`M${edge} ${y1}H${x}V${y2}H${edge - 6}`}
-                          fill="none"
-                          strokeWidth={1.5}
-                          strokeDasharray="4 3"
-                          className={strokeClass}
-                        />
-                        <polygon
-                          points={`${edge - 6},${y2 - 4} ${edge},${y2} ${edge - 6},${y2 + 4}`}
-                          className={fillClass}
-                        />
-                      </g>
-                    );
-                  }
-
-                  return (
-                    <path
-                      key={`${line.from}-${line.to}-${index}`}
-                      d={`M${edge} ${y1}H${x}V${y2}H${edge}`}
-                      fill="none"
-                      strokeWidth={1.5}
-                      className={strokeClass}
-                    />
-                  );
                 })}
-              </svg>
+              </div>
             </div>
           </div>
         );
       })}
-
-      {/* Always there at one height, so a selection does not resize
-          the panel between the two clicks of a double click. The right padding
-          clears the panel's "+" button, which floats there. */}
-      <div
-        data-testid="chart-why"
-        className="sticky bottom-0 h-[68px] overflow-y-auto border-t border-edge bg-panel py-2 pr-12 pl-3 text-[11px] text-ink-muted"
-      >
-        {activeSelection ? (
-          <>
-            <span className="font-semibold text-ink">
-              {activeSelection.row.title}:
-            </span>{" "}
-            {activeSelection.lines.length > 0
-              ? activeSelection.lines.map((line) => line.why).join(" ")
-              : activeSelection.row.size !== null
-                ? "No line to another open task."
-                : "Not sized yet. The next session that reads the code for this project places it."}
-          </>
-        ) : (
-          "Click a task to see why its lines are there."
-        )}
-      </div>
-
-      <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-edge px-3 py-2 text-[11px] text-ink-muted">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block w-5 border-t-[1.5px] border-ink-dim" />
-          same code
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-flex items-center">
-            <span className="inline-block w-4 border-t-[1.5px] border-dashed border-ink-dim" />
-            <span className="text-[9px] leading-none text-ink-dim">▸</span>
-          </span>
-          arrow points at the task that waits
-        </span>
-      </div>
     </div>
   );
 }

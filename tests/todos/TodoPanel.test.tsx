@@ -555,7 +555,7 @@ describe("TodoPanel chart view", () => {
         .click(),
     );
   const sections = () => $$("section[data-testid^='todo-']");
-  const chartRows = () => $$('[data-testid="chart-row"]');
+  const chartCards = () => $$('[data-testid="chart-card"]');
   const renderWith = (props: Partial<React.ComponentProps<typeof TodoPanel>>) =>
     act(() =>
       root.render(
@@ -573,16 +573,16 @@ describe("TodoPanel chart view", () => {
   it("opens on the list", () => {
     render();
     expect($('[data-testid="todo-open"]')).not.toBeNull();
-    expect(chartRows()).toHaveLength(0);
+    expect(chartCards()).toHaveLength(0);
   });
 
   it("swaps the sections for the chart and back", () => {
     render();
     press("Chart");
-    expect(chartRows().length).toBeGreaterThan(0);
+    expect(chartCards().length).toBeGreaterThan(0);
     expect(sections()).toHaveLength(0);
     press("List");
-    expect(chartRows()).toHaveLength(0);
+    expect(chartCards()).toHaveLength(0);
     expect(sections()).toHaveLength(3);
   });
 
@@ -608,7 +608,7 @@ describe("TodoPanel chart view", () => {
     render();
     press("Chart");
     act(() => {
-      chartRows()[0].dispatchEvent(
+      chartCards()[0].dispatchEvent(
         new MouseEvent("dblclick", { bubbles: true }),
       );
     });
@@ -633,6 +633,6 @@ describe("TodoPanel chart view", () => {
       },
     });
     press("Chart");
-    expect(chartRows()[0].textContent).toContain("Release build");
+    expect(chartCards()[0].textContent).toContain("Release build");
   });
 });
