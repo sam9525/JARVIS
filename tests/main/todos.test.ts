@@ -844,3 +844,57 @@ describe("titles", () => {
     );
   });
 });
+
+describe("store.giveTitle", () => {
+  const memory = (file: string) => {
+    const io = {
+      file,
+      read: async () => io.file,
+      write: async (next: string) => {
+        await new Promise((r) => setTimeout(r, 5));
+        io.file = next;
+      },
+    };
+    return { io, store: createTodoStore(io, () => TODAY) };
+  };
+
+  it("titles the last untitled match and says which line changed", async () => {
+    const line = "- [/] Fix the ring @My-App 2026-09-27";
+    const { io, store } = memory(`${line}\n${line}\n- [ ] Other\n`);
+    const titled = "- [/] **Ring** Fix the ring @My-App 2026-09-27";
+    expect(
+      await store.giveTitle({
+        text: " Fix  the ring ",
+        project: "My App",
+        title: "Ring",
+      }),
+    ).toEqual({ line: 1, raw: line, titledRaw: titled });
+    expect(io.file).toBe(`${line}\n${titled}\n- [ ] Other\n`);
+  });
+
+  it("titles a Personal task and keeps Windows line endings", async () => {
+    const { io, store } = memory("- [ ] Buy milk\r\n- [ ] Other\r\n");
+    await store.giveTitle({ text: "Buy milk", project: null, title: "Milk" });
+    expect(io.file).toBe("- [ ] **Milk** Buy milk\r\n- [ ] Other\r\n");
+  });
+
+  it("writes nothing without a match or with a bad title", async () => {
+    const file = "- [ ] **Own** Fix the ring @JARVIS\n- [ ] Buy milk\n";
+    const { io, store } = memory(file);
+    const give = (text: string, project: string | null, title: string) =>
+      store.giveTitle({ text, project, title });
+    expect(await give("Fix the ring", "JARVIS", "New")).toBeNull();
+    expect(await give("Buy milk", "JARVIS", "Milk")).toBeNull();
+    expect(await give("Buy milk", null, "Mi*lk")).toBeNull();
+    expect(io.file).toBe(file);
+  });
+
+  it("keeps an op sent at the same moment", async () => {
+    const { io, store } = memory("- [ ] Buy milk\n");
+    await Promise.all([
+      store.apply({ kind: "add", text: "Second", project: null }),
+      store.giveTitle({ text: "Buy milk", project: null, title: "Milk" }),
+    ]);
+    expect(io.file).toBe(`- [ ] **Milk** Buy milk\n- [ ] Second ${TODAY}\n`);
+  });
+});

@@ -298,5 +298,45 @@ export function createTodoStore(io: TodoIO, today: () => string) {
       queue = run.catch(() => undefined);
       return run;
     },
+    // Finds and writes in one queue slot, so no op can move the line in between.
+    giveTitle(want: {
+      text: string;
+      project: string | null;
+      title: string;
+    }): Promise<{ line: number; raw: string; titledRaw: string } | null> {
+      const run = queue.then(async () => {
+        const file = await io.read();
+        const text = cleanText(want.text);
+        // The last match is the newest, because an add appends.
+        const found = parseTodos(file)
+          .todos.filter(
+            (t) =>
+              t.title === null &&
+              t.text === text &&
+              sameProject(t.project, want.project),
+          )
+          .pop();
+        if (!found) return null;
+        const { line, raw, project } = found;
+        const r = applyOp(
+          file,
+          {
+            kind: "edit",
+            line,
+            raw,
+            text: found.text,
+            project,
+            title: want.title,
+          },
+          today(),
+        );
+        if (!r.ok) return null;
+        await io.write(r.file);
+        const titled = parseTodos(r.file).todos.find((t) => t.line === line);
+        return titled ? { line, raw, titledRaw: titled.raw } : null;
+      });
+      queue = run.catch(() => undefined);
+      return run;
+    },
   };
 }
