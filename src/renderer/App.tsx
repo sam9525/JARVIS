@@ -148,6 +148,7 @@ import type {
   TodoOp,
   TodoOpResult,
   TodoProposal,
+  TodoChart,
   ToolEvent,
   VaultGraph,
   Workspace,
@@ -581,6 +582,23 @@ export default function App() {
       .getTodoProposals()
       .then((list) => {
         if (!pushed) setProposals(list);
+      })
+      .catch(console.error);
+    return off;
+  }, []);
+
+  const [todoChart, setTodoChart] = useState<TodoChart>({});
+  useEffect(() => {
+    // the boot fetch can land after a push and must not roll it back
+    let pushed = false;
+    const off = window.jarvis.onTodoChart((c) => {
+      pushed = true;
+      setTodoChart(c);
+    });
+    window.jarvis
+      .getTodoChart()
+      .then((c) => {
+        if (!pushed) setTodoChart(c);
       })
       .catch(console.error);
     return off;
@@ -2543,6 +2561,7 @@ export default function App() {
             openWorkspace(ws);
           }}
           onContentHeight={(px) => fitTodosRef.current(px)}
+          chart={todoChart}
           proposals={proposals}
           onAnswerProposal={(id, accept) =>
             window.jarvis.answerTodoProposal(id, accept)

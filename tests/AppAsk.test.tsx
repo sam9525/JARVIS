@@ -139,6 +139,8 @@ beforeEach(async () => {
     onTodos: () => () => undefined,
     getMcpUpdate: () => Promise.resolve(null),
     onMcpUpdate: () => () => undefined,
+    getTodoChart: () => Promise.resolve({}),
+    onTodoChart: () => () => undefined,
     getTodoProposals: () => Promise.resolve([]),
     onTodoProposals: () => () => undefined,
     onShowTodos: () => () => undefined,

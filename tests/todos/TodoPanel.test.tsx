@@ -108,8 +108,9 @@ describe("TodoPanel content height", () => {
   it("reports room under the last row for the + button", () => {
     const report = vi.fn();
     mount(parseTodos("- [ ] a\n"), report);
-    // TO DO is 10 + 20, WORKING and DONE 10 each, plus the 40px clearance
-    expect(report.mock.calls.at(-1)![0]).toBe(90);
+    // the view switch is 10, TO DO 10 + 20, WORKING and DONE 10 each, plus the
+    // 40px clearance
+    expect(report.mock.calls.at(-1)![0]).toBe(100);
   });
 
   it("reports a larger height when DONE unfolds", () => {
@@ -492,5 +493,95 @@ describe("TodoPanel proposals", () => {
     await act(async () => reject(new Error("ipc gone")));
     expect(add().disabled).toBe(false);
     expect(container.textContent).toContain("could not reach the app");
+  });
+});
+
+describe("TodoPanel chart view", () => {
+  const press = (label: string) =>
+    act(() =>
+      $$("button")
+        .find((b) => b.textContent === label)!
+        .click(),
+    );
+  const sections = () => $$("section[data-testid^='todo-']");
+  const chartRows = () => $$('[data-testid="chart-row"]');
+  const renderWith = (props: Partial<React.ComponentProps<typeof TodoPanel>>) =>
+    act(() =>
+      root.render(
+        <TodoPanel
+          list={list}
+          projects={["JARVIS"]}
+          onOp={ok()}
+          onNew={onNew}
+          onEdit={onEdit}
+          {...props}
+        />,
+      ),
+    );
+
+  it("opens on the list", () => {
+    render();
+    expect($('[data-testid="todo-open"]')).not.toBeNull();
+    expect(chartRows()).toHaveLength(0);
+  });
+
+  it("swaps the sections for the chart and back", () => {
+    render();
+    press("Chart");
+    expect(chartRows().length).toBeGreaterThan(0);
+    expect(sections()).toHaveLength(0);
+    press("List");
+    expect(chartRows()).toHaveLength(0);
+    expect(sections()).toHaveLength(3);
+  });
+
+  it("keeps the proposed tasks in both views", () => {
+    renderWith({
+      proposals: [
+        {
+          id: "p1",
+          workspaceId: "ws-jarvis",
+          workspace: "JARVIS",
+          tab: "main",
+          text: "Show closed tabs in Fleet view",
+          proposedAt: 0,
+        },
+      ],
+    });
+    expect(container.textContent).toContain("PROPOSED");
+    press("Chart");
+    expect(container.textContent).toContain("PROPOSED");
+  });
+
+  it("asks for the view on a chart double-click", () => {
+    render();
+    press("Chart");
+    act(() => {
+      chartRows()[0].dispatchEvent(
+        new MouseEvent("dblclick", { bubbles: true }),
+      );
+    });
+    expect(onView).toHaveBeenCalledWith(list.todos[0], "JARVIS");
+  });
+
+  it("draws the chart it is given", () => {
+    renderWith({
+      chart: {
+        jarvis: {
+          groups: [{ label: "Release", reason: "Blocks the rest" }],
+          tasks: [
+            {
+              text: "Ship v0.5.1",
+              title: "Release build",
+              size: "low",
+              group: "Release",
+            },
+          ],
+          links: [],
+        },
+      },
+    });
+    press("Chart");
+    expect(chartRows()[0].textContent).toContain("Release build");
   });
 });

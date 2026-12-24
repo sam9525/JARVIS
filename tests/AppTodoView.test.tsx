@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { defaultSettings } from "../src/shared/types";
-import type { Workspace } from "../src/shared/types";
+import type { TodoChart, Workspace } from "../src/shared/types";
 import { parseTodos } from "../src/main/todos";
 import { TITLE_BAR_H } from "../src/renderer/ui/panel-layout";
 
@@ -96,6 +96,8 @@ beforeEach(() => {
     onTodos: () => () => undefined,
     getMcpUpdate: () => Promise.resolve(null),
     onMcpUpdate: () => () => undefined,
+    getTodoChart: () => Promise.resolve({}),
+    onTodoChart: () => () => undefined,
     getTodoProposals: () => Promise.resolve([]),
     onTodoProposals: () => () => undefined,
     onUserSubmitted: () => () => undefined,
@@ -167,6 +169,42 @@ describe("App: to-do view", () => {
       raw: LIST.todos[0].raw,
     });
     expect($("todo-view")).toBeNull();
+  });
+});
+
+describe("App: task chart", () => {
+  it("draws a pushed chart and keeps it over a late boot fetch", async () => {
+    let push!: (c: TodoChart) => void;
+    let boot!: (c: TodoChart) => void;
+    (window as any).jarvis.onTodoChart = (cb: typeof push) => {
+      push = cb;
+      return () => undefined;
+    };
+    (window as any).jarvis.getTodoChart = () =>
+      new Promise<TodoChart>((r) => {
+        boot = r;
+      });
+    await act(async () => root.render(<App />));
+    await act(async () => showTodos?.());
+    await act(async () =>
+      push({
+        jarvis: {
+          groups: [],
+          tasks: [
+            {
+              text: "Fix the ring snap",
+              title: "Ring snap",
+              size: "low",
+              group: null,
+            },
+          ],
+          links: [],
+        },
+      }),
+    );
+    await act(async () => boot({}));
+    await act(async () => button("Chart").click());
+    expect($("chart-row")?.textContent).toContain("Ring snap");
   });
 });
 

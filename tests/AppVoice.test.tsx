@@ -220,6 +220,8 @@ beforeEach(() => {
     onTodos: () => () => undefined,
     getMcpUpdate: () => Promise.resolve(null),
     onMcpUpdate: () => () => undefined,
+    getTodoChart: () => Promise.resolve({}),
+    onTodoChart: () => () => undefined,
     getTodoProposals: () => Promise.resolve(bootProposals),
     onTodoProposals: (cb: (list: TodoProposal[], added: string[]) => void) => {
       proposalListener = cb;

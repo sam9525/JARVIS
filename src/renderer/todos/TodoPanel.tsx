@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   projectKey,
   type Todo,
+  type TodoChart as TodoChartData,
   type TodoList,
   type TodoOp,
   type TodoOpResult,
@@ -11,10 +12,19 @@ import { groupTodos } from "./group-todos";
 import { useContentHeight } from "../ui/use-content-height";
 import { taskAge, type AgeTier } from "./task-age";
 import ProposedSection from "./ProposedSection";
+import TodoChart from "./TodoChart";
+import TodoGroupHeader from "./TodoGroupHeader";
+import Segmented from "../ui/Segmented";
 
 const NONE = "";
 // one identity across renders: it is a useContentHeight dep
 const NO_PROPOSALS: TodoProposal[] = [];
+const NO_CHART: TodoChartData = {};
+type View = "list" | "chart";
+const VIEWS: { value: View; label: string }[] = [
+  { value: "list", label: "List" },
+  { value: "chart", label: "Chart" },
+];
 // room under the last row for the absolutely placed "+" button (28px, 10px inset)
 const NEW_BUTTON_CLEARANCE_PX = 40;
 // display, not opacity: an idle row gives the icons' width to the text, and the
@@ -40,6 +50,7 @@ export default function TodoPanel({
   onContentHeight,
   proposals = NO_PROPOSALS,
   onAnswerProposal,
+  chart = NO_CHART,
 }: {
   list: TodoList;
   projects: string[];
@@ -59,7 +70,10 @@ export default function TodoPanel({
   /** tasks other sessions proposed, shown above TO DO */
   proposals?: TodoProposal[];
   onAnswerProposal?(id: string, accept: boolean): Promise<TodoOpResult>;
+  /** the start order and links the chart view draws */
+  chart?: TodoChartData;
 }) {
+  const [view, setView] = useState<View>("list");
   const [openFolded, setOpenFolded] = useState(false);
   const [workingFolded, setWorkingFolded] = useState(false);
   const [doneFolded, setDoneFolded] = useState(true);
@@ -84,6 +98,8 @@ export default function TodoPanel({
     proposedFolded,
     proposalErrors,
     proposalBusy,
+    view,
+    chart,
   ]);
 
   // the error sits below the rows, out of sight when the list scrolls
@@ -257,35 +273,6 @@ export default function TodoPanel({
     );
   };
 
-  const header = (label: string, count: number) => {
-    const color = colors[label];
-    return (
-      <div className="group/header flex items-center gap-1.5 px-4 pt-1 text-[11px] text-ink-muted">
-        <span
-          className={`h-3 w-[3px] shrink-0 ${color ? "" : "bg-ink-dim"}`}
-          style={
-            color
-              ? { background: color, boxShadow: `0 0 6px ${color}` }
-              : undefined
-          }
-        />
-        <span data-testid="todo-group-name">{label}</span>
-        <span className="rounded-full border border-edge px-1.5 text-[10px] tabular-nums">
-          {count}
-        </span>
-        {color && onOpenProject && (
-          <button
-            title={`Open ${label}`}
-            onClick={() => onOpenProject(label)}
-            className="ml-auto cursor-pointer pr-2 text-[10px] text-ink-dim opacity-0 transition-opacity group-hover/header:opacity-100 hover:text-accent focus:opacity-100"
-          >
-            open ↗
-          </button>
-        )}
-      </div>
-    );
-  };
-
   const section = (
     id: "open" | "working" | "done",
     title: string,
@@ -303,7 +290,12 @@ export default function TodoPanel({
       {!folded &&
         groupTodos(items, projects).map((g) => (
           <div key={g.key} data-testid="todo-group" className="pb-1">
-            {header(g.label, g.todos.length)}
+            <TodoGroupHeader
+              label={g.label}
+              count={g.todos.length}
+              color={colors[g.label]}
+              onOpenProject={onOpenProject}
+            />
             <ul className="pl-3">
               {g.todos.map((t, i) => row(t, `${id}:${g.key}`, i + 1))}
             </ul>
@@ -332,6 +324,14 @@ export default function TodoPanel({
       <div className="relative min-h-0 flex-1">
         <div className="h-full overflow-y-auto">
           <div ref={content} style={{ paddingBottom: NEW_BUTTON_CLEARANCE_PX }}>
+            {/* above the chart rows, which are positioned and would paint over it */}
+            <div className="sticky top-0 z-10 flex justify-end bg-panel px-2 py-1">
+              <Segmented<View>
+                options={VIEWS}
+                value={view}
+                onChange={setView}
+              />
+            </div>
             <ProposedSection
               proposals={proposals}
               folded={proposedFolded}
@@ -340,14 +340,27 @@ export default function TodoPanel({
               busy={proposalBusy}
               onAnswer={answerProposal}
             />
-            {section("open", "TO DO", open, openFolded, () =>
-              setOpenFolded((v) => !v),
-            )}
-            {section("working", "WORKING", working, workingFolded, () =>
-              setWorkingFolded((v) => !v),
-            )}
-            {section("done", "DONE", done, doneFolded, () =>
-              setDoneFolded((v) => !v),
+            {view === "chart" ? (
+              <TodoChart
+                todos={list.todos}
+                projects={projects}
+                colors={colors}
+                chart={chart}
+                onView={(t) => onView?.(t, projectValue(t))}
+                onOpenProject={onOpenProject}
+              />
+            ) : (
+              <>
+                {section("open", "TO DO", open, openFolded, () =>
+                  setOpenFolded((v) => !v),
+                )}
+                {section("working", "WORKING", working, workingFolded, () =>
+                  setWorkingFolded((v) => !v),
+                )}
+                {section("done", "DONE", done, doneFolded, () =>
+                  setDoneFolded((v) => !v),
+                )}
+              </>
             )}
             {error && (
               <div
