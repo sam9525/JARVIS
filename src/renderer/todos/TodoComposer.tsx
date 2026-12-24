@@ -176,7 +176,7 @@ export default function TodoComposer({
             onClose();
           }
         }}
-        className="min-h-20 flex-1 resize-none rounded border border-accent bg-abyss px-2 py-1.5 text-[13px] leading-normal text-ink outline-none"
+        className="min-h-20 flex-1 resize-none rounded border border-edge bg-abyss px-2 py-1.5 text-[13px] leading-normal text-ink outline-none focus:border-accent"
       />
       {matches.length > 0 && (
         <div

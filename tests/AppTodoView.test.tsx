@@ -237,6 +237,37 @@ describe("App: chart titles", () => {
   });
 });
 
+describe("App: composer titles", () => {
+  it("shows the line's title as the value and the chart's as the placeholder", async () => {
+    (window as any).jarvis.getTodos = () =>
+      Promise.resolve(
+        parseTodos("- [ ] **Own title** Fix the ring snap @JARVIS\n"),
+      );
+    (window as any).jarvis.onTodoChart = (cb: (c: TodoChart) => void) => {
+      cb({
+        jarvis: {
+          groups: [],
+          tasks: [
+            {
+              text: "Fix the ring snap",
+              title: "Ring snap",
+              size: "low",
+              group: null,
+            },
+          ],
+          links: [],
+        },
+      });
+      return () => undefined;
+    };
+    await openView();
+    await act(async () => button("Edit").click());
+    const box = $("todo-composer")?.querySelector("input") as HTMLInputElement;
+    expect(box.value).toBe("Own title");
+    expect(box.placeholder).toBe("Ring snap");
+  });
+});
+
 describe("App: panel fitting", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -365,9 +396,33 @@ describe("App: the chart's own box", () => {
   it("raises and focuses the box it switches to", async () => {
     await openView();
     await press("Chart");
-    expect(box("todo-chart").z).toBeGreaterThan(box("view").z);
     expect($("panel-todo-chart")!.className).toContain(panelClass(true));
     expect($("panel-view")!.className).not.toContain(panelClass(true));
+  });
+
+  it("keeps an open task view above the box it switches to", async () => {
+    await openView();
+    const before = box("view");
+    await press("Chart");
+    const after = box("view");
+    expect(after.z).toBeGreaterThan(box("todo-chart").z);
+    expect([after.left, after.top]).toEqual([before.left, before.top]);
+  });
+
+  it("unfolds a chart box that was saved folded", async () => {
+    const saved = defaultSettings();
+    saved.panels.home["todo-chart"] = {
+      x: 100,
+      y: 100,
+      w: 1040,
+      h: 400,
+      z: 20,
+      collapsed: true,
+    };
+    (window as any).jarvis.getSettings = () => Promise.resolve(saved);
+    await open();
+    await press("Chart");
+    expect($("chart-card")).not.toBeNull();
   });
 
   it("fits the chart's height to its content, also when both views report the same height", async () => {

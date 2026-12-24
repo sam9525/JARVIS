@@ -154,6 +154,14 @@ describe("peer.mjs", () => {
     expect(tools[1].description).toMatch(/timeout/);
     expect(tools[2].description).toMatch(/peer_close/);
     expect(tools[4].description).toMatch(/follow-up/);
+    // a title is shown apart from the text, so a copy of it matches no line
+    for (const task of [
+      tools[4].inputSchema.properties.links.items.properties.task,
+      group.properties.tasks.items.properties.task,
+    ]) {
+      expect(task.description).toContain("after its **title**");
+      expect(task.description).toContain("leave the title out");
+    }
   });
 
   it("posts each tool to its route with the session headers", async () => {

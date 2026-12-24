@@ -20,14 +20,18 @@ export const BEZEL_INSET = 10;
  * buttons hung at top-2 — with a margin.
  */
 export const TOP_INSET = 44;
-/** spec §3: panels occupy z 20-40, above the bezel (10) and overlay (15) */
+/**
+ * The bottom of the panel band, above the bezel (10) and overlay (15). The
+ * whole band, the tool panels included, stays below the sweep (48).
+ */
 export const Z_BASE = 20;
 /**
  * Settings is a tool window over the panels it configures, so it sits above
  * the whole `raise` band rather than taking part in it. Read at render and at
  * hit-test time, which is why a stored z can never demote it.
  */
-export const SETTINGS_Z = Z_BASE + 10;
+// one past the highest z `raise` gives when all 11 panel ids are in the map
+export const SETTINGS_Z = Z_BASE + 11;
 /**
  * A pending question outranks the settings panel, and for the same reason
  * settings outranks the raise band: read at render time, so a stored z can
@@ -336,9 +340,8 @@ export function raise(panels: PanelMap, id: PanelId): PanelMap {
   const normalised = top === Z_BASE + Object.keys(panels).length - 1;
   if (target.z === top && normalised) return panels;
   // Renormalise rather than `top + 1`: three panels never need more than
-  // three z values, and this keeps the whole stack inside the spec's 20-40
-  // band forever instead of climbing through the bezel and overlay on every
-  // focus change.
+  // three z values, and this keeps the whole stack below SETTINGS_Z forever
+  // instead of climbing through the tool panels on every focus change.
   const rest = (Object.keys(panels) as PanelId[])
     .filter((pid) => pid !== id)
     .sort((a, b) => panels[a]!.z - panels[b]!.z);

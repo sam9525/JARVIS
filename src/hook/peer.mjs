@@ -159,7 +159,8 @@ const TOOLS = [
                 description:
                   "The start of an open task's text from TODO.md, enough to " +
                   "match one task, without the - [ ], the @project or the " +
-                  "date.",
+                  "date. When the line has a **title**, the text comes " +
+                  "after its **title**: leave the title out.",
               },
               kind: { type: "string", enum: ["same-code", "waits"] },
               direction: {
@@ -219,7 +220,9 @@ const TOOLS = [
                       description:
                         "The start of the task's text from TODO.md, enough " +
                         "to match one task, without the - [ ], the " +
-                        "@project or the date.",
+                        "@project or the date. When the line has a " +
+                        "**title**, the text comes after its **title**: " +
+                        "leave the title out.",
                     },
                     title: {
                       type: "string",

@@ -28,7 +28,7 @@ import {
   snapToEdges,
   titleBarAt,
 } from "../../src/renderer/ui/panel-layout";
-import type { PanelMap, PanelState } from "../../src/shared/types";
+import type { PanelId, PanelMap, PanelState } from "../../src/shared/types";
 
 const VP = { width: 1600, height: 900 };
 const at = (x: number, y: number, w = 300, h = 400, z = 1): PanelState => ({
@@ -342,6 +342,25 @@ describe("z-index band (I2)", () => {
       expect(z).toBeGreaterThanOrEqual(20);
       expect(z).toBeLessThanOrEqual(40);
     }
+  });
+
+  it("keeps a raised panel below settings when every panel is in the map", () => {
+    const ids: PanelId[] = [
+      "terminal",
+      "preview",
+      "settings",
+      "mouth",
+      "ask",
+      "todos",
+      "todo-chart",
+      "compose",
+      "view",
+      "git",
+      "progress",
+    ];
+    const panels: PanelMap = {};
+    for (const id of ids) panels[id] = at(0, 0, 300, 400, Z_BASE);
+    expect(raise(panels, "progress").progress!.z).toBeLessThan(SETTINGS_Z);
   });
 
   it("raise renormalises instead of growing without bound", () => {

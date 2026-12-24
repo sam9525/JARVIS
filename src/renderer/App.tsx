@@ -487,12 +487,23 @@ export default function App() {
     if (mode === todoMode) return;
     setTodoMode(mode);
     const box = todoBoxOf(mode);
-    if (!composeShown) return focusPanel(box);
-    // the composer follows the box and stays above it, so a draft is never hidden
     setFocusedPanel(box);
-    const at = panelState(box);
-    const beside = { ...panels, [box]: at, compose: besideTodos(at, viewport) };
-    setPanels(raise(raise(beside, box), "compose"));
+    // a folded box shows no switch to press back, so it opens unfolded
+    const saved = panelState(box);
+    const at = saved.collapsed
+      ? clampToViewport({ ...saved, collapsed: false }, viewport)
+      : saved;
+    let stack = raise({ ...panels, [box]: at }, box);
+    // an open view and the composer stay above the box, so neither is hidden;
+    // the composer also follows it
+    if (viewShown)
+      stack = raise({ ...stack, view: panelState("view") }, "view");
+    if (composeShown)
+      stack = raise(
+        { ...stack, compose: besideTodos(at, viewport) },
+        "compose",
+      );
+    setPanels(stack);
   };
   const viewShown = showTodos && taskView.open;
   // the text height the open view last reported; a ref because it changes
