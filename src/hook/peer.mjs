@@ -142,6 +142,76 @@ const TOOLS = [
       required: ["text"],
     },
   },
+  {
+    name: "jarvis_todo_chart",
+    description:
+      "Save the start order for this project's open tasks: groups in order, " +
+      "each task's size, and links only where two tasks change the same code " +
+      "or one must wait for another. Call it only after you read the code. " +
+      "It starts nothing. The answer says which groups start now and which " +
+      "wait; copy that into the Start order question.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        groups: {
+          type: "array",
+          description: "The groups, in the order they start.",
+          items: {
+            type: "object",
+            properties: {
+              label: {
+                type: "string",
+                description: "One word naming the group.",
+              },
+              reason: {
+                type: "string",
+                description: "Why these tasks go together.",
+              },
+              tasks: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    task: {
+                      type: "string",
+                      description:
+                        "The start of the task's text from TODO.md, enough " +
+                        "to match one task.",
+                    },
+                    title: {
+                      type: "string",
+                      description: "A short title, unique in this call.",
+                    },
+                    size: { type: "string", enum: ["low", "mid", "hard"] },
+                  },
+                  required: ["task", "title", "size"],
+                },
+              },
+            },
+            required: ["label", "reason", "tasks"],
+          },
+        },
+        links: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              from: { type: "string", description: "A task's title." },
+              to: {
+                type: "string",
+                description:
+                  'A task\'s title; for "waits", the one that waits for from.',
+              },
+              kind: { type: "string", enum: ["same-code", "waits"] },
+              why: { type: "string", description: "One short reason." },
+            },
+            required: ["from", "to", "kind", "why"],
+          },
+        },
+      },
+      required: ["groups"],
+    },
+  },
 ];
 
 const textResult = (text, isError) =>
@@ -225,6 +295,17 @@ async function callTool(name, args) {
         {
           headers: { "x-jarvis-token": process.env.JARVIS_TOKEN },
           format: () => "Proposed; the user approves it in the to-do panel.",
+        },
+      );
+    if (name === "jarvis_todo_chart")
+      return await call(
+        "/todo/chart",
+        { groups: args?.groups, links: args?.links },
+        15000,
+        "jarvis_todo_chart failed",
+        {
+          headers: { "x-jarvis-token": process.env.JARVIS_TOKEN },
+          format: (out) => out.text,
         },
       );
     return textResult(`unknown tool: ${name}`, true);

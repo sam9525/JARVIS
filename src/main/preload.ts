@@ -7,6 +7,7 @@ import type {
   Settings,
   StatusLineView,
   StoredSnapshot,
+  TodoChart,
   TodoList,
   TodoOp,
   TodoOpResult,
@@ -86,6 +87,10 @@ const api = {
     ipcRenderer.invoke("todo-proposal-answer", id, accept),
   onTodoProposals: (cb: (list: TodoProposal[], added: string[]) => void) =>
     subscribe<[TodoProposal[], string[]]>("todo-proposals", cb),
+  // the start order and task sizes a session saved through jarvis_todo_chart
+  getTodoChart: (): Promise<TodoChart> => ipcRenderer.invoke("get-todo-chart"),
+  onTodoChart: (cb: (c: TodoChart) => void) =>
+    subscribe<[TodoChart]>("todo-chart", cb),
   readNote: (workspaceId: string, nodeId: string): Promise<string | null> =>
     ipcRenderer.invoke("read-note", workspaceId, nodeId),
   readFile: (path: string): Promise<string | null> =>

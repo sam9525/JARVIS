@@ -2326,7 +2326,7 @@ describe("the pipeline sink", () => {
 describe("/todo/propose route", () => {
   type TodoProposeHandler = (
     callerKey: string,
-    text: unknown,
+    input: Record<string, unknown>,
   ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
 
   async function startPropose(
@@ -2433,8 +2433,8 @@ describe("/todo/propose route", () => {
   it("hands the key the token maps to and forwards the handler's JSON result", async () => {
     const calls: Array<[string, unknown]> = [];
     const s = await startPropose(
-      (callerKey, text) => {
-        calls.push([callerKey, text]);
+      (callerKey, input) => {
+        calls.push([callerKey, input]);
         return Promise.resolve({ ok: true, id: "p-42" });
       },
       (t) => (t === "tok-a" ? "d:/aero#2" : undefined),
@@ -2446,15 +2446,15 @@ describe("/todo/propose route", () => {
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, id: "p-42" });
-    expect(calls).toEqual([["d:/aero#2", "add retry"]]);
+    expect(calls).toEqual([["d:/aero#2", { text: "add retry" }]]);
     s.close();
   });
 
   it("a non-string text is refused as JSON by the handler", async () => {
     const s = await startPropose(
-      (_callerKey, text) =>
+      (_callerKey, input) =>
         Promise.resolve(
-          typeof text === "string"
+          typeof input.text === "string"
             ? { ok: true, id: "1" }
             : { ok: false, error: "text must be a string" },
         ),
@@ -2502,6 +2502,110 @@ describe("/todo/propose route", () => {
       ok: false,
       error: "to-do proposals are not available",
     });
+    s.close();
+  });
+});
+
+describe("/todo/chart route", () => {
+  type TodoChartHandler = (
+    callerKey: string,
+    input: Record<string, unknown>,
+  ) => Promise<{ ok: true; text: string } | { ok: false; error: string }>;
+
+  async function startChart(onTodoChart?: TodoChartHandler) {
+    const server = startListener(
+      0,
+      () => undefined,
+      () => undefined,
+      () => workspaces,
+      stubOrchestrator(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (t) => (t === "tok-a" ? "d:/aero#2" : undefined),
+      onTodoChart,
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    return { port, close: () => server.close() };
+  }
+
+  const postChart = (
+    port: number,
+    body: string,
+    headers: Record<string, string> = {
+      "x-jarvis": "1",
+      "x-jarvis-token": "tok-a",
+    },
+  ) =>
+    fetch(`http://127.0.0.1:${port}/todo/chart`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body,
+    });
+
+  const answered: TodoChartHandler = () =>
+    Promise.resolve({ ok: true, text: "1 a: starts now" });
+
+  it("answers 403 with an empty body without the x-jarvis header", async () => {
+    const handler = vi.fn(answered);
+    const s = await startChart(handler);
+    const res = await postChart(s.port, "{}", { "x-jarvis-token": "tok-a" });
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("");
+    expect(handler).not.toHaveBeenCalled();
+    s.close();
+  });
+
+  it.each(["[]", "{not json"])(
+    "answers malformed request for body %s",
+    async (rawBody) => {
+      const handler = vi.fn(answered);
+      const s = await startChart(handler);
+      const res = await postChart(s.port, rawBody);
+      expect(await res.json()).toEqual({
+        ok: false,
+        error: "malformed request",
+      });
+      expect(handler).not.toHaveBeenCalled();
+      s.close();
+    },
+  );
+
+  it("answers not a JARVIS session without a known token", async () => {
+    const handler = vi.fn(answered);
+    const s = await startChart(handler);
+    const res = await postChart(s.port, "{}", { "x-jarvis": "1" });
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "not a JARVIS session",
+    });
+    expect(handler).not.toHaveBeenCalled();
+    s.close();
+  });
+
+  it("without a handler the route answers not available", async () => {
+    const s = await startChart(undefined);
+    const res = await postChart(s.port, "{}");
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "the task chart is not available",
+    });
+    s.close();
+  });
+
+  it("hands over the whole body and passes the handler's answer through", async () => {
+    const handler = vi.fn(answered);
+    const s = await startChart(handler);
+    const res = await postChart(s.port, JSON.stringify({ groups: [] }));
+    expect(await res.json()).toEqual({ ok: true, text: "1 a: starts now" });
+    expect(handler).toHaveBeenCalledWith("d:/aero#2", { groups: [] });
     s.close();
   });
 });

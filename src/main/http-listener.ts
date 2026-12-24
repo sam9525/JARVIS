@@ -329,9 +329,13 @@ export function startListener(
   onPipeline?: (s: PipelineSignal) => void,
   onTodoPropose?: (
     callerKey: string,
-    text: unknown,
+    input: Record<string, unknown>,
   ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>,
   keyOfToken?: (token: string) => string | undefined,
+  onTodoChart?: (
+    callerKey: string,
+    input: Record<string, unknown>,
+  ) => Promise<{ ok: true; text: string } | { ok: false; error: string }>,
 ): http.Server {
   const sinks: MapperSinks = {
     onEvent,
@@ -730,7 +734,8 @@ export function startListener(
       });
       return;
     }
-    if (req.url === "/todo/propose") {
+    if (req.url === "/todo/propose" || req.url === "/todo/chart") {
+      const isChart = req.url === "/todo/chart";
       if (req.headers["x-jarvis"] !== "1") {
         res.writeHead(403).end();
         return;
@@ -763,14 +768,24 @@ export function startListener(
           reply({ ok: false, error: "not a JARVIS session" });
           return;
         }
-        if (!onTodoPropose) {
-          reply({ ok: false, error: "to-do proposals are not available" });
+        // the two answer shapes differ and reply takes either
+        const handler:
+          | ((
+              callerKey: string,
+              input: Record<string, unknown>,
+            ) => Promise<unknown>)
+          | undefined = isChart ? onTodoChart : onTodoPropose;
+        if (!handler) {
+          reply({
+            ok: false,
+            error: isChart
+              ? "the task chart is not available"
+              : "to-do proposals are not available",
+          });
           return;
         }
         Promise.resolve()
-          .then(() =>
-            onTodoPropose(key, (parsed as Record<string, unknown>).text),
-          )
+          .then(() => handler(key, parsed as Record<string, unknown>))
           .then(reply, (err: unknown) =>
             reply({
               ok: false,

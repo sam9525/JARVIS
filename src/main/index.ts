@@ -180,6 +180,10 @@ import { createHookReply } from "./hook-reply";
 import { staleWorking } from "./stale-tasks";
 import { createTodoStore, fileTodoIO, parseTodos } from "./todos";
 import { createProposalStore, proposalsPath } from "./todo-proposals";
+import { chartPath, createChartStore } from "./todo-chart";
+import { parseChartInput } from "./chart-input";
+import { startOrder } from "./start-order";
+import { countedTabs } from "./tab-limit";
 import { lineChanges } from "./git-diff";
 import { readTextFile } from "./read-file";
 import {
@@ -208,11 +212,13 @@ import type {
   StatusEvent,
   TurnEnd,
   StatusLineView,
+  Todo,
   TodoOp,
   TodoOpResult,
   VaultGraph,
   Workspace,
 } from "../shared/types";
+import { projectKey } from "../shared/types";
 
 if (started) app.quit();
 
@@ -300,6 +306,7 @@ app.whenReady().then(async () => {
     proposalsPath(app.getPath("userData")),
     Date.now,
   );
+  const chartStore = createChartStore(chartPath(app.getPath("userData")));
 
   // graphs load lazily per workspace and stay cached until rescan
   const graphs = new Map<string, Promise<VaultGraph>>();
@@ -712,6 +719,24 @@ app.whenReady().then(async () => {
       return result;
     },
   );
+
+  // the chart only decorates the to-do list, so an unreadable file is logged
+  // and never fails the caller
+  const publishChart = (): void => {
+    try {
+      send("todo-chart", chartStore.all());
+    } catch (err) {
+      console.error("reading the task chart failed:", err);
+    }
+  };
+  ipcMain.handle("get-todo-chart", () => {
+    try {
+      return chartStore.all();
+    } catch (err) {
+      console.error("reading the task chart failed:", err);
+      return {};
+    }
+  });
 
   const inboxPath = path.join(app.getPath("userData"), "jarvis-inbox.json");
   const status = createStatusStore(() => workspaces.map((w) => w.id));
@@ -1335,6 +1360,28 @@ app.whenReady().then(async () => {
     appendApprovals: (entries) => appendAutoApprovals(userData, entries),
     now: Date.now,
   });
+  // the to-do tools answer a live Claude project session only
+  const todoCaller = (key: string) => {
+    const info = sessions.get(key);
+    if (key === mainAgent.id || !ptyManager.has(key) || !info)
+      return { ok: false as const, error: "not a live JARVIS session" };
+    const ws = workspaces.find((w) => w.id === info.workspaceId);
+    if (!ws || !canProposeTodo(ws, info))
+      return {
+        ok: false as const,
+        error: "only a Claude project session can use the to-do tools",
+      };
+    return { ok: true as const, ws, info };
+  };
+  const openTodosOf = (ws: Workspace, todos: Todo[]): Todo[] => {
+    const project = projectKey(ws.name).toLowerCase();
+    return todos.filter(
+      (t) =>
+        !t.done &&
+        t.project !== null &&
+        projectKey(t.project).toLowerCase() === project,
+    );
+  };
   startListener(
     Number(process.env.JARVIS_PORT ?? DEFAULT_PORT),
     listenerSinks.onEvent,
@@ -1399,16 +1446,10 @@ app.whenReady().then(async () => {
     },
     listenerSinks.onTextQuestion,
     listenerSinks.onPipeline,
-    async (key, text) => {
-      const info = sessions.get(key);
-      if (key === mainAgent.id || !ptyManager.has(key) || !info)
-        return { ok: false, error: "not a live JARVIS session" };
-      const ws = workspaces.find((w) => w.id === info.workspaceId);
-      if (!ws || !canProposeTodo(ws, info))
-        return {
-          ok: false,
-          error: "only a Claude project session can propose a to-do",
-        };
+    async (key, input) => {
+      const caller = todoCaller(key);
+      if (!caller.ok) return caller;
+      const { ws, info } = caller;
       // the live non-main tabs, the same set orchestrate.ts and the tab strip
       // judge a tab name against
       const siblings = (
@@ -1419,7 +1460,7 @@ app.whenReady().then(async () => {
       try {
         const result = await todoStore.read((list) =>
           proposalStore.propose(
-            { workspaceId: ws.id, workspace: ws.name, tab, text },
+            { workspaceId: ws.id, workspace: ws.name, tab, text: input.text },
             list.todos,
           ),
         );
@@ -1434,6 +1475,39 @@ app.whenReady().then(async () => {
       }
     },
     (t) => ptyManager.keyOfToken(t),
+    async (key, input) => {
+      const caller = todoCaller(key);
+      if (!caller.ok) return caller;
+      const { ws } = caller;
+      try {
+        const others = await countedTabs(
+          sessions.forWorkspace(ws.id).filter((s) => s.key !== key),
+          (k) => ptyManager.has(k),
+          (s) => worktreeMerged(ws.rootPath, s.cwd),
+        );
+        const { maxTabs } = await loadSettings(settingsPath);
+        // the caller's own tab takes one of the places
+        const freeTabs = Math.max(0, maxTabs - 1 - others.length);
+        const result = await todoStore.read((list) => {
+          const open = openTodosOf(ws, list.todos);
+          const parsed = parseChartInput(input, open);
+          if (!parsed.ok) return parsed;
+          const saved = chartStore.save(ws.name, parsed.chart, list.todos);
+          if (!saved.ok) return saved;
+          return {
+            ok: true as const,
+            text: startOrder(parsed.chart, freeTabs, open),
+          };
+        });
+        if (result.ok) publishChart();
+        return result;
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
   );
 
   // Claude Code spawns both of these as its own child processes, so they must
