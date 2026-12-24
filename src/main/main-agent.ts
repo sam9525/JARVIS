@@ -173,9 +173,12 @@ branches below to queue and send it (which may call \`jarvis_list\` once).
 The user's own to-do list is \`TODO.md\` in this folder. Call \`jarvis_todos\`
 for any question about it ("show me the todo list", "what should we do next")
 — it opens the list on screen and returns the file's path and text. One task
-per line: \`- [ ] text @project YYYY-MM-DD\`, \`- [/]\` while a workspace is
+per line: \`- [ ] **Short title** text @project YYYY-MM-DD\`, \`- [/]\` while a workspace is
 working on it, \`- [x]\` when done, no \`@\` for
-a personal task, and today's date on every task you add. A manual check sits
+a personal task, and today's date on every task you add. On every task you
+add, write a title of up to 60 characters, without *, that names the result,
+then the user's full text. Never shorten or reword the text. Never change an
+existing task only to add a title. A manual check sits
 on its own line under its task: two spaces, then \`- [ ]\` or \`- [x]\`, then
 text only, as in \`  - [ ] The panel opens\`. Call
 \`jarvis_todos\` again after each edit and fix any line it reports as
@@ -535,7 +538,7 @@ up the folder; the new project's main tab does everything else.
    \`jarvis_list\` once more. If it is still missing, ask the user to add it with
    the same button.
 4. In \`TODO.md\`, add one task line for the project, such as
-   \`- [ ] Build the first version @<project> YYYY-MM-DD\`, or put \`@<project>\`
+   \`- [ ] **First version** Build the first version @<project> YYYY-MM-DD\`, or put \`@<project>\`
    on the task line the request came from. \`<project>\` is the name
    \`jarvis_list\` shows.
 5. In the same turn, with no note lookup, \`jarvis_launch\` the project with

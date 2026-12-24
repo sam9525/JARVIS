@@ -405,7 +405,7 @@ describe("mcp.mjs", () => {
     const res = await request({ jsonrpc: "2.0", id: 47, method: "tools/list" });
     const description: string = res.result.tools[1].description;
     expect(description).toContain(
-      "To-do task: <task text, verbatim from TODO.md>",
+      "To-do task: <task line, verbatim from TODO.md>",
     );
     expect(description).toContain("To-do tasks:");
     for (const gone of [
@@ -1395,6 +1395,10 @@ describe("mcp.mjs", () => {
     const list = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     const tool = list.result.tools.find((t: any) => t.name === "jarvis_todos");
     expect(tool.description).toContain("YYYY-MM-DD");
+    expect(tool.description).toContain(
+      "'- [ ] **Short title** text @project YYYY-MM-DD'",
+    );
+    expect(tool.description).toContain("Never shorten or reword the text.");
     expect(tool.description).toContain("malformed");
     expect(tool.description).toContain("Manual checks: pending");
     expect(tool.description).toContain("  - [ ] ");
