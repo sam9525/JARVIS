@@ -34,9 +34,9 @@ export type SavedPipeline = Pick<
 >;
 
 /** What one live session needs to come back: the agent's id to resume, the
- * label to relaunch it under, the folder its transcript is filed by, and the
- * agent that ran it (absent means Claude), and the Claude model it ran on
- * (absent in older records), and its pipeline row when it has one. */
+ * label to relaunch it under, the folder its transcript is filed by, the agent
+ * that ran it (absent means Claude), the Claude model it ran on (absent in
+ * older records) and its pipeline row when it has one. */
 export interface SavedSession {
   sessionId: string;
   label: string;

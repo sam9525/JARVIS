@@ -79,6 +79,13 @@ describe("withAskDocs", () => {
     );
   });
 
+  it("prefers the session's own copy of a named file", () => {
+    file(root, "specs/a.md", 2000);
+    file(cwd, "specs/a.md", 1000);
+    const p = ask("Spec", "Approve docs/superpowers/specs/a.md?");
+    expect(withAskDocs(p, at).namedDocs?.spec).toBe(`${W}/specs/a.md`);
+  });
+
   it("offers the newest when the named file is gone", () => {
     file(cwd, "specs/old.md", 1000);
     file(cwd, "specs/new.md", 2000);

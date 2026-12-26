@@ -6,7 +6,7 @@ import { isReviewHeader } from "../../shared/review-header";
 
 export { docKindOf, type DocKind };
 
-/** Document kind → the node id of the file Claude last wrote for it. */
+/** Document kind → the file a question can preview: a node id, or a path for a release note. */
 export type AskDocs = Partial<Record<DocKind, string>>;
 
 const DOC_PATH = /(^|\/)docs\/superpowers\/(specs|plans)\/[^/]+$/;
