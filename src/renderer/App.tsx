@@ -16,13 +16,11 @@ import AskPanel, { pickAsk, type ReplyResult } from "./ui/AskPanel";
 import type { AskPrompt } from "../main/ask-mapper";
 import {
   approvedDocClose,
-  docKindOf,
   docPreviewId,
   docWriteOf,
-  notePathOf,
-  type AskDocs,
   type DocKind,
 } from "./ui/ask-doc";
+import { createAskDocStore } from "./ui/ask-doc-store";
 import MouthPicker from "./voice/MouthPicker";
 import WorkspaceRail, { railSeats } from "./home/WorkspaceRail";
 import MissionControl from "./home/MissionControl";
@@ -795,15 +793,13 @@ export default function App() {
   const previewRef = useRef(preview);
   previewRef.current = preview;
   const [previewRev, setPreviewRev] = useState(0);
-  // spec and plan paths each session has written, for the question panel's
-  // preview row; read by the once-registered subscribers
-  const askDocsRef = useRef(new Map<string, AskDocs>());
+  // the documents each session's questions can preview; read by the
+  // once-registered subscribers
+  const askDocsRef = useRef(createAskDocStore());
   // pending show-timers of offered asks, keyed by session key
   const offeredHoldsRef = useRef(
     new Map<string, ReturnType<typeof setTimeout>>(),
   );
-  // the Claude session each key last emitted for; a change clears its docs
-  const askDocSessionRef = useRef(new Map<string, string>());
   const workspacesRef = useRef<Workspace[]>([]);
   workspacesRef.current = workspaces;
   const statusesRef = useRef(statuses);
@@ -971,10 +967,7 @@ export default function App() {
             return next;
           });
         }
-        if (askDocSessionRef.current.get(e.sessionKey) !== e.sessionId) {
-          askDocSessionRef.current.set(e.sessionKey, e.sessionId);
-          askDocsRef.current.delete(e.sessionKey);
-        }
+        askDocsRef.current.session(e.sessionKey, e.sessionId);
         const docWrite = docWriteOf(
           e,
           workspacesRef.current.find((w) => w.id === e.workspaceId)?.kind ===
@@ -984,13 +977,14 @@ export default function App() {
           const inWorktree = statusesRef.current
             .find((w) => w.workspaceId === e.workspaceId)
             ?.sessions.find((s) => s.key === e.sessionKey)?.worktree;
-          askDocsRef.current.set(e.sessionKey, {
-            ...askDocsRef.current.get(e.sessionKey),
-            [docWrite.kind]: docPreviewId(
+          askDocsRef.current.wrote(
+            e.sessionKey,
+            docWrite.kind,
+            docPreviewId(
               docWrite.nodeId,
               inWorktree ? parseSessionKey(e.sessionKey).label : null,
             ),
-          });
+          );
         }
         const fresh = appendEvent(logsRef.current, e);
         applyEvent(storeFor(e.sessionKey), e, performance.now());
@@ -1043,28 +1037,13 @@ export default function App() {
           return;
         }
         cancelHold(p.sessionKey);
-        // the release note is a temp file outside the repo, so its path comes
-        // from the question text, not from a Write event
-        for (const q of p.questions) {
-          const release =
-            docKindOf(q.header) === "release" ? notePathOf(q.question) : null;
-          if (release) {
-            askDocsRef.current.set(p.sessionKey, {
-              ...askDocsRef.current.get(p.sessionKey),
-              release,
-            });
-          } else if (docKindOf(q.header) === "release") {
-            // a gate that names no file must not offer the previous note
-            const docs = askDocsRef.current.get(p.sessionKey);
-            if (docs) delete docs.release;
-          }
-        }
+        askDocsRef.current.asked(p);
         const show = () => {
           if (
             p.questions.length === 0 &&
             approvedDocClose(
               p.answers ?? [],
-              askDocsRef.current.get(p.sessionKey),
+              askDocsRef.current.of(p.sessionKey),
               p.workspaceId,
               previewRef.current,
               p.answeredHeaders ?? [],
@@ -1077,7 +1056,7 @@ export default function App() {
             else
               next.set(p.sessionKey, {
                 ...p,
-                docs: askDocsRef.current.get(p.sessionKey),
+                docs: askDocsRef.current.of(p.sessionKey),
               });
             return next;
           });
