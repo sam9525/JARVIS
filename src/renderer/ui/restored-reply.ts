@@ -26,7 +26,7 @@ export function restoredReply(
     const prefix = header ? `[${header}] ` : "";
     const text = formatQuestion(q.question);
     const answer = oneLine(answers[i] ?? "");
-    return `- ${prefix}"${text}" — ${answer}`;
+    return `- ${prefix}"${text}" → ${answer}`;
   });
   return [INTRO, ...lines].join("\n");
 }
