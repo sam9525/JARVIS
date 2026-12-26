@@ -18,6 +18,8 @@ export interface PipelineStore {
   apply(s: PipelineSignal, now: number): boolean;
   peerOpened(parentKey: string, now: number): boolean;
   forget(key: string): boolean;
+  /** true when the saved row was added; a row the tab already has wins */
+  restore(row: Pipeline, now: number): boolean;
   snapshot(): Pipeline[];
   /** resolves once no build-count refresh is in flight */
   idle(): Promise<void>;
@@ -350,6 +352,13 @@ export function createPipelineStore(
       cancel(key);
       guesses.delete(key);
       return rows.delete(key);
+    },
+    restore(row, now) {
+      const key = row.sessionKey;
+      if (!owns(key) || rows.has(key)) return false;
+      rows.set(key, row);
+      if (pastBuild(row)) refresh(key, now, true);
+      return true;
     },
     snapshot: () =>
       [...rows.values()].map((row) => {

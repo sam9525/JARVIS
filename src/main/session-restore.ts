@@ -2,7 +2,12 @@ import { existsSync, promises as fs, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isSessionId } from "./pty-manager";
 import { MAIN_LABEL } from "../shared/session-key";
-import type { AgentId } from "../shared/types";
+import {
+  PIPELINE_STEPS,
+  type AgentId,
+  type Pipeline,
+  type PipelineStep,
+} from "../shared/types";
 import { agentById } from "./agents";
 import { isClaudeModel } from "./agents/claude";
 import type { SessionInfo } from "./sessions";
@@ -22,16 +27,51 @@ export const HEARTBEAT_MS = 60 * 1000;
 export const sessionsPath = (userData: string): string =>
   path.join(userData, "jarvis-sessions.json");
 
+/** The part of a tab's pipeline row that cannot be read again from disk. */
+export type SavedPipeline = Pick<
+  Pipeline,
+  "step" | "from" | "ts" | "buildStartedAt" | "plan" | "planLocked"
+>;
+
 /** What one live session needs to come back: the agent's id to resume, the
  * label to relaunch it under, the folder its transcript is filed by, and the
  * agent that ran it (absent means Claude), and the Claude model it ran on
- * (absent in older records). */
+ * (absent in older records), and its pipeline row when it has one. */
 export interface SavedSession {
   sessionId: string;
   label: string;
   cwd: string;
   agent?: AgentId;
   model?: string;
+  pipeline?: SavedPipeline;
+}
+
+const isStep = (v: unknown): v is PipelineStep =>
+  (PIPELINE_STEPS as readonly unknown[]).includes(v);
+
+/** The saved fields of `raw`, or undefined unless every one has its type. */
+function toSavedPipeline(raw: unknown): SavedPipeline | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { step, from, ts, buildStartedAt, plan, planLocked } =
+    raw as Partial<Pipeline>;
+  if (
+    !isStep(step) ||
+    !isStep(from) ||
+    typeof ts !== "number" ||
+    !Number.isFinite(ts) ||
+    (buildStartedAt !== undefined && !Number.isFinite(buildStartedAt)) ||
+    (plan !== undefined && typeof plan !== "string") ||
+    (planLocked !== undefined && typeof planLocked !== "boolean")
+  )
+    return undefined;
+  return {
+    step,
+    from,
+    ts,
+    ...(buildStartedAt !== undefined ? { buildStartedAt } : {}),
+    ...(plan !== undefined ? { plan } : {}),
+    ...(planLocked !== undefined ? { planLocked } : {}),
+  };
 }
 
 /** The entry `info` saves under, or null when it is not restorable. A
@@ -40,14 +80,18 @@ export interface SavedSession {
 export function savedSessionOf(
   info: SessionInfo | undefined,
   sessionId: string | undefined,
+  row?: Pipeline,
 ): SavedSession | null {
   if (!info || !sessionId || info.readOnly) return null;
+  const pipeline =
+    row?.sessionId === sessionId ? toSavedPipeline(row) : undefined;
   return {
     sessionId,
     label: info.label,
     cwd: info.cwd,
     ...(info.agent ? { agent: info.agent } : {}),
     ...(info.model ? { model: info.model } : {}),
+    ...(pipeline ? { pipeline } : {}),
   };
 }
 
@@ -74,6 +118,7 @@ function readEntry(
     cwd: typeof r.cwd === "string" ? r.cwd : undefined,
     agent: agentById(r.agent).id === r.agent ? (r.agent as AgentId) : undefined,
     model: isClaudeModel(r.model) ? r.model : undefined,
+    pipeline: toSavedPipeline(r.pipeline),
   };
 }
 
@@ -97,7 +142,11 @@ export function sessionsToResume(
   const out: Record<string, SavedSession> = {};
   if (typeof p.sessions !== "object" || p.sessions === null) return out;
   for (const [key, raw] of Object.entries(p.sessions)) {
-    const { sessionId, label, cwd, agent, model } = readEntry(key, raw, rootOf);
+    const { sessionId, label, cwd, agent, model, pipeline } = readEntry(
+      key,
+      raw,
+      rootOf,
+    );
     // the id becomes a path segment and a command-line argument
     if (!sessionId || !isSessionId(sessionId)) continue;
     if (!label || !cwd || !existsSync(cwd)) continue;
@@ -112,6 +161,7 @@ export function sessionsToResume(
       cwd,
       ...(agent ? { agent } : {}),
       ...(model ? { model } : {}),
+      ...(pipeline ? { pipeline } : {}),
     };
   }
   return out;

@@ -2321,11 +2321,13 @@ app.whenReady().then(async () => {
   }
   const saveSessions = () => {
     const live: Record<string, SavedSession> = {};
+    const rows = pipelines.snapshot();
     for (const key of ptyManager.keys()) {
       if (key === mainAgent.id) continue;
       const info = sessions.get(key);
       const sid = status.sessionId(key) || resumedWith.get(key);
-      const entry = savedSessionOf(info, sid);
+      const row = rows.find((r) => r.sessionKey === key);
+      const entry = savedSessionOf(info, sid, row);
       if (entry) live[key] = entry;
     }
     writeSavedSessions(userData, live, Date.now());
@@ -2361,6 +2363,20 @@ app.whenReady().then(async () => {
     }).then((r) => {
       if (r.ok && adapter.id === "codex")
         codexResumes.set(key, { ws, label: saved.label, at: Date.now() });
+      // a tab already reporting another session has moved past the saved row
+      const current = status.sessionId(key);
+      if (r.ok && saved.pipeline && (!current || current === saved.sessionId))
+        pushPipelines(
+          pipelines.restore(
+            {
+              ...saved.pipeline,
+              sessionKey: key,
+              workspaceId: ws.id,
+              sessionId: saved.sessionId,
+            },
+            Date.now(),
+          ),
+        );
     });
   }
 

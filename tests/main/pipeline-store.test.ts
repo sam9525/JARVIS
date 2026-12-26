@@ -13,6 +13,7 @@ import {
   PLAN_GATE,
 } from "../../src/main/pipeline-gates";
 import type { PipelineSignal } from "../../src/main/pipeline-mapper";
+import type { Pipeline } from "../../src/shared/types";
 
 function specSkill(key: string, tagged: boolean): PipelineSignal {
   return {
@@ -812,5 +813,79 @@ describe("createPipelineStore build count", () => {
     toBuild(store, "w1#1", "a.md", T0);
     await store.idle();
     expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
+  });
+
+  const savedRow = (over: Partial<Pipeline> = {}): Pipeline => ({
+    sessionKey: "w1#1",
+    workspaceId: "w1",
+    sessionId: "s1",
+    step: "build",
+    from: "spec",
+    ts: T0,
+    buildStartedAt: T0,
+    plan: "docs/superpowers/plans/a.md",
+    planLocked: true,
+    ...over,
+  });
+
+  it("restores a row before build", () => {
+    const { store } = makeStore();
+    const row = savedRow({ step: "plan" });
+    expect(store.restore(row, Date.now())).toBe(true);
+    expect(store.snapshot()).toEqual([row]);
+  });
+
+  it("restores a build row with its count", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store, onChange } = makeStore();
+    expect(store.restore(savedRow(), Date.now())).toBe(true);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it("restores an unbound build row with its count", async () => {
+    await writeLog(
+      worktree,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store, onChange } = makeStore();
+    const row = savedRow();
+    delete row.plan;
+    expect(store.restore(row, Date.now())).toBe(true);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it("leaves a newer row alone", () => {
+    const { store } = makeStore();
+    store.apply(specSkill("w1#1", true), 1);
+    expect(store.restore(savedRow(), Date.now())).toBe(false);
+    expect(rowOf(store, "w1#1")?.step).toBe("spec");
+  });
+
+  it("refuses a key it does not own", () => {
+    const store = createPipelineStore(() => false);
+    expect(store.restore(savedRow(), Date.now())).toBe(false);
+    expect(store.snapshot()).toEqual([]);
+  });
+
+  it("keeps a restored row on the resume's SessionStart", () => {
+    const { store } = makeStore();
+    const row = savedRow({ step: "plan" });
+    store.restore(row, Date.now());
+    store.apply(
+      hook("w1#1", { hook_event_name: "SessionStart", source: "resume" }),
+      Date.now(),
+    );
+    expect(store.snapshot()).toEqual([row]);
   });
 });
