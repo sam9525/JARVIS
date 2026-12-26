@@ -1146,6 +1146,8 @@ describe("new projects get their own workspace", () => {
       "this repo has no commit yet",
       "write the brief below to README.md",
       "create and switch to develop",
+      "gitnexus analyze --index-only",
+      "if it fails, say so and go on",
       "run the pipeline from step 1",
       "Brief: <the agreed brief>",
     ].map((needle) => text.indexOf(needle));
