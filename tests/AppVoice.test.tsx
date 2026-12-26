@@ -188,6 +188,7 @@ beforeEach(() => {
     onGraph: () => () => undefined,
     onGraphChanged: () => () => undefined,
     onWorkspacesChanged: () => () => undefined,
+    askReady: () => undefined,
     onToolEvent: (cb: (e: any) => void) => {
       toolListener = cb;
       return () => undefined;

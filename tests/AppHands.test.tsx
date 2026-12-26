@@ -85,6 +85,7 @@ beforeEach(() => {
     onGraph: () => () => undefined,
     onGraphChanged: () => () => undefined,
     onWorkspacesChanged: () => () => undefined,
+    askReady: () => undefined,
     onToolEvent: () => () => undefined,
     onStatus: () => () => undefined,
     onSay: () => () => undefined,

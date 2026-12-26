@@ -96,6 +96,7 @@ beforeEach(() => {
       changed = cb;
       return () => undefined;
     },
+    askReady: () => undefined,
     onToolEvent: () => () => undefined,
     onStatus: () => () => undefined,
     onSay: () => () => undefined,

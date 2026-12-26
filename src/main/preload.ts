@@ -166,6 +166,10 @@ const api = {
   draftState: (key: string, has: boolean): void => {
     ipcRenderer.send("draft-state", key, has);
   },
+  // main holds restored questions until the renderer listens for them
+  askReady: (): void => {
+    ipcRenderer.send("ask-ready");
+  },
   askReply: (key: string, text: string): Promise<AskReplyResult> =>
     ipcRenderer.invoke("ask-reply", key, text),
   askSkip: (key: string): void => {

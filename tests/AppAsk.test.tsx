@@ -73,6 +73,7 @@ import {
 (HTMLCanvasElement.prototype as any).getContext = () => null;
 
 let askListener: ((prompt: any) => void) | null = null;
+let listeningWhenReady: boolean[] = [];
 let previewPathListener: ((path: string) => void) | null = null;
 let autoAnswerListener: ((on: boolean) => void) | null = null;
 let toolListener: ((e: any) => void) | null = null;
@@ -92,6 +93,7 @@ let container: HTMLDivElement;
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   askListener = null;
+  listeningWhenReady = [];
   autoAnswerListener = null;
   captured.typed = null;
   (window as any).jarvis = {
@@ -155,6 +157,9 @@ beforeEach(async () => {
     onPromptSubmitted: () => () => undefined,
     onSubagents: () => () => undefined,
     askShown: vi.fn(),
+    askReady: () => {
+      listeningWhenReady.push(askListener !== null);
+    },
     askReply: vi.fn(() => Promise.resolve("sent")),
     askSkip: vi.fn(),
   };
@@ -553,6 +558,16 @@ describe("App: a question restored after a restart", () => {
     await click("panel-close-ask");
     expect(stub().askSkip.mock.calls).toEqual([["ws-self"]]);
     expect(shown("Closed?")).toBe(false);
+  });
+
+  it("reports ready for questions only once it listens for them", () => {
+    expect(listeningWhenReady).toEqual([true]);
+  });
+
+  it("a text clear closes a restored tool question", async () => {
+    await send(restoredTool("Ended?"));
+    await send({ ...clear(), source: "text" });
+    expect(shown("Ended?")).toBe(false);
   });
 
   it("the X on a live question does not end it", async () => {

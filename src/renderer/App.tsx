@@ -1076,6 +1076,7 @@ export default function App() {
         show();
       }) ?? (() => undefined),
     );
+    window.jarvis.askReady();
     return () => {
       cancelled = true;
       holds.forEach((timer) => clearTimeout(timer));

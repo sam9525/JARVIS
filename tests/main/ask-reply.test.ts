@@ -162,6 +162,32 @@ describe("createAskReply", () => {
     await expect(next).resolves.toBe("sent");
   });
 
+  it("types nothing on a repeat call after sent", async () => {
+    const { resolvers, type, reply } = setup();
+    const first = reply("ws-1:s-1", "answer");
+    resolvers[0](true);
+    await expect(first).resolves.toBe("sent");
+
+    await expect(reply("ws-1:s-1", "answer")).resolves.toBe("sent");
+    expect(type).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves unsent when the session ends before the submit", async () => {
+    const { resolvers, pressEnter, reply } = setup();
+    const pending = reply("ws-1:s-1", "answer");
+    resolvers[0](false);
+    await expect(pending).resolves.toBe("unsent");
+    expect(pressEnter).not.toHaveBeenCalled();
+  });
+
+  it("resolves unsent when the retry Enter cannot be written", async () => {
+    const { pressEnter, reply } = setup({ pressOk: false });
+    const pending = reply("ws-1:s-1", "answer");
+    await vi.advanceTimersByTimeAsync(SUBMIT_CONFIRM_MS);
+    await expect(pending).resolves.toBe("unsent");
+    expect(pressEnter).toHaveBeenCalledTimes(1);
+  });
+
   it("types after a draft result once the draft is gone", async () => {
     const { state, resolvers, type, reply } = setup({ blocked: true });
     await expect(reply("ws-1:s-1", "answer")).resolves.toBe("draft");

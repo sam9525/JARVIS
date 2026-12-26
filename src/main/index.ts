@@ -206,6 +206,7 @@ import { createOpenAsks } from "./open-asks";
 import { readOpenAsks, writeOpenAsks } from "./open-asks-file";
 import { createAskReply } from "./ask-reply";
 import { restoreAsk } from "./restore-ask";
+import { createEndRestoredAsk } from "./end-restored-ask";
 import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
 import { transcriptStart } from "./transcript-start";
@@ -817,8 +818,10 @@ app.whenReady().then(async () => {
   win.webContents.on("did-finish-load", () =>
     send("status", status.snapshot()),
   );
-  const windowLoaded = new Promise<void>((resolve) =>
-    win.webContents.once("did-finish-load", () => resolve()),
+  // did-finish-load can come before React subscribes, and an "ask" sent in
+  // between is lost
+  const rendererListens = new Promise<void>((resolve) =>
+    ipcMain.once("ask-ready", () => resolve()),
   );
 
   // orchestrator writes bypass this: only the user's own keystrokes are noted
@@ -1035,6 +1038,12 @@ app.whenReady().then(async () => {
       console.error("inbox save failed:", err),
     );
   };
+
+  const endRestoredAsk = createEndRestoredAsk({
+    openAsks,
+    skipQuestion: (key) => pushStatus(status.skipQuestion(key)),
+    send: (p) => send("ask", p),
+  });
 
   // one sweep for every workspace — Esc leaves "running" with no Stop to end
   // it, and the TUI goes quiet after Esc while it keeps printing through a
@@ -1445,13 +1454,8 @@ app.whenReady().then(async () => {
       // the resume itself reports the same conversation; another one means
       // the question was left behind
       const kept = s.fromApp ? restoredAsk(s.sessionKey) : undefined;
-      if (
-        kept &&
-        path.basename(s.transcriptPath, ".jsonl") !== kept.sessionId
-      ) {
-        openAsks.ended(s.sessionKey);
-        pushStatus(status.skipQuestion(s.sessionKey));
-      }
+      if (kept && path.basename(s.transcriptPath, ".jsonl") !== kept.sessionId)
+        endRestoredAsk(s.sessionKey);
       hooksHeardFrom.add(s.sessionKey);
       feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
     },
@@ -2105,12 +2109,12 @@ app.whenReady().then(async () => {
       antigravityTerminal.keyed(id, data, keyed);
       orchestrator.resumeMenuKeyed(id, data);
       if (!menuOpen) {
-        const wasRestored = openAsks.isRestored(id);
-        if (data === "\x1b") openAsks.escaped(id);
-        // a live question stays: the panel's own answers arrive here page by page
-        else if (wasRestored && !data.startsWith("\x1b")) openAsks.ended(id);
-        if (wasRestored && !openAsks.isRestored(id))
-          pushStatus(status.skipQuestion(id));
+        // Ctrl+C cancels a picker as Esc does
+        const cancels = data === "\x1b" || data === "\x03";
+        if (cancels || !data.startsWith("\x1b")) endRestoredAsk(id);
+        // other keys leave a live question: the panel's own answers arrive here
+        // page by page
+        if (cancels) openAsks.escaped(id);
       }
     }
     // typed text or Esc answers or abandons the question; an escape sequence
@@ -2251,7 +2255,7 @@ app.whenReady().then(async () => {
     menuLikely: boolean,
   ): void => {
     restoreAsk({
-      ready: Promise.all([settled, windowLoaded]),
+      ready: Promise.all([settled, rendererListens]),
       menuLikely: () => Promise.resolve(menuLikely),
       menuAnswered: async () => {
         await orchestrator.askResumeMenu(workspaceId, key);
@@ -2404,7 +2408,8 @@ app.whenReady().then(async () => {
         msSinceOutput: () =>
           Date.now() - (lastOutputAt.get(mainAgent.id) ?? -Infinity),
         hooksHeard: () => hooksHeardFrom.has(mainAgent.id),
-        promptOpen: mainWaits,
+        // typeNudge clears the composer, so half-typed text holds the briefing
+        promptOpen: () => mainWaits() || pendingInput.has(mainAgent.id),
         outcome,
       });
       onMainPrompt = null;
