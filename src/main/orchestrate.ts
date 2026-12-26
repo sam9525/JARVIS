@@ -131,8 +131,7 @@ export interface OrchestrateDeps {
   worktreeMerged: (rootPath: string, cwd: string) => Promise<boolean>;
 }
 
-// An arrow only moves the resume menu's cursor; any other key answers it.
-const ARROWS = new Set(["\x1b[A", "\x1b[B"]);
+const ESC = "\x1b";
 
 // "/model <name>" in a conversation with history stops on Claude Code's own
 // "Switch model?" confirm, which no hook reports. A transcript that stays
@@ -843,13 +842,23 @@ export function createOrchestrator(deps: OrchestrateDeps) {
 
   // sessions whose resume menu may be open: an Enter there picks a row, and
   // the focused row can be "Resume from summary", which runs /compact
-  // session key → workspace id
-  const resumeMenus = new Map<string, string>();
+  // session key → the menu's workspace and the promise its close resolves
+  const resumeMenus = new Map<
+    string,
+    { workspaceId: string; closed: Promise<void>; resolve: () => void }
+  >();
 
   // Esc is the only key that means the same in every resume menu: resume the
   // full session as-is. The other rows are left to the terminal.
-  function askResumeMenu(workspaceId: string, key: string): void {
-    resumeMenus.set(key, workspaceId);
+  function askResumeMenu(workspaceId: string, key: string): Promise<void> {
+    // a menu already open keeps its promise, so every caller hears the close
+    let menu = resumeMenus.get(key);
+    if (!menu) {
+      let resolve!: () => void;
+      const closed = new Promise<void>((r) => (resolve = r));
+      menu = { workspaceId, closed, resolve };
+      resumeMenus.set(key, menu);
+    }
     deps.ask({
       workspaceId,
       sessionKey: key,
@@ -872,19 +881,21 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         },
       ],
     });
+    return menu.closed;
   }
 
   function closeResumeMenu(key: string): void {
-    const workspaceId = resumeMenus.get(key);
-    if (workspaceId === undefined) return;
+    const menu = resumeMenus.get(key);
+    if (!menu) return;
     resumeMenus.delete(key);
     deps.ask({
-      workspaceId,
+      workspaceId: menu.workspaceId,
       sessionKey: key,
       sessionId: "",
       ts: Date.now(),
       questions: [],
     });
+    menu.resolve();
   }
 
   function deliver(key: string, prompt: string): boolean {
@@ -1076,9 +1087,13 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       });
     },
 
+    askResumeMenu,
+
     /** A key the user typed into a session, from the terminal or the panel. */
     resumeMenuKeyed(key: string, data: string): void {
-      if (ARROWS.has(data)) return;
+      // arrows only move the menu's cursor, and the terminal sends focus and
+      // mouse reports as escape sequences too: of those, only a lone Esc answers
+      if (data.startsWith(ESC) && data !== ESC) return;
       closeResumeMenu(key);
       const held = heldPrompts.get(key);
       heldPrompts.delete(key);
@@ -1367,7 +1382,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       const menu = Boolean(
         resumeId && (await deps.resumeMenuLikely(opened.key, resumeId)),
       );
-      if (menu) askResumeMenu(ws.id, opened.key);
+      if (menu) void askResumeMenu(ws.id, opened.key);
       const where = {
         ok: true as const,
         session: opened.session,

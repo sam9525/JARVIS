@@ -3057,6 +3057,64 @@ describe("closed sessions", () => {
     });
   });
 
+  describe("askResumeMenu", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    const raised = () => {
+      const t = setup({ sessions: [] });
+      const done = vi.fn();
+      void t.orch.askResumeMenu("d:/fin", "d:/fin").then(done);
+      return { ...t, done };
+    };
+    const settle = () => vi.advanceTimersByTimeAsync(0);
+
+    it("raises the confirm and stays pending past an arrow key", async () => {
+      const { orch, asked, done } = raised();
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatchObject({
+        sessionKey: "d:/fin",
+        source: "confirm",
+      });
+      orch.resumeMenuKeyed("d:/fin", "\x1b[B");
+      await settle();
+      expect(done).not.toHaveBeenCalled();
+      expect(orch.resumeMenuOpen("d:/fin")).toBe(true);
+      orch.resumeMenuKeyed("d:/fin", "\x1b");
+      await settle();
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(orch.resumeMenuOpen("d:/fin")).toBe(false);
+    });
+
+    it.each(["\x1b[I", "\x1b[O", "\x1b[<0;1;1M"])(
+      "ignores the terminal report %j",
+      async (report) => {
+        const { orch, done } = raised();
+        orch.resumeMenuKeyed("d:/fin", report);
+        await settle();
+        expect(done).not.toHaveBeenCalled();
+        expect(orch.resumeMenuOpen("d:/fin")).toBe(true);
+      },
+    );
+
+    it("resolves when the session ends", async () => {
+      const { orch, done } = raised();
+      orch.resumeMenuEnded("d:/fin");
+      await settle();
+      expect(done).toHaveBeenCalledTimes(1);
+    });
+
+    it("resolves every caller of a key already open", async () => {
+      const { orch, done } = raised();
+      const second = vi.fn();
+      void orch.askResumeMenu("d:/fin", "d:/fin").then(second);
+      orch.resumeMenuKeyed("d:/fin", "\x1b");
+      await settle();
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("resume menu", () => {
     const resumed = async (resumeMenu: boolean) => {
       const t = setup({

@@ -1514,3 +1514,47 @@ describe("the open question", () => {
     expect(q(s)).toBe("Which store?");
   });
 });
+
+describe("restoreQuestion", () => {
+  const restored = () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.ptyLaunched("w1#1", 1000);
+    expect(s.restoreQuestion("w1#1")).toBe(true);
+    return s;
+  };
+  const row = (s: ReturnType<typeof createStatusStore>) =>
+    s.snapshot()[0].sessions[0];
+  const from = (over: Partial<StatusEvent>) =>
+    ev({ sessionKey: "w1#1", ts: 2000, ...over });
+
+  it("marks an idle session as waiting on its question, once", () => {
+    const s = restored();
+    expect(row(s)).toMatchObject({ kind: "idle", ended: "question" });
+    expect(s.restoreQuestion("w1#1")).toBe(false);
+  });
+
+  it("survives an idle event that carries no ending", () => {
+    const s = restored();
+    s.applyStatus(from({ kind: "idle" }));
+    expect(row(s).ended).toBe("question");
+  });
+
+  it("is cleared by work", () => {
+    const s = restored();
+    s.applyStatus(from({ kind: "working" }));
+    expect(row(s).ended).toBeUndefined();
+  });
+
+  it("turns finished when the question is skipped", () => {
+    const s = restored();
+    expect(s.skipQuestion("w1#1")).toBe(true);
+    expect(row(s).ended).toBe("finished");
+  });
+
+  it("refuses a working session and an unknown key", () => {
+    const s = createStatusStore();
+    s.applyStatus(ev({ kind: "working" }));
+    expect(s.restoreQuestion("w1")).toBe(false);
+    expect(s.restoreQuestion("nope")).toBe(false);
+  });
+});

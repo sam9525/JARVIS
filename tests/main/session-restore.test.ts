@@ -5,6 +5,7 @@ import { mkdtempSync } from "node:fs";
 import {
   RESUME_WINDOW_MS,
   SESSIONS_VERSION,
+  closedRecently,
   isFailedResume,
   readSavedSessions,
   savedSessionOf,
@@ -66,6 +67,20 @@ describe("savedSessionOf", () => {
     expect(savedSessionOf(undefined, SID)).toBeNull();
     expect(savedSessionOf(info, undefined)).toBeNull();
     expect(savedSessionOf(info, "")).toBeNull();
+  });
+});
+
+describe("closedRecently", () => {
+  it("is true from the close up to the window itself", () => {
+    expect(closedRecently(saved(NOW), NOW)).toBe(true);
+    expect(closedRecently(saved(NOW - RESUME_WINDOW_MS), NOW)).toBe(true);
+  });
+
+  it("is false past the window, in the future or with no close time", () => {
+    expect(closedRecently(saved(NOW - RESUME_WINDOW_MS - 1), NOW)).toBe(false);
+    expect(closedRecently(saved(NOW + 1), NOW)).toBe(false);
+    expect(closedRecently(null, NOW)).toBe(false);
+    expect(closedRecently({ closedAt: "x" }, NOW)).toBe(false);
   });
 });
 

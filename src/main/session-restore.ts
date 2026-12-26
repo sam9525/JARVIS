@@ -122,6 +122,16 @@ function readEntry(
   };
 }
 
+/** Whether `saved` was closed within RESUME_WINDOW_MS of `now`. */
+export function closedRecently(saved: unknown, now: number): boolean {
+  const closedAt = (saved as { closedAt?: unknown } | null | undefined)
+    ?.closedAt;
+  if (typeof closedAt !== "number") return false;
+  const age = now - closedAt;
+  // a clock set back reads as a negative age; nothing proves that is recent
+  return age >= 0 && age <= RESUME_WINDOW_MS;
+}
+
 /** session key → session to resume, from what `saved` recorded, or nothing
  * when it is missing, malformed or older than the window. A session whose
  * folder is gone (a removed worktree) is dropped. */
@@ -132,13 +142,9 @@ export function sessionsToResume(
 ): Record<string, SavedSession> {
   const p = (typeof saved === "object" && saved !== null ? saved : {}) as {
     version?: unknown;
-    closedAt?: unknown;
     sessions?: unknown;
   };
-  if (typeof p.closedAt !== "number") return {};
-  const age = now - p.closedAt;
-  // a clock set back reads as a negative age; nothing proves that is recent
-  if (age < 0 || age > RESUME_WINDOW_MS) return {};
+  if (!closedRecently(saved, now)) return {};
   const out: Record<string, SavedSession> = {};
   if (typeof p.sessions !== "object" || p.sessions === null) return out;
   for (const [key, raw] of Object.entries(p.sessions)) {

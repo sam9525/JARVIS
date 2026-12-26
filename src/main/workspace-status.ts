@@ -75,6 +75,8 @@ export interface StatusStore {
   promptKeyed(key: string, data: string, now: number): boolean;
   /** The user dismissed a plain-text question: its ending reads finished. */
   skipQuestion(key: string): boolean;
+  /** An idle session waits on a question asked before the app restarted. */
+  restoreQuestion(key: string): boolean;
   /** The user closed a workspace's inbox row. True when newly closed. */
   dismiss(workspaceId: string): boolean;
   markDelegated(key: string, by: string, now: number): boolean;
@@ -322,6 +324,13 @@ export function createStatusStore(
       const e = entries.get(key);
       if (!e || e.ended !== "question") return false;
       e.ended = "finished";
+      return true;
+    },
+
+    restoreQuestion(key) {
+      const e = entries.get(key);
+      if (!e || e.kind !== "idle" || e.ended === "question") return false;
+      e.ended = "question";
       return true;
     },
 
