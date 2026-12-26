@@ -86,30 +86,84 @@ async function attempt<T>(work: Promise<T>): Promise<T | undefined> {
   }
 }
 
-async function readPlanCount(
+interface NewLog {
+  folder: string;
+  log: string;
+  mtime: number;
+  plan: string;
+  /** unset when the cache already knows the log's plan */
+  text?: string;
+}
+
+/** The logs in `folders` written after `startedAt` whose plan `fits`, newest first. */
+async function newLogs(
   fsx: BuildFs,
-  folder: string,
+  folders: string[],
   roots: string[],
-  planRel: string,
-  text: string,
-): Promise<
-  | { planPath: string; planMtime: number; count: BuildProgress | undefined }
-  | undefined
-> {
+  startedAt: number,
+  cache: Map<string, CachedLog>,
+  fits: (plan: string) => boolean,
+): Promise<NewLog[]> {
+  const found: NewLog[] = [];
+  for (const folder of folders) {
+    const names =
+      (await attempt(fsx.readdir(path.join(folder, LOG_DIR)))) ?? [];
+    for (const name of names) {
+      const log = path.join(folder, LOG_DIR, name, "progress.md");
+      const logStat = await attempt(fsx.stat(log));
+      if (!logStat || logStat.mtimeMs <= startedAt) continue;
+      const realLog = await attempt(fsx.realpath(log));
+      if (!realLog || !inside(realLog, roots)) continue;
+      const mtime = logStat.mtimeMs;
+      const cached = cache.get(log);
+      if (cached?.logMtime === mtime) {
+        if (fits(cached.plan))
+          found.push({ folder, log, mtime, plan: cached.plan });
+        continue;
+      }
+      const text = await attempt(fsx.readFile(log, "utf8"));
+      const planRel = text === undefined ? undefined : ledgerPlan(text);
+      const plan = planRel && planKey(planRel);
+      if (plan && fits(plan)) found.push({ folder, log, mtime, plan, text });
+    }
+  }
+  return found.sort((a, b) => b.mtime - a.mtime);
+}
+
+/** One log's count against its plan, or undefined when either cannot be read. */
+async function countLog(
+  fsx: BuildFs,
+  roots: string[],
+  { folder, log, mtime, plan, text: known }: NewLog,
+  cache: Map<string, CachedLog>,
+): Promise<{ count: BuildProgress | undefined } | undefined> {
+  const cached = cache.get(log);
+  if (cached?.logMtime === mtime) {
+    const planStat = await attempt(fsx.stat(cached.planPath));
+    if (planStat?.mtimeMs === cached.planMtime) return { count: cached.count };
+  }
+  const text = known ?? (await attempt(fsx.readFile(log, "utf8")));
+  const planRel = text === undefined ? undefined : ledgerPlan(text);
+  if (text === undefined || !planRel || planKey(planRel) !== plan)
+    return undefined;
   const planPath = path.resolve(folder, planRel.replaceAll("\\", "/"));
   const realPlan = await attempt(fsx.realpath(planPath));
   if (!realPlan || !inside(realPlan, roots)) return undefined;
   const planStat = await attempt(fsx.stat(planPath));
   const planText = await attempt(fsx.readFile(planPath, "utf8"));
   if (!planStat || planText === undefined) return undefined;
-  return {
+  const count = countBuild(text, planText);
+  cache.set(log, {
+    logMtime: mtime,
+    plan,
     planPath,
     planMtime: planStat.mtimeMs,
-    count: countBuild(text, planText),
-  };
+    count,
+  });
+  return { count };
 }
 
-/** The newest matching log's count and guessed plan key across `folders`, read through `fsx`. */
+/** The row's build count, and the plan it was guessed from when the row has none. */
 async function readBuildCount(
   fsx: BuildFs,
   folders: string[],
@@ -120,126 +174,33 @@ async function readBuildCount(
   const roots = (
     await Promise.all(folders.map((f) => attempt(fsx.realpath(f))))
   ).filter((r): r is string => r !== undefined);
+  const startedAt = row.buildStartedAt ?? Infinity;
 
   if (row.plan) {
-    let best: { mtime: number; count: BuildProgress | undefined } | undefined;
-    for (const folder of folders) {
-      const names =
-        (await attempt(fsx.readdir(path.join(folder, LOG_DIR)))) ?? [];
-      for (const name of names) {
-        const log = path.join(folder, LOG_DIR, name, "progress.md");
-        const logStat = await attempt(fsx.stat(log));
-        if (!logStat || logStat.mtimeMs <= (row.buildStartedAt ?? Infinity))
-          continue;
-        if (best && logStat.mtimeMs <= best.mtime) continue;
-        const realLog = await attempt(fsx.realpath(log));
-        if (!realLog || !inside(realLog, roots)) continue;
-
-        const cached = cache.get(log);
-        if (cached?.logMtime === logStat.mtimeMs) {
-          if (cached.plan !== row.plan) continue;
-          const planStat = await attempt(fsx.stat(cached.planPath));
-          if (planStat?.mtimeMs === cached.planMtime) {
-            best = { mtime: logStat.mtimeMs, count: cached.count };
-            continue;
-          }
-        }
-
-        const text = await attempt(fsx.readFile(log, "utf8"));
-        const planRel = text === undefined ? undefined : ledgerPlan(text);
-        const key = planRel ? planKey(planRel) : undefined;
-        if (text === undefined || !planRel || key !== row.plan) continue;
-        const counted = await readPlanCount(fsx, folder, roots, planRel, text);
-        if (!counted) continue;
-        cache.set(log, {
-          logMtime: logStat.mtimeMs,
-          plan: key,
-          planPath: counted.planPath,
-          planMtime: counted.planMtime,
-          count: counted.count,
-        });
-        best = { mtime: logStat.mtimeMs, count: counted.count };
-      }
+    const isOwn = (plan: string) => plan === row.plan;
+    const logs = await newLogs(fsx, folders, roots, startedAt, cache, isOwn);
+    for (const log of logs) {
+      const counted = await countLog(fsx, roots, log, cache);
+      if (counted) return { count: counted.count, guess: undefined };
     }
-    return { count: best?.count, guess: undefined };
+    return NO_BUILD;
   }
 
-  if (folders.length === 0) return NO_BUILD;
-  const folder = folders[0];
-  const names = (await attempt(fsx.readdir(path.join(folder, LOG_DIR)))) ?? [];
-  type Candidate = {
-    log: string;
-    mtime: number;
-    key: string;
-    cached?: CachedLog;
-    text?: string;
-    planRel?: string;
-  };
-  const candidates: Candidate[] = [];
-  for (const name of names) {
-    const log = path.join(folder, LOG_DIR, name, "progress.md");
-    const logStat = await attempt(fsx.stat(log));
-    if (!logStat || logStat.mtimeMs <= (row.buildStartedAt ?? Infinity))
-      continue;
-    const realLog = await attempt(fsx.realpath(log));
-    if (!realLog || !inside(realLog, roots)) continue;
-
-    const cached = cache.get(log);
-    if (cached?.logMtime === logStat.mtimeMs) {
-      if (isTaken(cached.plan)) continue;
-      candidates.push({
-        log,
-        mtime: logStat.mtimeMs,
-        key: cached.plan,
-        cached,
-      });
-      continue;
-    }
-
-    const text = await attempt(fsx.readFile(log, "utf8"));
-    const planRel = text === undefined ? undefined : ledgerPlan(text);
-    const key = planRel ? planKey(planRel) : undefined;
-    if (text === undefined || !planRel || !key || isTaken(key)) continue;
-    candidates.push({
-      log,
-      mtime: logStat.mtimeMs,
-      key,
-      text,
-      planRel,
-    });
-  }
-
-  if (candidates.length === 0) return NO_BUILD;
-  // multiple untaken logs in a shared folder cannot be tied to one tab
-  if (folders.length === 1 && candidates.length > 1) return NO_BUILD;
-
-  let best = candidates[0];
-  for (let i = 1; i < candidates.length; i++) {
-    if (candidates[i].mtime > best.mtime) best = candidates[i];
-  }
-
-  if (best.cached) {
-    const planStat = await attempt(fsx.stat(best.cached.planPath));
-    if (planStat?.mtimeMs === best.cached.planMtime) {
-      return { count: best.cached.count, guess: best.key };
-    }
-  }
-
-  const text = best.text ?? (await attempt(fsx.readFile(best.log, "utf8")));
-  const planRel =
-    best.planRel ?? (text === undefined ? undefined : ledgerPlan(text));
-  const key = planRel ? planKey(planRel) : undefined;
-  if (text === undefined || !planRel || !key || isTaken(key)) return NO_BUILD;
-  const counted = await readPlanCount(fsx, folder, roots, planRel, text);
-  if (!counted) return NO_BUILD;
-  cache.set(best.log, {
-    logMtime: best.mtime,
-    plan: key,
-    planPath: counted.planPath,
-    planMtime: counted.planMtime,
-    count: counted.count,
-  });
-  return { count: counted.count, guess: key };
+  // the build skill logs in the tab's own folder, so a log elsewhere is not its
+  const own = folders.slice(0, 1);
+  const logs = await newLogs(
+    fsx,
+    own,
+    roots,
+    startedAt,
+    cache,
+    (plan) => !isTaken(plan),
+  );
+  // several tabs can share the main folder, so two logs there name no owner
+  const isShared = folders.length === 1;
+  if (logs.length === 0 || (isShared && logs.length > 1)) return NO_BUILD;
+  const counted = await countLog(fsx, roots, logs[0], cache);
+  return counted ? { count: counted.count, guess: logs[0].plan } : NO_BUILD;
 }
 
 const sameBuild = (a: Pipeline | undefined, b: Pipeline) =>
@@ -347,7 +308,8 @@ export function createPipelineStore(
       );
     }
     const guess = guesses.get(row.sessionKey);
-    if (!guess) return false;
+    // a count left from an earlier build has no guess to vouch for it
+    if (!guess) return true;
     return [...rows.values()].some(
       (other) =>
         other !== row &&

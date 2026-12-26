@@ -7,7 +7,11 @@ import {
   type BuildFs,
   type PipelineStore,
 } from "../../src/main/pipeline-store";
-import { GATE_OPTIONS, MANUAL_CHECK_GATE } from "../../src/main/pipeline-gates";
+import {
+  GATE_OPTIONS,
+  MANUAL_CHECK_GATE,
+  PLAN_GATE,
+} from "../../src/main/pipeline-gates";
 import type { PipelineSignal } from "../../src/main/pipeline-mapper";
 
 function specSkill(key: string, tagged: boolean): PipelineSignal {
@@ -117,20 +121,23 @@ const readPlan = (key: string, plan: string, sessionId?: string) =>
 const stop = (key: string, sessionId?: string) =>
   hook(key, { hook_event_name: "Stop" }, sessionId);
 
-const manualCheck = (key: string) =>
+const gateQuestion = (key: string, header: string) =>
   hook(key, {
     hook_event_name: "PreToolUse",
     tool_name: "AskUserQuestion",
     tool_input: {
       questions: [
         {
-          header: MANUAL_CHECK_GATE,
+          header,
           question: "Check it?",
-          options: GATE_OPTIONS[MANUAL_CHECK_GATE].map((label) => ({ label })),
+          options: GATE_OPTIONS[header].map((label) => ({ label })),
         },
       ],
     },
   });
+
+const manualCheck = (key: string) => gateQuestion(key, MANUAL_CHECK_GATE);
+const planGate = (key: string) => gateQuestion(key, PLAN_GATE);
 
 const PLAN_A = "### Task 1: One\n\n### Task 2: Two\n";
 
@@ -637,6 +644,74 @@ describe("createPipelineStore build count", () => {
     expect(onChange.mock.calls.length).toBeGreaterThan(before);
     expect(rowOf(store, "w1#2")?.build).toBeUndefined();
     expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
+  });
+
+  it("drops a guess whose key was forgotten mid-read", async () => {
+    await writeLog(
+      worktree,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { fsx } = countingFs({
+      readFile: async (p, enc) => {
+        await gate;
+        return fs.readFile(p, enc);
+      },
+    });
+    const { store, onChange } = makeStore(fsx);
+    toBuildUnbound(store, "w1#1", T0);
+    store.forget("w1#1");
+    release();
+    await store.idle();
+    expect(rowOf(store, "w1#1")).toBeUndefined();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("reports a new guess when the count stays", async () => {
+    const line = "Task 1: complete\n";
+    await writeLog(
+      worktree,
+      "a",
+      "docs/superpowers/plans/a.md",
+      line,
+      T0 + 1e3,
+    );
+    const { store, onChange } = makeStore();
+    toBuildUnbound(store, "w1#1", T0);
+    await store.idle();
+    const before = onChange.mock.calls.length;
+    await writePlan(worktree, "b.md");
+    await writeLog(
+      worktree,
+      "b",
+      "docs/superpowers/plans/b.md",
+      line,
+      T0 + 2e3,
+    );
+    store.apply(stop("w1#1"), T0 + 3000);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
+    expect(onChange.mock.calls.length).toBe(before + 1);
+  });
+
+  it("hides a count left over from an earlier build", async () => {
+    await writeLog(
+      worktree,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore();
+    toBuildUnbound(store, "w1#1", T0);
+    await store.idle();
+    store.apply(planGate("w1#1"), T0 + 3000);
+    store.apply(manualCheck("w1#1"), T0 + 6000);
+    await store.idle();
+    expect(rowOf(store, "w1#1")).toMatchObject({ step: "manual-check" });
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
   });
 
   it("hides two guesses on one plan", async () => {
