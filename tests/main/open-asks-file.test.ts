@@ -52,6 +52,34 @@ describe("open asks file", () => {
     expect(readOpenAsks(dir)).toEqual(saved);
   });
 
+  it("round-trips a plain-text question", () => {
+    const dir = tmp();
+    const saved = {
+      "w1#a": ask({
+        source: "text",
+        fromApp: undefined,
+        newestDocs: { plan: "docs/y.md" },
+        questions: [
+          {
+            question: "Merge now?",
+            header: "",
+            multiSelect: false,
+            options: [],
+            aside: true,
+          },
+        ],
+      }),
+    };
+    writeOpenAsks(dir, saved);
+    expect(readOpenAsks(dir)).toEqual(saved);
+  });
+
+  it("drops a confirm", () => {
+    const dir = tmp();
+    writeOpenAsks(dir, { "w1#a": ask({ source: "confirm" }) });
+    expect(readOpenAsks(dir)).toEqual({});
+  });
+
   it("reads a missing or corrupt file as empty", () => {
     expect(readOpenAsks(tmp())).toEqual({});
 

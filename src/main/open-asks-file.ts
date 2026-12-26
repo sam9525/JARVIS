@@ -52,7 +52,8 @@ function isSavedAsk(key: string, v: unknown): v is AskPrompt {
     Array.isArray(v.questions) &&
     v.questions.length > 0 &&
     v.questions.every(isQuestion) &&
-    (v.source === undefined || v.source === "text" || v.source === "confirm") &&
+    // the store never keeps a confirm: its keys fit only the menu that raised it
+    (v.source === undefined || v.source === "text") &&
     (v.fromApp === undefined || v.fromApp === true) &&
     (v.offered === undefined || v.offered === true) &&
     (v.summary === undefined || typeof v.summary === "string") &&
