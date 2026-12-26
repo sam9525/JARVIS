@@ -40,10 +40,18 @@ export interface BuildCountOptions {
 
 interface CachedLog {
   logMtime: number;
+  plan: string;
   planPath: string;
   planMtime: number;
   count: BuildProgress | undefined;
 }
+
+interface BuildCountResult {
+  count: BuildProgress | undefined;
+  guess: string | undefined;
+}
+
+const NO_BUILD: BuildCountResult = { count: undefined, guess: undefined };
 
 interface RefreshState {
   lastRead: number;
@@ -78,59 +86,160 @@ async function attempt<T>(work: Promise<T>): Promise<T | undefined> {
   }
 }
 
-/** The newest matching log's count across `folders`, read through `fsx`. */
+async function readPlanCount(
+  fsx: BuildFs,
+  folder: string,
+  roots: string[],
+  planRel: string,
+  text: string,
+): Promise<
+  | { planPath: string; planMtime: number; count: BuildProgress | undefined }
+  | undefined
+> {
+  const planPath = path.resolve(folder, planRel.replaceAll("\\", "/"));
+  const realPlan = await attempt(fsx.realpath(planPath));
+  if (!realPlan || !inside(realPlan, roots)) return undefined;
+  const planStat = await attempt(fsx.stat(planPath));
+  const planText = await attempt(fsx.readFile(planPath, "utf8"));
+  if (!planStat || planText === undefined) return undefined;
+  return {
+    planPath,
+    planMtime: planStat.mtimeMs,
+    count: countBuild(text, planText),
+  };
+}
+
+/** The newest matching log's count and guessed plan key across `folders`, read through `fsx`. */
 async function readBuildCount(
   fsx: BuildFs,
   folders: string[],
   row: Pipeline,
   cache: Map<string, CachedLog>,
-): Promise<BuildProgress | undefined> {
+  isTaken: (key: string) => boolean,
+): Promise<BuildCountResult> {
   const roots = (
     await Promise.all(folders.map((f) => attempt(fsx.realpath(f))))
   ).filter((r): r is string => r !== undefined);
-  let best: { mtime: number; count: BuildProgress | undefined } | undefined;
-  for (const folder of folders) {
-    const names =
-      (await attempt(fsx.readdir(path.join(folder, LOG_DIR)))) ?? [];
-    for (const name of names) {
-      const log = path.join(folder, LOG_DIR, name, "progress.md");
-      const logStat = await attempt(fsx.stat(log));
-      if (!logStat || logStat.mtimeMs <= (row.buildStartedAt ?? Infinity))
-        continue;
-      if (best && logStat.mtimeMs <= best.mtime) continue;
-      const realLog = await attempt(fsx.realpath(log));
-      if (!realLog || !inside(realLog, roots)) continue;
 
-      const cached = cache.get(log);
-      if (cached?.logMtime === logStat.mtimeMs) {
-        const planStat = await attempt(fsx.stat(cached.planPath));
-        if (planStat?.mtimeMs === cached.planMtime) {
-          best = { mtime: logStat.mtimeMs, count: cached.count };
+  if (row.plan) {
+    let best: { mtime: number; count: BuildProgress | undefined } | undefined;
+    for (const folder of folders) {
+      const names =
+        (await attempt(fsx.readdir(path.join(folder, LOG_DIR)))) ?? [];
+      for (const name of names) {
+        const log = path.join(folder, LOG_DIR, name, "progress.md");
+        const logStat = await attempt(fsx.stat(log));
+        if (!logStat || logStat.mtimeMs <= (row.buildStartedAt ?? Infinity))
           continue;
-        }
-      }
+        if (best && logStat.mtimeMs <= best.mtime) continue;
+        const realLog = await attempt(fsx.realpath(log));
+        if (!realLog || !inside(realLog, roots)) continue;
 
-      const text = await attempt(fsx.readFile(log, "utf8"));
-      const planRel = text === undefined ? undefined : ledgerPlan(text);
-      if (text === undefined || !planRel || planKey(planRel) !== row.plan)
-        continue;
-      const planPath = path.join(folder, planRel);
-      const realPlan = await attempt(fsx.realpath(planPath));
-      if (!realPlan || !inside(realPlan, roots)) continue;
-      const planStat = await attempt(fsx.stat(planPath));
-      const planText = await attempt(fsx.readFile(planPath, "utf8"));
-      if (!planStat || planText === undefined) continue;
-      const count = countBuild(text, planText);
-      cache.set(log, {
-        logMtime: logStat.mtimeMs,
-        planPath,
-        planMtime: planStat.mtimeMs,
-        count,
+        const cached = cache.get(log);
+        if (cached?.logMtime === logStat.mtimeMs) {
+          if (cached.plan !== row.plan) continue;
+          const planStat = await attempt(fsx.stat(cached.planPath));
+          if (planStat?.mtimeMs === cached.planMtime) {
+            best = { mtime: logStat.mtimeMs, count: cached.count };
+            continue;
+          }
+        }
+
+        const text = await attempt(fsx.readFile(log, "utf8"));
+        const planRel = text === undefined ? undefined : ledgerPlan(text);
+        const key = planRel ? planKey(planRel) : undefined;
+        if (text === undefined || !planRel || key !== row.plan) continue;
+        const counted = await readPlanCount(fsx, folder, roots, planRel, text);
+        if (!counted) continue;
+        cache.set(log, {
+          logMtime: logStat.mtimeMs,
+          plan: key,
+          planPath: counted.planPath,
+          planMtime: counted.planMtime,
+          count: counted.count,
+        });
+        best = { mtime: logStat.mtimeMs, count: counted.count };
+      }
+    }
+    return { count: best?.count, guess: undefined };
+  }
+
+  if (folders.length === 0) return NO_BUILD;
+  const folder = folders[0];
+  const names = (await attempt(fsx.readdir(path.join(folder, LOG_DIR)))) ?? [];
+  type Candidate = {
+    log: string;
+    mtime: number;
+    key: string;
+    cached?: CachedLog;
+    text?: string;
+    planRel?: string;
+  };
+  const candidates: Candidate[] = [];
+  for (const name of names) {
+    const log = path.join(folder, LOG_DIR, name, "progress.md");
+    const logStat = await attempt(fsx.stat(log));
+    if (!logStat || logStat.mtimeMs <= (row.buildStartedAt ?? Infinity))
+      continue;
+    const realLog = await attempt(fsx.realpath(log));
+    if (!realLog || !inside(realLog, roots)) continue;
+
+    const cached = cache.get(log);
+    if (cached?.logMtime === logStat.mtimeMs) {
+      if (isTaken(cached.plan)) continue;
+      candidates.push({
+        log,
+        mtime: logStat.mtimeMs,
+        key: cached.plan,
+        cached,
       });
-      best = { mtime: logStat.mtimeMs, count };
+      continue;
+    }
+
+    const text = await attempt(fsx.readFile(log, "utf8"));
+    const planRel = text === undefined ? undefined : ledgerPlan(text);
+    const key = planRel ? planKey(planRel) : undefined;
+    if (text === undefined || !planRel || !key || isTaken(key)) continue;
+    candidates.push({
+      log,
+      mtime: logStat.mtimeMs,
+      key,
+      text,
+      planRel,
+    });
+  }
+
+  if (candidates.length === 0) return NO_BUILD;
+  // multiple untaken logs in a shared folder cannot be tied to one tab
+  if (folders.length === 1 && candidates.length > 1) return NO_BUILD;
+
+  let best = candidates[0];
+  for (let i = 1; i < candidates.length; i++) {
+    if (candidates[i].mtime > best.mtime) best = candidates[i];
+  }
+
+  if (best.cached) {
+    const planStat = await attempt(fsx.stat(best.cached.planPath));
+    if (planStat?.mtimeMs === best.cached.planMtime) {
+      return { count: best.cached.count, guess: best.key };
     }
   }
-  return best?.count;
+
+  const text = best.text ?? (await attempt(fsx.readFile(best.log, "utf8")));
+  const planRel =
+    best.planRel ?? (text === undefined ? undefined : ledgerPlan(text));
+  const key = planRel ? planKey(planRel) : undefined;
+  if (text === undefined || !planRel || !key || isTaken(key)) return NO_BUILD;
+  const counted = await readPlanCount(fsx, folder, roots, planRel, text);
+  if (!counted) return NO_BUILD;
+  cache.set(best.log, {
+    logMtime: best.mtime,
+    plan: key,
+    planPath: counted.planPath,
+    planMtime: counted.planMtime,
+    count: counted.count,
+  });
+  return { count: counted.count, guess: key };
 }
 
 const sameBuild = (a: Pipeline | undefined, b: Pipeline) =>
@@ -154,6 +263,7 @@ export function createPipelineStore(
 ): PipelineStore {
   const rows = new Map<string, Pipeline>();
   const refreshes = new Map<string, RefreshState>();
+  const guesses = new Map<string, string>();
   const fsx: BuildFs = build?.fsx ?? nodeFs;
 
   const cancel = (key: string) => {
@@ -165,23 +275,39 @@ export function createPipelineStore(
     do {
       state.dirty = false;
       const row = rows.get(key);
-      if (!build || !row?.plan || row.buildStartedAt === undefined) return;
+      if (!build || !row || row.buildStartedAt === undefined) return;
       const generation = state.generation;
-      const count = await readBuildCount(
+      const { count, guess } = await readBuildCount(
         fsx,
         build.folders(key),
         row,
         state.cache,
+        (plan) =>
+          [...rows.values()].some(
+            (other) =>
+              other.sessionKey !== key &&
+              pastBuild(other) &&
+              other.plan === plan,
+          ),
       );
       const current = rows.get(key);
-      if (generation !== state.generation || !sameBuild(current, row)) return;
-      if (current && !sameCount(current.build, count)) {
+      if (
+        !current ||
+        generation !== state.generation ||
+        !sameBuild(current, row)
+      )
+        return;
+      const guessChanged = guesses.get(key) !== guess;
+      if (guess === undefined) guesses.delete(key);
+      else guesses.set(key, guess);
+      const countChanged = !sameCount(current.build, count);
+      if (countChanged) {
         const next = { ...current };
         if (count) next.build = count;
         else delete next.build;
         rows.set(key, next);
-        build.onChange();
       }
+      if (countChanged || guessChanged) build.onChange();
     } while (state.dirty);
   };
 
@@ -212,12 +338,23 @@ export function createPipelineStore(
       });
   };
 
-  // a rival is another tab at build or later bound to the same plan, so the
-  // log cannot be tied to one tab
-  const ambiguous = (row: Pipeline) =>
-    [...rows.values()].some(
-      (other) => other !== row && pastBuild(other) && other.plan === row.plan,
+  // bound rows yield only to another bound row on the same plan, while a
+  // guessed row yields to any bound or guessed rival because its match is weaker
+  const ambiguous = (row: Pipeline) => {
+    if (row.plan) {
+      return [...rows.values()].some(
+        (other) => other !== row && pastBuild(other) && other.plan === row.plan,
+      );
+    }
+    const guess = guesses.get(row.sessionKey);
+    if (!guess) return false;
+    return [...rows.values()].some(
+      (other) =>
+        other !== row &&
+        pastBuild(other) &&
+        (other.plan === guess || guesses.get(other.sessionKey) === guess),
     );
+  };
 
   return {
     apply(s, now) {
@@ -227,12 +364,14 @@ export function createPipelineStore(
       let changed = false;
       if (next === "clear") {
         cancel(s.key);
+        guesses.delete(s.key);
         changed = rows.delete(s.key);
       } else if (next !== undefined) {
         rows.set(s.key, next);
         changed = true;
       }
       const row = rows.get(s.key);
+      if (row && !pastBuild(row)) guesses.delete(s.key);
       if (prev?.step === "build" && row?.step === "plan") cancel(s.key);
       else if (row?.step === "build") refresh(s.key, now, false);
       else if (prev?.step === "build" && row?.step === "manual-check")
@@ -247,6 +386,7 @@ export function createPipelineStore(
     },
     forget(key) {
       cancel(key);
+      guesses.delete(key);
       return rows.delete(key);
     },
     snapshot: () =>

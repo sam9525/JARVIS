@@ -114,7 +114,8 @@ const readPlan = (key: string, plan: string, sessionId?: string) =>
     sessionId,
   );
 
-const stop = (key: string) => hook(key, { hook_event_name: "Stop" });
+const stop = (key: string, sessionId?: string) =>
+  hook(key, { hook_event_name: "Stop" }, sessionId);
 
 const manualCheck = (key: string) =>
   hook(key, {
@@ -164,6 +165,17 @@ function toBuild(
 ) {
   store.apply(skill(key, "writing-plans", sessionId), at - 2);
   store.apply(readPlan(key, plan, sessionId), at - 1);
+  store.apply(skill(key, "subagent-driven-development", sessionId), at);
+}
+
+/** Moves `key` to build at `at` without binding a plan. */
+function toBuildUnbound(
+  store: PipelineStore,
+  key: string,
+  at: number,
+  sessionId?: string,
+) {
+  store.apply(skill(key, "writing-plans", sessionId), at - 2);
   store.apply(skill(key, "subagent-driven-development", sessionId), at);
 }
 
@@ -500,5 +512,227 @@ describe("createPipelineStore build count", () => {
       task: { text: "Task 2: Two", guess: false },
     });
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  const SHOWN = {
+    done: 1,
+    total: 2,
+    task: { text: "Task 2: Two", guess: true },
+  };
+
+  it("counts a tab's own log when no plan is bound", async () => {
+    await writeLog(
+      worktree,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore();
+    toBuildUnbound(store, "w1#1", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
+  });
+
+  it("takes the newest of two logs in a worktree", async () => {
+    await writePlan(worktree, "b.md");
+    await writeLog(
+      worktree,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+      T0 + 1000,
+    );
+    await writeLog(
+      worktree,
+      "b",
+      "docs/superpowers/plans/b.md",
+      "Task 1: complete\nTask 2: complete\n",
+      T0 + 5000,
+    );
+    const { store } = makeStore();
+    toBuildUnbound(store, "w1#1", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual({ done: 2, total: 2 });
+  });
+
+  it("shows nothing for two new logs in the main folder", async () => {
+    await writePlan(main, "b.md");
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    await writeLog(
+      main,
+      "b",
+      "docs/superpowers/plans/b.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore(undefined, () => [main]);
+    toBuildUnbound(store, "w1#1", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+  });
+
+  it("ignores the main folder's log for a worktree tab", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore();
+    toBuildUnbound(store, "w1#1", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+  });
+
+  it("ignores a log from before the build", async () => {
+    await writeLog(
+      worktree,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+      T0 - 10_000,
+    );
+    const { store } = makeStore();
+    toBuildUnbound(store, "w1#1", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+  });
+
+  it("skips a log another tab is bound to", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore(undefined, () => [main]);
+    toBuild(store, "w1#1", "a.md", T0, "s1");
+    toBuildUnbound(store, "w1#2", T0, "s2");
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
+    expect(rowOf(store, "w1#2")?.build).toBeUndefined();
+  });
+
+  it("gives up a cached guess once another tab binds it", async () => {
+    await writeLog(
+      worktree,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store, onChange } = makeStore();
+    toBuildUnbound(store, "w1#2", T0, "s2");
+    await store.idle();
+    expect(rowOf(store, "w1#2")?.build).toEqual(SHOWN);
+
+    toBuild(store, "w1#1", "a.md", T0, "s1");
+    await store.idle();
+    const before = onChange.mock.calls.length;
+    store.apply(stop("w1#2", "s2"), T0 + 3000);
+    await store.idle();
+    expect(onChange.mock.calls.length).toBeGreaterThan(before);
+    expect(rowOf(store, "w1#2")?.build).toBeUndefined();
+    expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
+  });
+
+  it("hides two guesses on one plan", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore(undefined, () => [main]);
+    toBuildUnbound(store, "w1#1", T0, "s1");
+    toBuildUnbound(store, "w1#2", T0, "s2");
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+    expect(rowOf(store, "w1#2")?.build).toBeUndefined();
+  });
+
+  it("ignores a plan outside the plans folder", async () => {
+    const otherDir = path.join(worktree, "docs", "other");
+    await fs.mkdir(otherDir, { recursive: true });
+    await fs.writeFile(path.join(otherDir, "a.md"), PLAN_A);
+    await writeLog(worktree, "a", "docs/other/a.md", "Task 1: complete\n");
+    const { store } = makeStore();
+    toBuildUnbound(store, "w1#1", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+  });
+
+  it("waits for a log whose first line is empty", async () => {
+    const dir = path.join(worktree, ".superpowers", "sdd", "a");
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, "progress.md"), "");
+    const { store } = makeStore();
+    toBuildUnbound(store, "w1#1", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+
+    await writeLog(
+      worktree,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+      Date.now() + 5000,
+    );
+    store.apply(stop("w1#1"), T0 + 3000);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
+  });
+
+  it("keeps a guessed number while another tab only plans", async () => {
+    await writeLog(
+      worktree,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+    );
+    const { store } = makeStore();
+    toBuildUnbound(store, "w1#2", T0, "s2");
+    await store.idle();
+    store.apply(skill("w1#1", "writing-plans", "s1"), T0 + 10);
+    store.apply(readPlan("w1#1", "a.md", "s1"), T0 + 20);
+    await store.idle();
+    expect(rowOf(store, "w1#2")?.build).toEqual(SHOWN);
+  });
+
+  it("drops the guess when planning starts again", async () => {
+    await writeLog(
+      main,
+      "a",
+      "docs/superpowers/plans/a.md",
+      "Task 1: complete\n",
+      T0 + 100,
+    );
+    const { store } = makeStore(undefined, () => [main]);
+    toBuildUnbound(store, "w1#1", T0, "s1");
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
+
+    store.apply(skill("w1#1", "writing-plans", "s1"), T0 + 200);
+    store.apply(skill("w1#1", "subagent-driven-development", "s1"), T0 + 500);
+    await store.idle();
+
+    toBuildUnbound(store, "w1#2", T0, "s2");
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
+    expect(rowOf(store, "w1#2")?.build).toEqual(SHOWN);
+  });
+
+  it("counts a log that names its plan by absolute path", async () => {
+    const absPlan = path
+      .join(main, "docs", "superpowers", "plans", "a.md")
+      .replaceAll("\\", "/");
+    await writeLog(main, "a", absPlan, "Task 1: complete\n");
+    const { store } = makeStore();
+    toBuild(store, "w1#1", "a.md", T0);
+    await store.idle();
+    expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
   });
 });
