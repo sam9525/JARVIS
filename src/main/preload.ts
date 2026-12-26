@@ -18,6 +18,7 @@ import type {
   WorkspaceStatus,
 } from "../shared/types";
 import type { AskPrompt } from "./ask-mapper";
+import type { AskReplyResult } from "./ask-reply";
 import type { TtsOption } from "./tts";
 import type { PeerCompany } from "./peer-models-store";
 import type { ModelOption } from "./peer-model-lists";
@@ -165,6 +166,8 @@ const api = {
   draftState: (key: string, has: boolean): void => {
     ipcRenderer.send("draft-state", key, has);
   },
+  askReply: (key: string, text: string): Promise<AskReplyResult> =>
+    ipcRenderer.invoke("ask-reply", key, text),
   askSkip: (key: string): void => {
     ipcRenderer.send("ask-skip", key);
   },

@@ -58,6 +58,7 @@ import { createCommandWait } from "./command-wait";
 import { createSubmitWait } from "./submit-wait";
 import { createPendingInput } from "./pending-input";
 import { createSettle } from "./settle";
+import { waitQuiet } from "./wait-quiet";
 import { deliverBriefing } from "./brief-delivery";
 import { isTrusted } from "./folder-trust";
 import { createPtyManager, type SpawnFn } from "./pty-manager";
@@ -168,6 +169,7 @@ import {
 } from "./mcp-update";
 import {
   HEARTBEAT_MS,
+  closedRecently,
   hasSessionTranscript,
   isFailedResume,
   readSavedSessions,
@@ -200,6 +202,10 @@ import {
 import { askPromptWithSummary } from "./ask-summary";
 import { createAskHold, dropsHeldAsk } from "./ask-hold";
 import { withAskDocs } from "./ask-docs";
+import { createOpenAsks } from "./open-asks";
+import { readOpenAsks, writeOpenAsks } from "./open-asks-file";
+import { createAskReply } from "./ask-reply";
+import { restoreAsk } from "./restore-ask";
 import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
 import { transcriptStart } from "./transcript-start";
@@ -672,10 +678,22 @@ app.whenReady().then(async () => {
     win.webContents.send(channel, payload, ...rest);
   };
 
-  // every "ask" send goes through the hold, so a summary can finish before
-  // the panel opens and a stale hold never sends
+  // the questions open now, on disk so a restart can bring them back. The main
+  // agent's nudge waits on a restored one, so every change is a chance to go.
+  const openAsks = createOpenAsks(readOpenAsks(userData), (all) => {
+    writeOpenAsks(userData, all);
+    nudgeGate.statusChanged();
+  });
+  const restoredAsk = (key: string) =>
+    openAsks.isRestored(key) ? openAsks.get(key) : undefined;
+
+  // every live "ask" send goes through the hold, so a summary can finish
+  // before the panel opens and a stale hold never sends
   const askHold = createAskHold(
-    (p) => send("ask", p),
+    (p) => {
+      send("ask", p);
+      openAsks.refined(p);
+    },
     (p) => orchestrator.publishQuestion(p),
     (key) => (sessions.get(key)?.agent ?? "claude") !== "claude",
   );
@@ -799,6 +817,9 @@ app.whenReady().then(async () => {
   win.webContents.on("did-finish-load", () =>
     send("status", status.snapshot()),
   );
+  const windowLoaded = new Promise<void>((resolve) =>
+    win.webContents.once("did-finish-load", () => resolve()),
+  );
 
   // orchestrator writes bypass this: only the user's own keystrokes are noted
   const pendingInput = createPendingInput();
@@ -814,6 +835,22 @@ app.whenReady().then(async () => {
     const kind = statusKindOf(key);
     return kind === "asking" || kind === "blocked";
   };
+  // an Enter typed now could answer a prompt, or start a turn that ends a
+  // restored question before the user has seen it
+  const mainWaits = (): boolean =>
+    promptOpen(mainAgent.id) ||
+    openAsks.isRestored(mainAgent.id) ||
+    orchestrator.resumeMenuOpen(mainAgent.id);
+  const canPressEnter = (key: string): boolean => {
+    const kind = statusKindOf(key);
+    return (
+      ptyManager.has(key) &&
+      !pendingInput.has(key) &&
+      kind !== "asking" &&
+      kind !== "blocked" &&
+      kind !== "working"
+    );
+  };
   // Codex's hooks ride on its command line and it reports nothing before its
   // first prompt, so its first submit can be waited on before any hook is heard
   const submitWaitFor = (key: string): Promise<boolean> | null => {
@@ -826,7 +863,7 @@ app.whenReady().then(async () => {
   // typeNudge clears the composer first, so text the user is typing to the
   // main agent holds the nudge too
   const nudgeGate = createNudgeGate(
-    () => promptOpen(mainAgent.id) || pendingInput.has(mainAgent.id),
+    () => mainWaits() || pendingInput.has(mainAgent.id),
     (text) => typeNudge((data) => ptyManager.write(mainAgent.id, data), text),
   );
   // closed project sessions the main agent may choose to resume
@@ -839,6 +876,18 @@ app.whenReady().then(async () => {
   const submitWait = createSubmitWait();
   // a new Claude tab's first hook, waited on before its first prompt
   const startWait = createSubmitWait();
+  const menuLikelyIn = async (
+    cwd: string,
+    sessionId: string,
+  ): Promise<boolean> => {
+    const file = path.join(
+      transcriptDir(os.homedir(), cwd),
+      `${sessionId}.jsonl`,
+    );
+    // an unreadable transcript is resumed with no guess, as before
+    const text = await fs.readFile(file, "utf8").catch(() => "");
+    return resumeMenuLikely(text, Date.now());
+  };
   const orchestrator = createOrchestrator({
     maxTabs: async () => (await loadSettings(settingsPath)).maxTabs,
     worktreeMerged: (root, cwd) => worktreeMerged(root, cwd),
@@ -905,14 +954,7 @@ app.whenReady().then(async () => {
     ask: (p) => askHold.pass(p),
     resumeMenuLikely: async (key, resumeId) => {
       const cwd = sessions.get(key)?.cwd;
-      if (!cwd) return false;
-      const file = path.join(
-        transcriptDir(os.homedir(), cwd),
-        `${resumeId}.jsonl`,
-      );
-      // an unreadable transcript is resumed with no guess, as before
-      const text = await fs.readFile(file, "utf8").catch(() => "");
-      return resumeMenuLikely(text, Date.now());
+      return cwd ? menuLikelyIn(cwd, resumeId) : false;
     },
     msSinceOutput: (key) => Date.now() - (lastOutputAt.get(key) ?? -Infinity),
     // markDelegated is a status change like any other — push it to the rail
@@ -964,16 +1006,7 @@ app.whenReady().then(async () => {
       orchestrator.openPeer(ws, label, agent, tab),
     typePrompt: (key, prompt) => submitPrompt(writePrompt, key, prompt),
     waitSubmit: (key) => submitWaitFor(key),
-    canPressEnter: (key) => {
-      const kind = statusKindOf(key);
-      return (
-        ptyManager.has(key) &&
-        !pendingInput.has(key) &&
-        kind !== "asking" &&
-        kind !== "blocked" &&
-        kind !== "working"
-      );
-    },
+    canPressEnter,
     pressEnter: (key) => writePrompt(key, "\r"),
     close: async (key) => {
       const closed = await closeSession(key, true);
@@ -1148,6 +1181,7 @@ app.whenReady().then(async () => {
       },
       onExit: (id, code) => {
         askHold.drop(id);
+        openAsks.ended(id);
         send("pty-exit", id, code);
         pendingInput.clear(id);
         antigravityTerminal.forget(id);
@@ -1298,7 +1332,12 @@ app.whenReady().then(async () => {
       pushStatus(status.countTool(e));
     },
     onStatus: (s) => {
-      if (dropsHeldAsk(s)) askHold.drop(s.sessionKey);
+      // read before the prompt ends it: an answer is not the briefing's prompt
+      const mainRestored = openAsks.isRestored(mainAgent.id);
+      if (dropsHeldAsk(s)) {
+        askHold.drop(s.sessionKey);
+        openAsks.ended(s.sessionKey);
+      }
       hooksHeardFrom.add(s.sessionKey);
       if (s.prompt !== undefined) submitWait.seen(s.sessionKey);
       if (s.prompt !== undefined || s.ended !== undefined)
@@ -1332,7 +1371,11 @@ app.whenReady().then(async () => {
         if (route.closesMergedTabs)
           void closeMergedTabs(s.workspaceId, s.sessionKey);
       }
-      if (s.sessionKey === mainAgent.id && s.prompt !== undefined)
+      if (
+        s.sessionKey === mainAgent.id &&
+        s.prompt !== undefined &&
+        !mainRestored
+      )
         onMainPrompt?.(s.prompt);
       if (s.sessionKey === mainAgent.id && s.message !== undefined)
         orchestrator.mainTurnEnded();
@@ -1346,6 +1389,8 @@ app.whenReady().then(async () => {
           ? { cwd, root: ws.rootPath, vault: ws.kind === "vault" }
           : null,
       );
+      if (p.questions.length === 0) openAsks.cleared(p);
+      else openAsks.asked(p);
       if (p.trustRoot) trustAnswers.note(p.sessionKey, p.trustRoot);
       // a hand-run claude shares the workspace key, so the feed may hold
       // another session's transcript: only an app session's question is summarized
@@ -1373,6 +1418,7 @@ app.whenReady().then(async () => {
     },
     // the panel opens once Haiku's summary and rewrite are back
     onTextQuestion: (p, reply) => {
+      openAsks.asked(p);
       const asked = p.questions[0];
       askHold.hold(
         p,
@@ -1396,6 +1442,16 @@ app.whenReady().then(async () => {
     // a /resume or /clear switches files before the session's next hook
     onSessionStart: (s) => {
       askHold.drop(s.sessionKey);
+      // the resume itself reports the same conversation; another one means
+      // the question was left behind
+      const kept = s.fromApp ? restoredAsk(s.sessionKey) : undefined;
+      if (
+        kept &&
+        path.basename(s.transcriptPath, ".jsonl") !== kept.sessionId
+      ) {
+        openAsks.ended(s.sessionKey);
+        pushStatus(status.skipQuestion(s.sessionKey));
+      }
       hooksHeardFrom.add(s.sessionKey);
       feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
     },
@@ -1869,6 +1925,9 @@ app.whenReady().then(async () => {
     orchestrator.forgetSend(key);
     hookReply.forget(key);
     askHold.drop(key);
+    openAsks.ended(key);
+    // a killed pty reports no exit, so its menu would stay open under the key
+    orchestrator.resumeMenuEnded(key);
     const info = sessions.remove(key);
     resumedWith.delete(key);
     readyGate.forget(key);
@@ -2031,9 +2090,11 @@ app.whenReady().then(async () => {
     );
   });
   ipcMain.handle("pty-input", (_e, id: string, data: string) => {
+    // read once: the key that answers the menu closes it below
+    const menuOpen = orchestrator.resumeMenuOpen(id);
     // a session asking, blocked or on its resume menu shows a picker, where a
     // key is a choice
-    const picker = promptOpen(id) || orchestrator.resumeMenuOpen(id);
+    const picker = promptOpen(id) || menuOpen;
     if (pendingInput.note(id, data, picker)) send("user-submitted", id);
     const written = ptyManager.write(id, data);
     if (id === mainAgent.id) nudgeGate.statusChanged();
@@ -2043,6 +2104,14 @@ app.whenReady().then(async () => {
       pushStatus(keyed);
       antigravityTerminal.keyed(id, data, keyed);
       orchestrator.resumeMenuKeyed(id, data);
+      if (!menuOpen) {
+        const wasRestored = openAsks.isRestored(id);
+        if (data === "\x1b") openAsks.escaped(id);
+        // a live question stays: the panel's own answers arrive here page by page
+        else if (wasRestored && !data.startsWith("\x1b")) openAsks.ended(id);
+        if (wasRestored && !openAsks.isRestored(id))
+          pushStatus(status.skipQuestion(id));
+      }
     }
     // typed text or Esc answers or abandons the question; an escape sequence
     // (arrows) only moves the picker
@@ -2058,8 +2127,26 @@ app.whenReady().then(async () => {
     activityClock.touch(String(key));
   });
   ipcMain.on("ask-skip", (_e, key: unknown) => {
-    if (typeof key === "string") pushStatus(status.skipQuestion(key));
+    if (typeof key !== "string") return;
+    openAsks.ended(key);
+    pushStatus(status.skipQuestion(key));
   });
+  const askReply = createAskReply({
+    restoredAsk,
+    isBlocked: (key) =>
+      pendingInput.has(key) ||
+      drafted.has(key) ||
+      orchestrator.resumeMenuOpen(key),
+    expectSubmit: (key) => submitWait.expect(key),
+    type: (key, text) => submitPrompt(writePrompt, key, text),
+    canPressEnter,
+    pressEnter: (key) => writePrompt(key, "\r"),
+  });
+  ipcMain.handle("ask-reply", (_e, key: unknown, text: unknown) =>
+    typeof key === "string" && typeof text === "string"
+      ? askReply(key, text)
+      : "no-terminal",
+  );
   ipcMain.on("inbox-dismiss", (_e, id: unknown) => {
     if (typeof id === "string") pushStatus(status.dismiss(id));
   });
@@ -2139,6 +2226,51 @@ app.whenReady().then(async () => {
     path.join(hookDir, "pipeline-rules.md"),
     pipelineRulesTarget(os.homedir()),
   );
+  // Project sessions live at the last close come back if the app reopens
+  // within the window. Read before the first heartbeat overwrites the file.
+  const savedSessions = await readSavedSessions(userData);
+  const bootedAt = Date.now();
+  const toResume = sessionsToResume(
+    savedSessions,
+    bootedAt,
+    (id) => workspaces.find((w) => w.id === id)?.rootPath,
+  );
+  // a question comes back only with the conversation that asked it
+  openAsks.retain((key, p) => {
+    if (key === mainAgent.id) return closedRecently(savedSessions, bootedAt);
+    const saved = toResume[key];
+    return (
+      saved?.sessionId === p.sessionId && agentById(saved.agent).id === "claude"
+    );
+  });
+  // never awaited: the window loads only after every launch below
+  const restoreQuestion = (
+    workspaceId: string,
+    key: string,
+    settled: Promise<unknown>,
+    menuLikely: boolean,
+  ): void => {
+    restoreAsk({
+      ready: Promise.all([settled, windowLoaded]),
+      menuLikely: () => Promise.resolve(menuLikely),
+      menuAnswered: async () => {
+        await orchestrator.askResumeMenu(workspaceId, key);
+        await waitQuiet(
+          () => Date.now() - (lastOutputAt.get(key) ?? -Infinity),
+          SETTLE_MS,
+          LAUNCH_SETTLE_DEADLINE_MS,
+        );
+      },
+      current: () => restoredAsk(key),
+      // past the hold, which would announce it to the main agent again
+      show: (p) => {
+        pushStatus(status.restoreQuestion(key));
+        send("ask", p);
+      },
+    }).catch((err) =>
+      console.error(`[jarvis] ${key}: question not restored:`, err),
+    );
+  };
   try {
     const guideRewritten = await ensureMainAgent(mainAgent.rootPath);
     // The folder exists now. Watching the folder, not the file, sees TODO.md
@@ -2207,6 +2339,18 @@ app.whenReady().then(async () => {
       hasHistory &&
       briefing.lastBriefed !== todayLocal() &&
       new Date().getHours() >= BRIEF_AFTER_HOUR;
+    // --continue picks the newest conversation, so a question from another one
+    // stays behind; both reads come before the launch adds to the transcript
+    const newest = resume
+      ? await newestTranscript(transcriptDir(os.homedir(), mainAgent.rootPath))
+      : null;
+    const mainAsk = openAsks.get(mainAgent.id);
+    if (!newest || path.basename(newest, ".jsonl") !== mainAsk?.sessionId)
+      openAsks.ended(mainAgent.id);
+    const mainMenuLikely =
+      openAsks.isRestored(mainAgent.id) && mainAsk
+        ? await menuLikelyIn(mainAgent.rootPath, mainAsk.sessionId)
+        : false;
     // registered before the launch so the first chunk starts the timer; a
     // session still busy at the deadline skips the day rather than typing
     // over it
@@ -2230,6 +2374,8 @@ app.whenReady().then(async () => {
     );
     if (resume) void followNewest(mainAgent.id, mainAgent.rootPath);
     pushStatus(status.ptyLaunched(mainAgent.id, Date.now()));
+    if (openAsks.isRestored(mainAgent.id))
+      restoreQuestion(mainAgent.id, mainAgent.id, settled, mainMenuLikely);
     const briefOnBoot = async (): Promise<void> => {
       if (!due || !notesDir || !briefTo) return;
       const notes = await latestNotes(notesDir);
@@ -2258,7 +2404,7 @@ app.whenReady().then(async () => {
         msSinceOutput: () =>
           Date.now() - (lastOutputAt.get(mainAgent.id) ?? -Infinity),
         hooksHeard: () => hooksHeardFrom.has(mainAgent.id),
-        promptOpen: () => promptOpen(mainAgent.id),
+        promptOpen: mainWaits,
         outcome,
       });
       onMainPrompt = null;
@@ -2282,15 +2428,9 @@ app.whenReady().then(async () => {
     // created. There is no terminal open yet to print into, so the console is
     // the only place to say it.
     console.error("[jarvis] main agent failed to launch:", err);
+    openAsks.ended(mainAgent.id);
   }
 
-  // Project sessions live at the last close come back if the app reopens
-  // within the window. Read before the first heartbeat overwrites the file.
-  const toResume = sessionsToResume(
-    await readSavedSessions(userData),
-    Date.now(),
-    (id) => workspaces.find((w) => w.id === id)?.rootPath,
-  );
   // Worktrees no session will reopen are removed in the background; folders of
   // restoring and live sessions are kept
   const restoring = new Set(
@@ -2342,15 +2482,28 @@ app.whenReady().then(async () => {
   for (const [key, saved] of Object.entries(toResume)) {
     const { workspaceId } = parseSessionKey(key, workspaceIds);
     const ws = workspaces.find((w) => w.id === workspaceId && !w.isSelf);
-    if (!ws) continue;
+    if (!ws) {
+      openAsks.ended(key);
+      continue;
+    }
     const adapter = agentById(saved.agent);
     // transcripts are filed by folder, so a worktree session's is its own
     const dir = transcriptDir(os.homedir(), saved.cwd);
     if (
       adapter.id === "claude" &&
       !(await hasSessionTranscript(dir, saved.sessionId))
-    )
+    ) {
+      openAsks.ended(key);
       continue;
+    }
+    // both come before the launch: a resume can add a fresh line that hides
+    // the session's age, and output before the wait starts no timer
+    const menuLikely =
+      openAsks.isRestored(key) &&
+      (await menuLikelyIn(saved.cwd, saved.sessionId));
+    const settled = openAsks.isRestored(key)
+      ? settle.wait(key, LAUNCH_SETTLE_DEADLINE_MS)
+      : null;
     resumedWith.set(key, saved.sessionId);
     void launchSession(ws, {
       label: saved.label,
@@ -2360,24 +2513,31 @@ app.whenReady().then(async () => {
       ...(adapter.id === "claude" ? { model: saved.model ?? "opus" } : {}),
       resumeId: saved.sessionId,
       agent: saved.agent,
-    }).then((r) => {
-      if (r.ok && adapter.id === "codex")
-        codexResumes.set(key, { ws, label: saved.label, at: Date.now() });
-      // a tab already reporting another session has moved past the saved row
-      const current = status.sessionId(key);
-      if (r.ok && saved.pipeline && (!current || current === saved.sessionId))
-        pushPipelines(
-          pipelines.restore(
-            {
-              ...saved.pipeline,
-              sessionKey: key,
-              workspaceId: ws.id,
-              sessionId: saved.sessionId,
-            },
-            Date.now(),
-          ),
-        );
-    });
+    })
+      .then((r) => {
+        if (!r.ok) openAsks.ended(key);
+        else if (settled) restoreQuestion(ws.id, key, settled, menuLikely);
+        if (r.ok && adapter.id === "codex")
+          codexResumes.set(key, { ws, label: saved.label, at: Date.now() });
+        // a tab already reporting another session has moved past the saved row
+        const current = status.sessionId(key);
+        if (r.ok && saved.pipeline && (!current || current === saved.sessionId))
+          pushPipelines(
+            pipelines.restore(
+              {
+                ...saved.pipeline,
+                sessionKey: key,
+                workspaceId: ws.id,
+                sessionId: saved.sessionId,
+              },
+              Date.now(),
+            ),
+          );
+      })
+      .catch((err) => {
+        console.error(`[jarvis] ${key}: restore failed:`, err);
+        openAsks.ended(key);
+      });
   }
 
   app.on("before-quit", () => {

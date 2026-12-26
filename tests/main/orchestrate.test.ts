@@ -2196,6 +2196,16 @@ describe("launch with prompt", () => {
     expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
   });
 
+  it.each(["\x1b[I", "\x1b[O", "\x1b[<0;1;1M"])(
+    "keeps the prompt held on the terminal report %j",
+    async (report) => {
+      const { orch, writes } = await held();
+      orch.resumeMenuKeyed("d:/fin", report);
+      await vi.runAllTimersAsync();
+      expect(typed(writes)).toEqual([]);
+    },
+  );
+
   it("drops a held prompt when the session ends", async () => {
     // the PTY stays live here, so only the dropped prompt keeps the key silent
     const { orch, writes } = await held();

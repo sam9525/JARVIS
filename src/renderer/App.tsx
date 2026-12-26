@@ -1289,6 +1289,16 @@ export default function App() {
     const stopMainVoice = (): void => {
       if (workspaces.find((w) => w.id === askedBy)?.isSelf) stopSpeaking();
     };
+    // main types a restored answer itself, because it can hold newlines and
+    // needs its submit confirmed
+    if (askedTs !== undefined && asks.get(key)?.restored) {
+      const result = await window.jarvis.askReply(key, writes[0]);
+      if (result === "sent") {
+        stopMainVoice();
+        setAsks((prev) => clearAsk(prev, key, askedTs));
+      }
+      return result;
+    }
     if (asks.get(key)?.source !== "text") {
       stopMainVoice();
       const confirm = asks.get(key)?.source === "confirm";
@@ -1316,6 +1326,21 @@ export default function App() {
   const skipAsk = (p: AskPrompt) => {
     setAsks((prev) => clearAsk(prev, p.sessionKey, p.ts));
     window.jarvis.askSkip(p.sessionKey);
+  };
+
+  // The X closes the app's copy only: Claude Code is still waiting, and the
+  // terminal still shows the picker. A restored question has no picker, so its
+  // X ends it. A confirm with one choice takes that choice, because hiding the
+  // resume question would leave the restored one waiting behind it.
+  const closeAsk = (p: AskPrompt) => {
+    if (p.restored) {
+      skipAsk(p);
+      return;
+    }
+    const options = p.source === "confirm" ? p.questions[0].options : [];
+    if (options.length === 1 && options[0].keys !== undefined)
+      void answerPrompt(p.sessionKey, [options[0].keys]);
+    setAsks((prev) => clearAsk(prev, p.sessionKey, p.ts));
   };
 
   // the header sits over Cards, Ring and Fleet, so it counts what they render:
@@ -2703,11 +2728,7 @@ export default function App() {
               )
             }
             onFocus={() => focusPanel("ask")}
-            // closes the app's copy only — Claude Code is still waiting, and
-            // the terminal still shows the picker
-            onClose={() =>
-              setAsks((prev) => clearAsk(prev, prompt.sessionKey, prompt.ts))
-            }
+            onClose={() => closeAsk(prompt)}
           >
             <AskPanel
               // a different question starts at its own first page

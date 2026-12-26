@@ -155,6 +155,8 @@ beforeEach(async () => {
     onPromptSubmitted: () => () => undefined,
     onSubagents: () => () => undefined,
     askShown: vi.fn(),
+    askReply: vi.fn(() => Promise.resolve("sent")),
+    askSkip: vi.fn(),
   };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -454,6 +456,142 @@ describe("App: a plain-text question's reply", () => {
     await clickOption();
     expect(shown("Which?")).toBe(true);
     expect(shown("no terminal is open for this session")).toBe(true);
+  });
+});
+
+describe("App: a question restored after a restart", () => {
+  const stub = () => (window as any).jarvis;
+  const ptyInput = () => stub().ptyInput as ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    stub().ptyInput = vi.fn(() => Promise.resolve(true));
+  });
+  const restoredTool = (question: string, sessionKey?: string, ts = 1) => ({
+    ...ask(question, sessionKey),
+    ts,
+    source: "text" as const,
+    restored: "tool" as const,
+  });
+  const restoredText = (question: string) => ({
+    ...restoredTool(question),
+    restored: "text" as const,
+    questions: [
+      {
+        question,
+        header: "",
+        multiSelect: false,
+        options: [{ label: "Fast", description: "", reply: "1. Fast" }],
+      },
+    ],
+  });
+  const confirmAsk = (options: { label: string; keys: string }[]) => ({
+    ...ask("Resume this session?"),
+    source: "confirm" as const,
+    questions: [
+      {
+        question: "Resume this session?",
+        header: "",
+        multiSelect: false,
+        options: options.map((o) => ({ ...o, description: "" })),
+      },
+    ],
+  });
+  const click = async (testId: string) => {
+    await act(async () => {
+      (
+        container.querySelector(`[data-testid="${testId}"]`) as HTMLElement
+      ).click();
+    });
+    await advance(500);
+  };
+
+  it("sends the answer once through askReply and closes on sent", async () => {
+    await send(restoredTool("Spec ok?"));
+    await click("ask-option-0");
+    expect(stub().askReply).toHaveBeenCalledTimes(1);
+    expect(stub().askReply).toHaveBeenCalledWith(
+      "ws-self",
+      expect.stringContaining('"Spec ok?" → Approve'),
+    );
+    expect(ptyInput()).not.toHaveBeenCalled();
+    expect(shown("Spec ok?")).toBe(false);
+  });
+
+  it.each([
+    ["draft", "clear the draft first"],
+    ["unsent", "not sent — press Enter in the terminal"],
+  ])("stays open on %s", async (result, hint) => {
+    stub().askReply = vi.fn(() => Promise.resolve(result));
+    await send(restoredTool("Spec ok?"));
+    await click("ask-option-0");
+    expect(shown("Spec ok?")).toBe(true);
+    expect(shown(hint)).toBe(true);
+  });
+
+  it("keeps a newer question that arrives before the reply is confirmed", async () => {
+    let confirm!: (result: string) => void;
+    stub().askReply = vi.fn(() => new Promise((r) => (confirm = r)));
+    await send(restoredTool("Old?"));
+    await click("ask-option-0");
+    await send({ ...ask("New?"), ts: 300 });
+    await act(async () => confirm("sent"));
+    expect(shown("New?")).toBe(true);
+  });
+
+  it("sends a restored plain-text answer without an Enter", async () => {
+    await send(restoredText("Which?"));
+    await click("ask-option-0");
+    expect(stub().askReply.mock.calls).toEqual([["ws-self", "1. Fast"]]);
+    expect(ptyInput()).not.toHaveBeenCalled();
+    expect(shown("Which?")).toBe(false);
+  });
+
+  it.each([
+    ["tool", restoredTool("Closed?")],
+    ["text", restoredText("Closed?")],
+  ])("the X ends a restored %s question", async (_kind, prompt) => {
+    await send(prompt);
+    await click("panel-close-ask");
+    expect(stub().askSkip.mock.calls).toEqual([["ws-self"]]);
+    expect(shown("Closed?")).toBe(false);
+  });
+
+  it("the X on a live question does not end it", async () => {
+    await send(ask("Live?"));
+    await click("panel-close-ask");
+    expect(shown("Live?")).toBe(false);
+    expect(stub().askSkip).not.toHaveBeenCalled();
+    expect(ptyInput()).not.toHaveBeenCalled();
+  });
+
+  it("the X on a one-option confirm types that option's keys", async () => {
+    await send(confirmAsk([{ label: "Resume as-is", keys: "\x1b" }]));
+    await click("panel-close-ask");
+    expect(ptyInput().mock.calls).toEqual([["ws-self", "\x1b"]]);
+    expect(shown("Resume this session?")).toBe(false);
+  });
+
+  it("the X on a two-option confirm types nothing", async () => {
+    await send(
+      confirmAsk([
+        { label: "Yes", keys: "1" },
+        { label: "No", keys: "2" },
+      ]),
+    );
+    await click("panel-close-ask");
+    expect(ptyInput()).not.toHaveBeenCalled();
+    expect(shown("Resume this session?")).toBe(false);
+  });
+
+  it("shows the older of two questions restored together first", async () => {
+    await act(async () => {
+      askListener!(restoredTool("Newer?", "ws-self#1", 200));
+      askListener!(restoredTool("Older?", "ws-self#2", 100));
+    });
+    expect(shown("Older?")).toBe(true);
+    expect(shown("Newer?")).toBe(false);
+    await click("panel-close-ask");
+    expect(shown("Older?")).toBe(false);
+    expect(shown("Newer?")).toBe(true);
   });
 });
 
