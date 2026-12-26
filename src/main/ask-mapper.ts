@@ -49,6 +49,10 @@ export interface AskPrompt {
   fromApp?: true;
   // the renderer fills this from the session's writes; main never sets it
   docs?: Partial<Record<DocKind, string>>;
+  // main sets these from disk, as preview node ids: the file a question names,
+  // and else the newest in the session's folder
+  namedDocs?: Partial<Record<"spec" | "plan", string>>;
+  newestDocs?: Partial<Record<"spec" | "plan", string>>;
   // Haiku's short account of the output that led to the question
   summary?: string;
 }

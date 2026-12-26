@@ -199,6 +199,7 @@ import {
 } from "./question-summary";
 import { askPromptWithSummary } from "./ask-summary";
 import { createAskHold, dropsHeldAsk } from "./ask-hold";
+import { withAskDocs } from "./ask-docs";
 import { createNudgeGate } from "./nudge-gate";
 import { resumeMenuLikely } from "./resume-menu";
 import { transcriptStart } from "./transcript-start";
@@ -1336,7 +1337,15 @@ app.whenReady().then(async () => {
       if (s.sessionKey === mainAgent.id && s.message !== undefined)
         orchestrator.mainTurnEnded();
     },
-    onAsk: (p) => {
+    onAsk: (asked) => {
+      const cwd = sessions.get(asked.sessionKey)?.cwd;
+      const ws = workspaces.find((w) => w.id === asked.workspaceId);
+      const p = withAskDocs(
+        asked,
+        cwd && ws
+          ? { cwd, root: ws.rootPath, vault: ws.kind === "vault" }
+          : null,
+      );
       if (p.trustRoot) trustAnswers.note(p.sessionKey, p.trustRoot);
       // a hand-run claude shares the workspace key, so the feed may hold
       // another session's transcript: only an app session's question is summarized
