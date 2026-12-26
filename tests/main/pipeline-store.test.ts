@@ -646,7 +646,7 @@ describe("createPipelineStore build count", () => {
     expect(rowOf(store, "w1#1")?.build).toEqual(SHOWN);
   });
 
-  it("drops a guess whose key was forgotten mid-read", async () => {
+  it("drops a guess read before its key was forgotten and reused", async () => {
     await writeLog(
       worktree,
       "a",
@@ -664,9 +664,12 @@ describe("createPipelineStore build count", () => {
     const { store, onChange } = makeStore(fsx);
     toBuildUnbound(store, "w1#1", T0);
     store.forget("w1#1");
+    // the same build again, inside the throttle, so no second read fills it in
+    toBuildUnbound(store, "w1#1", T0);
     release();
     await store.idle();
-    expect(rowOf(store, "w1#1")).toBeUndefined();
+    expect(rowOf(store, "w1#1")).toMatchObject({ step: "build" });
+    expect(rowOf(store, "w1#1")?.build).toBeUndefined();
     expect(onChange).not.toHaveBeenCalled();
   });
 
