@@ -186,7 +186,7 @@ const LINE_MARKER =
   /^\s*(?:#{1,6}\s+|(?:\*\*)?(?:[-*+]|\d+[.)]|[A-Za-z][.)])(?:\*\*)?\s+)/;
 const SENTENCE_BREAK = /(?<=[.!?][*_`)]*)\s+/;
 const ABBREVIATION_END = /\b(?:e\.g|i\.e|vs)\.$/;
-const ASKS = /\?[*_`)\]"']*$/;
+export const ASKS = /\?[*_`)\]"']*$/;
 
 // Private-use characters never occur in prose, so a span's slot cannot be
 // mistaken for the text itself.
@@ -196,7 +196,7 @@ const SPAN_SLOT = /(\d+)/g;
 
 // Splits one line at ". ", "! " and "? ". A "?" inside an inline code span and an
 // abbreviation such as "e.g." never end a sentence.
-function sentencesOf(line: string): string[] {
+export function sentencesOf(line: string): string[] {
   const spans: string[] = [];
   const masked = line.replace(
     /`[^`\n]*`/g,

@@ -214,6 +214,83 @@ describe("summarizeQuestion with no parsed options", () => {
   });
 });
 
+describe("summarizeQuestion yes/no buttons", () => {
+  const YES_NO = [
+    { label: "Do it", reply: "yes" },
+    { label: "Leave it", reply: "no" },
+  ];
+  const replies = async (
+    question: string,
+    options: unknown[] = YES_NO,
+    rewrite = "Q?",
+  ) => {
+    const run = vi.fn().mockResolvedValue(body({ question: rewrite, options }));
+    const parsed = { question, options: [] };
+    const { result } = await summarizeQuestion(
+      `Intro.\n\n${question}`,
+      parsed,
+      run,
+    );
+    return result?.options.map((o) => o.reply);
+  };
+
+  it.each([
+    "Do you want this next?",
+    "Separately: line 44 holds a stray `s`; do you want this checked next?",
+    "**Next** - Do you want this?",
+    "Tell me whether you want me to propose a change. I will wait.",
+    "Does this match what you meant?",
+    "Does `a, or b` work?",
+    "Should I start with both changes: the wait, and the daily report?",
+  ])("keeps yes and no for %s", async (question) => {
+    expect(await replies(question)).toEqual(["yes", "no"]);
+  });
+
+  it("accepts any case and one pair of quotes", async () => {
+    expect(
+      await replies("Do you want this next?", [
+        { label: "Do it", reply: '"Yes"' },
+        { label: "Leave it", reply: "NO" },
+      ]),
+    ).toEqual(["Yes", "NO"]);
+  });
+
+  it.each([
+    "What bothers you, is it the size?",
+    "One more thing: what bothers you?",
+    "Before I start, what should the default be: is 60s right?",
+    "Did the build pass? Should I merge?",
+    "Did the build pass?\nShould I merge?",
+    "Do you want this? (And what bothers you?)",
+    "Do you want to add it, or start it?",
+    "Should I do X or should I do Y?",
+    "Does it fit, and which way should I build it?",
+    "Tell me whether to keep it, or delete it.",
+    "Can you tell me which port it uses?",
+    "Do you know what broke it?",
+  ])("drops yes and no for %s", async (question) => {
+    expect(await replies(question)).toEqual([]);
+  });
+
+  it("judges the session's question, not Haiku's rewrite", async () => {
+    expect(
+      await replies("What bothers you?", YES_NO, "Do you want this?"),
+    ).toEqual([]);
+  });
+
+  it("still checks every other word in a mixed set", async () => {
+    const mixed = [
+      { label: "Approve", reply: "approve" },
+      { label: "Not yet", reply: "no" },
+    ];
+    expect(await replies("Do you approve this design?", mixed)).toEqual([
+      "approve",
+      "no",
+    ]);
+    expect(await replies("Do you want this next?", mixed)).toEqual([]);
+  });
+});
+
 describe("summarizeQuestion failures and prompt", () => {
   it("returns the error message as raw when run rejects", async () => {
     const run = vi.fn().mockRejectedValue(new Error("claude timed out"));

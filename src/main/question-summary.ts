@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
+import { ASKS, sentencesOf } from "../shared/text-question";
 import type { AskOption, AskPrompt } from "./ask-mapper";
 
 export type RunClaude = (stdin: string, timeoutMs: number) => Promise<string>;
@@ -198,12 +199,50 @@ export function textQuestionPrompt(p: AskPrompt, s: Summary): AskPrompt {
   };
 }
 
+const YES_NO_OPENER =
+  "(?:want|shall|should|do|does|did|is|are|was|were|may|can|could|would|will|have|has)\\b";
+const QUESTION_WORD = "(?:what|which|how|who|why|where|when)\\b";
+const OPENS_YES_NO = new RegExp(`^${YES_NO_OPENER}`, "i");
+const TELLS_IF = /^tell me (?:if|whether)\b/i;
+const OPEN_OR_CHOICE = new RegExp(
+  `(?:^|[,:;]\\s+|\\s[-–—]\\s+|\\b(?:and|or|tell me|say|know|explain|describe)\\s+)${QUESTION_WORD}` +
+    `|,\\s*or\\b|\\bor\\s+${YES_NO_OPENER}|,\\s*and\\s+${YES_NO_OPENER}`,
+  "i",
+);
+const LEADING_LABEL = /^\*\*[^*]+\*\*\s*[-–—:]\s*/;
+
+/** Whether "yes" or "no" alone answers the question: one ask that opens as
+ * yes/no, with no question word opening a part of it and no either/or. */
+function isYesNoQuestion(question: string): boolean {
+  const sentences = question.split("\n").flatMap(sentencesOf);
+  const asks = sentences.filter((s) => ASKS.test(s));
+  if (asks.length > 1) return false;
+  const opens = asks.length === 1 ? OPENS_YES_NO : TELLS_IF;
+  return (asks.length === 1 ? asks : sentences).some((sentence) => {
+    const text = sentence
+      .replace(/`[^`\n]*`/g, "code")
+      .replace(LEADING_LABEL, "")
+      .replace(/\*\*/g, "")
+      .trim();
+    const lastPart = text.split(/[:;]\s+/).pop() ?? "";
+    return (
+      !OPEN_OR_CHOICE.test(text) && (opens.test(text) || opens.test(lastPart))
+    );
+  });
+}
+
 /** Haiku's options for a reply the parser found none in, or [] when any one
- * fails the check. */
-function checkedOptions(raw: unknown, reply: string): AskOption[] {
+ * fails the check. On a yes/no question, "yes" and "no" need not appear in the
+ * reply. */
+function checkedOptions(
+  raw: unknown,
+  reply: string,
+  question: string,
+): AskOption[] {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_OPTIONS)
     return [];
   const paragraph = lastParagraph(reply);
+  const yesNo = isYesNoQuestion(question);
   const out: AskOption[] = [];
   for (const item of raw as { label?: unknown; reply?: unknown }[]) {
     const typed =
@@ -217,11 +256,12 @@ function checkedOptions(raw: unknown, reply: string): AskOption[] {
       !nonEmpty(item?.label) ||
       !typed ||
       typed.length > MAX_REPLY_WORD_CHARS ||
-      // a one-letter guess is case-sensitive so "A" does not match the article "a"
-      !new RegExp(
-        `(?<!\\w)${escapeRegExp(typed)}(?!\\w)`,
-        typed.length === 1 ? "" : "i",
-      ).test(paragraph)
+      (!(yesNo && /^(?:yes|no)$/i.test(typed)) &&
+        // a one-letter guess is case-sensitive so "A" does not match the article "a"
+        !new RegExp(
+          `(?<!\\w)${escapeRegExp(typed)}(?!\\w)`,
+          typed.length === 1 ? "" : "i",
+        ).test(paragraph))
     )
       return [];
     out.push({ label: item.label.trim(), description: "", reply: typed });
@@ -255,7 +295,10 @@ export async function summarizeQuestion(
     const question = body.question.trim();
     if (parsed.options.length === 0)
       return {
-        result: { question, options: checkedOptions(body.options, reply) },
+        result: {
+          question,
+          options: checkedOptions(body.options, reply, parsed.question),
+        },
         summary,
         raw,
       };
