@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 8 -->
+<!-- jarvis-rules-version: 9 -->
 
 # JARVIS pipeline
 
@@ -63,9 +63,9 @@ spec 1's tasks, without the batch step.
    prompt.
 2. Review the spec (see Review below).
    Gate: ask me with AskUserQuestion, header "Spec", options "Approve" and
-   "Review in browser". "Review in browser" means run interactive-html-review
-   on the spec, then ask this gate again. Typed feedback means revise the
-   spec, then ask this gate again.
+   "Review in browser". The question names the spec's path. "Review in
+   browser" means run interactive-html-review on the spec, then ask this gate
+   again. Typed feedback means revise the spec, then ask this gate again.
 3. On "Approve", use superpowers:writing-plans to write the plan.
    Then give every task a peer line under its heading. A task that is
    self-contained (its own files and tests, and no work outside this repo)
@@ -74,7 +74,7 @@ spec 1's tasks, without the batch step.
    No task is left without a peer line.
 4. Review the plan (see Review below).
    Gate: the same question with header "Plan", for the plan. The question
-   lists each task with its peer line.
+   names the plan's path and lists each task with its peer line.
 5. On "Approve", use superpowers:subagent-driven-development to build it.
    Put this in the prompt of every implementer or fix subagent:
    You are a build subagent: do not run the JARVIS pipeline. Before editing any existing function, class or method, run GitNexus
@@ -238,10 +238,11 @@ With no findings, answer only: No findings.
    different consequence: the peer's Severity is a proposal. For a finding
    that does not follow the format, the session sets its severity.
 6. Ask me with AskUserQuestion, every question header "Review findings",
-   multiSelect. Group questions by consequence (the severity after step 5), in
-   this order, with unique question text (because answers are keyed by
-   question text): "Breaks the build or loses data", then "Makes the result
-   wrong" (with "(1 of 2)" style suffixes when a group needs two questions).
+   multiSelect. Every question names the path of the reviewed spec or plan.
+   Group questions by consequence (the severity after step 5), in this order,
+   with unique question text (because answers are keyed by question text):
+   "Breaks the build or loses data", then "Makes the result wrong" (with
+   "(1 of 2)" style suffixes when a group needs two questions).
    Nice-to-have findings are not asked: apply your own verdict (Fix is fixed,
    Optional and Skip are not) and list them in your message with the verdict
    and reason. Each option is one finding: label is a short title ending in "

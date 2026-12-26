@@ -124,13 +124,23 @@ describe("pipeline rules file text", () => {
     }
   });
 
+  it("names the reviewed file in every gate and findings question", () => {
+    expect(rules).toContain("The question names the spec's path.");
+    expect(rules).toContain(
+      "The question names the plan's path and lists each task with its peer line.",
+    );
+    expect(rules).toContain(
+      "Every question names the path of the reviewed spec or plan.",
+    );
+  });
+
   // A reminder, not a guarantee: when this hash changes, raise the version line
   // in src/hook/pipeline-rules.md too, or installed copies keep the old rules.
   it("pins the rules version to the rules text", () => {
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 8,
-      hash: "0ba8d1569ff6cd0153644e7bb3884b16cea70a362b430f96b7ca59aae3c8593d",
+      version: 9,
+      hash: "0d06736796b3fddc6ff99e7cb04618c894a0806d38fff6b7068c8e8ab175d0ad",
     });
   });
 });
