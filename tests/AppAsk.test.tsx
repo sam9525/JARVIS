@@ -107,6 +107,7 @@ beforeEach(async () => {
     getCardSnapshots: () => Promise.resolve([]),
     ptyInput: () => Promise.resolve(true),
     onGraph: () => () => undefined,
+    onGraphChanged: () => () => undefined,
     onWorkspacesChanged: () => () => undefined,
     onToolEvent: (cb: (e: any) => void) => {
       toolListener = cb;

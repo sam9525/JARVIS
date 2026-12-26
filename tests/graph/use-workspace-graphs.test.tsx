@@ -254,7 +254,11 @@ describe("useWorkspaceGraphs", () => {
 
   it("shows a watched graph only while its workspace is open", async () => {
     const activeIdRef = { current: "v" as string | null };
-    const h = renderHook(useWorkspaceGraphs, params({ activeIdRef }));
+    const h = renderHook(
+      useWorkspaceGraphs,
+      params({ activeIdRef, active: ws("v", "vault") }),
+    );
+    await settle();
 
     await act(async () => h.result.applyWatchedGraph("v", graphOf("watched")));
     expect(h.result.graph.nodes.map((n) => n.id)).toEqual(["watched"]);
@@ -264,6 +268,101 @@ describe("useWorkspaceGraphs", () => {
       h.result.applyWatchedGraph("other", graphOf("background")),
     );
     expect(h.result.graph.nodes.map((n) => n.id)).toEqual(["watched"]);
+  });
+
+  it("refetches the symbol graph when a push lands in the symbol view", async () => {
+    const base = params({
+      activeIdRef: { current: "c" },
+      active: ws("c", "code"),
+      codeGraphLevel: "symbol",
+    });
+    const h = renderHook(useWorkspaceGraphs, base);
+    await settle();
+
+    jarvis.getSymbolGraph.mockResolvedValue(graphOf("sym2"));
+    await act(async () => h.result.applyWatchedGraph("c", graphOf("file2")));
+    await settle();
+    expect(jarvis.getSymbolGraph).toHaveBeenCalledTimes(2);
+    expect(h.result.graph.nodes.map((n) => n.id)).toEqual(["sym2"]);
+
+    h.rerender({ ...base, codeGraphLevel: "file" });
+    await settle();
+    expect(h.result.graph.nodes.map((n) => n.id)).toEqual(["file2"]);
+    expect(jarvis.getGraph).not.toHaveBeenCalled();
+  });
+
+  it("a pushed graph for a background project drops its symbol graph", async () => {
+    const code = ws("c", "code");
+    const other = ws("o", "code");
+    const activeIdRef = { current: "c" as string | null };
+    const base = params({
+      activeIdRef,
+      active: code,
+      codeGraphLevel: "symbol",
+    });
+    jarvis.getSymbolGraph.mockImplementation(async (id: string) =>
+      graphOf(`sym-${id}`),
+    );
+    const h = renderHook(useWorkspaceGraphs, base);
+    await settle();
+    activeIdRef.current = "o";
+    h.rerender({ ...base, active: other });
+    await settle();
+    expect(h.result.graph.nodes.map((n) => n.id)).toEqual(["sym-o"]);
+
+    await act(async () => h.result.applyWatchedGraph("c", graphOf("file2")));
+    await settle();
+    expect(h.result.graph.nodes.map((n) => n.id)).toEqual(["sym-o"]);
+
+    activeIdRef.current = "c";
+    h.rerender({ ...base, active: code });
+    await settle();
+    const callsForC = jarvis.getSymbolGraph.mock.calls.filter(
+      ([id]) => id === "c",
+    );
+    expect(callsForC).toHaveLength(2);
+  });
+
+  it("a symbol load that started before a push is not kept", async () => {
+    const code = ws("c", "code");
+    const activeIdRef = { current: "c" as string | null };
+    const base = params({
+      activeIdRef,
+      active: code,
+      codeGraphLevel: "symbol",
+    });
+    let release!: (g: VaultGraph) => void;
+    jarvis.getSymbolGraph.mockReturnValueOnce(
+      new Promise<VaultGraph>((res) => {
+        release = res;
+      }),
+    );
+    const h = renderHook(useWorkspaceGraphs, base);
+    await settle();
+
+    jarvis.getSymbolGraph.mockResolvedValueOnce(graphOf("sym2"));
+    await act(async () => h.result.applyWatchedGraph("c", graphOf("file2")));
+    await settle();
+    await act(async () => release(graphOf("old")));
+    await settle();
+    expect(h.result.graph.nodes.map((n) => n.id)).toEqual(["sym2"]);
+
+    activeIdRef.current = "o";
+    h.rerender({ ...base, active: ws("o", "vault") });
+    await settle();
+    activeIdRef.current = "c";
+    h.rerender({ ...base, active: code });
+    await settle();
+    expect(h.result.graph.nodes.map((n) => n.id)).toEqual(["sym2"]);
+    expect(jarvis.getSymbolGraph).toHaveBeenCalledTimes(2);
+  });
+
+  it("applyWatchedGraph keeps one identity", () => {
+    const base = params();
+    const h = renderHook(useWorkspaceGraphs, base);
+    const first = h.result.applyWatchedGraph;
+    h.rerender({ ...base, codeGraphLevel: "symbol" });
+    expect(h.result.applyWatchedGraph).toBe(first);
   });
 
   it("caches a watched graph so opening that workspace needs no fetch", async () => {

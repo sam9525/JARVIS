@@ -950,6 +950,7 @@ export default function App() {
       .then((s) => setSettings(withFoldedTerminal(s)))
       .catch(console.error)
       .finally(() => setSettingsReady(true)); // defaults still render on failure
+    offs.push(window.jarvis.onGraphChanged(graphs.applyWatchedGraph));
     // main re-reads the live list (indexed repos come and go); pull it again
     offs.push(
       window.jarvis.onWorkspacesChanged(() => {

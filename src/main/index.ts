@@ -33,6 +33,8 @@ import { resolveSourceId, sourceById } from "./graph-sources/registry";
 import { isDirectory } from "./is-directory";
 import { runAnalyze } from "./graph-sources/gitnexus-source";
 import { cachedGraph } from "./graph-cache";
+import { createGraphRefresh } from "./graph-refresh";
+import { serial } from "./serial";
 import {
   deleteSnapshot,
   loadFingerprinted,
@@ -1007,7 +1009,8 @@ app.whenReady().then(async () => {
   }, STALE_MS / 4);
   app.on("before-quit", () => clearInterval(sweepTimer));
 
-  // file-watching stays vault-only; code graphs refresh via rescan
+  // file-watching stays vault-only; code graphs refresh via rescan and when
+  // the GitNexus registry changes
   watchVault(
     vault.rootPath,
     (g) => {
@@ -2068,14 +2071,30 @@ app.whenReady().then(async () => {
   // before any delegate can finish. It is the only session every boot starts;
   // project terminals launch by hand, or resume after a recent close (below).
   let todosWatcher: FSWatcher | undefined;
+  const graphRefresh = createGraphRefresh({
+    workspaces,
+    cache: graphs,
+    fingerprintOf,
+    loadGraph,
+    onReload: (ws, graph) => {
+      symbolGraphs.delete(ws.id);
+      void dropSnapshot(ws.id);
+      send("graph-changed", ws.id, graph);
+    },
+  });
+  // starts before the watcher exists, so it notes the indexes as they are
+  // before any registry change is handled
+  const graphsSeeded = graphRefresh.seed();
   // A repo indexed while the app is open lands in the GitNexus registry; a
   // missing, deleted or unparseable registry leaves the live list untouched.
   const registryWatcher: FSWatcher = watch(
     path.join(os.homedir(), ".gitnexus", "registry.json"),
     { ignoreInitial: true, awaitWriteFinish: { stabilityThreshold: 300 } },
   );
-  const reloadWorkspaces = async () => {
+  // one at a time, so an older registry or graph never replaces a newer one
+  const reloadWorkspaces = serial(async () => {
     try {
+      await graphsSeeded;
       const registry = JSON.parse(
         await fs.readFile(
           path.join(os.homedir(), ".gitnexus", "registry.json"),
@@ -2094,10 +2113,11 @@ app.whenReady().then(async () => {
         )
       )
         send("workspaces-changed", undefined);
+      await graphRefresh.refresh();
     } catch (err) {
       console.error(err);
     }
-  };
+  });
   registryWatcher
     .on("add", reloadWorkspaces)
     .on("change", reloadWorkspaces)

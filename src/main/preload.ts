@@ -52,6 +52,8 @@ const api = {
     ipcRenderer.invoke("get-symbol-graph", workspaceId),
   onGraph: (cb: (g: VaultGraph) => void) =>
     subscribe<[VaultGraph]>("graph", cb),
+  onGraphChanged: (cb: (id: string, g: VaultGraph) => void) =>
+    subscribe<[string, VaultGraph]>("graph-changed", cb),
   onWorkspacesChanged: (cb: () => void) =>
     subscribe<[]>("workspaces-changed", cb),
   onToolEvent: (cb: (e: ToolEvent) => void) =>

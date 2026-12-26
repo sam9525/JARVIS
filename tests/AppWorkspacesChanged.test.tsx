@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { defaultSettings } from "../src/shared/types";
-import type { Workspace } from "../src/shared/types";
+import type { VaultGraph, Workspace } from "../src/shared/types";
 
 const nullComponent = vi.hoisted(() => ({ default: () => null }));
 vi.mock("../src/renderer/graph/Graph", () => ({
@@ -71,10 +71,12 @@ const REPO = ws("ws-repo", "Gamma", "code");
 
 let workspaceList: Workspace[];
 let changed: (() => void) | null;
+let graphChanged: ((id: string, g: VaultGraph) => void) | null;
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   changed = null;
+  graphChanged = null;
   workspaceList = [VAULT];
   (window as any).jarvis = {
     getWorkspaces: () => Promise.resolve(workspaceList),
@@ -86,6 +88,10 @@ beforeEach(() => {
     getCardSnapshots: () => Promise.resolve([]),
     ptyInput: () => Promise.resolve(true),
     onGraph: () => () => undefined,
+    onGraphChanged: (cb: (id: string, g: VaultGraph) => void) => {
+      graphChanged = cb;
+      return () => undefined;
+    },
     onWorkspacesChanged: (cb: () => void) => {
       changed = cb;
       return () => undefined;
@@ -181,5 +187,21 @@ describe("App: workspaces-changed", () => {
       (container.querySelector("button") as HTMLButtonElement).click(),
     );
     expect(container.textContent).toContain("No symbols in the index");
+  });
+
+  it("shows a graph pushed for the open project", async () => {
+    workspaceList = [REPO];
+    await act(async () => root.render(<App />));
+    await act(async () =>
+      (container.querySelector("button") as HTMLButtonElement).click(),
+    );
+    expect(container.textContent).toContain("Index is empty");
+    await act(async () =>
+      graphChanged?.(REPO.id, {
+        nodes: [{ id: "a.ts", type: "note" }],
+        edges: [],
+      }),
+    );
+    expect(container.textContent).not.toContain("Index is empty");
   });
 });

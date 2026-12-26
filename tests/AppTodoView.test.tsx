@@ -79,6 +79,7 @@ beforeEach(() => {
     getCardSnapshots: () => Promise.resolve([]),
     ptyInput: () => Promise.resolve(true),
     onGraph: () => () => undefined,
+    onGraphChanged: () => () => undefined,
     onWorkspacesChanged: () => () => undefined,
     onToolEvent: () => () => undefined,
     onStatus: () => () => undefined,
