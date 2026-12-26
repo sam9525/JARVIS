@@ -45,6 +45,9 @@ export interface AskPrompt {
   // "text" marks a question read from a plain reply, not an AskUserQuestion
   // call; "confirm" marks a TUI confirm that lists only its own options
   source?: "text" | "confirm";
+  // what a question asked before an app restart was; its picker is gone, so
+  // the answer is typed as a prompt
+  restored?: "tool" | "text";
   // the question came from a session this app started
   fromApp?: true;
   // the renderer fills this from the session's writes; main never sets it
