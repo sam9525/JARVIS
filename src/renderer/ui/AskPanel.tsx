@@ -176,9 +176,10 @@ export default function AskPanel({
   // pages a Back stepped away from; backKeys leaves each one's TUI cursor on
   // its last option, answered or not
   const leftByBack = useRef<Set<number>>(new Set());
-  // collected per-page answers for a restored tool question; held in a ref so
-  // recording an answer does not depend on async state batching
+  // a restored tool question's answers so far, and each page's ticks for Back;
+  // no render reads either, so they are not state
   const answers = useRef<string[]>([]);
+  const pageTicks = useRef<Set<number>[]>([]);
   const q = prompt.questions[Math.min(index, prompt.questions.length - 1)];
   const textMode = prompt.source === "text";
   const collecting = prompt.restored === "tool";
@@ -219,6 +220,9 @@ export default function AskPanel({
   // a restored tool question has no live picker, so each page records its
   // answer locally and only the last page writes the combined prompt
   const collect = (pageAnswers: string[]) => {
+    // the pending reply holds the answers as they were when it was sent
+    if (replying.current) return;
+    pageTicks.current[index] = ticked;
     const next = [...answers.current];
     pageAnswers.forEach((a, offset) => {
       next[index + offset] = a;
@@ -355,6 +359,7 @@ export default function AskPanel({
       !readOnly &&
       answeredBy[index - 1] === "option";
   const goBack = () => {
+    if (replying.current) return;
     if (!collecting) {
       const prev = prompt.questions[index - 1];
       onAnswer(backKeys(rows, prev.options.length + 1));
@@ -362,7 +367,7 @@ export default function AskPanel({
     }
     setIndex(index - 1);
     setSent(false);
-    setTicked(new Set());
+    setTicked((collecting && pageTicks.current[index - 1]) || new Set());
     setTyped("");
     setRefused(null);
   };

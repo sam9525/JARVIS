@@ -195,6 +195,8 @@ describe("AskPanel restored questions", () => {
           await click("ask-send");
         },
         answerPage1Again: async () => {
+          // the page comes back with its ticks
+          await click("ask-option-0");
           await click("ask-option-1");
           await click("ask-send");
         },
@@ -308,6 +310,46 @@ describe("AskPanel restored questions", () => {
       restoredReply(questions, ["A", "D"]),
     ]);
     assertNoPickerBytes(onAnswer.mock.calls);
+  });
+
+  it("ignores Back and options while the reply is being sent", async () => {
+    const questions = [
+      question("First?", ["One", "Two"]),
+      question("Second?", ["Alpha", "Beta"]),
+    ];
+    let settle: (r: ReplyResult) => void = () => undefined;
+    const onAnswer = await mount(
+      restoredTool(questions),
+      vi.fn(() => new Promise<ReplyResult>((r) => (settle = r))),
+    );
+    await click("ask-option-0");
+    await click("ask-option-0");
+    await click("ask-back");
+    await click("ask-option-1");
+    expect(el("ask-question")?.textContent).toBe("Second?");
+    await act(async () => settle("draft"));
+    await click("ask-option-0");
+    expect(onAnswer.mock.calls).toEqual([
+      [[restoredReply(questions, ["One", "Alpha"])]],
+      [[restoredReply(questions, ["One", "Alpha"])]],
+    ]);
+  });
+
+  it("Back shows the ticks the page was answered with", async () => {
+    const questions = [
+      question("First?", ["A", "B", "C"], { multiSelect: true }),
+      question("Second?", ["Yes"]),
+    ];
+    const onAnswer = await mount(restoredTool(questions));
+    await click("ask-option-1");
+    await click("ask-send");
+    await click("ask-back");
+    expect(must("ask-option-1").getAttribute("aria-checked")).toBe("true");
+    await click("ask-send");
+    await click("ask-option-0");
+    expect(onAnswer).toHaveBeenCalledWith([
+      restoredReply(questions, ["B", "Yes"]),
+    ]);
   });
 
   it("treats restored: text identically to a plain-text question", async () => {

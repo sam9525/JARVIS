@@ -10,10 +10,11 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 // long questions are capped so the prompt stays scannable; answers stay uncut
 // so user input is never lost
 function formatQuestion(raw: string): string {
-  const clean = oneLine(raw);
+  // code points, so the cut never splits an emoji
+  const clean = [...oneLine(raw)];
   return clean.length > MAX_QUESTION_CHARS
-    ? `${clean.slice(0, MAX_QUESTION_CHARS)}…`
-    : clean;
+    ? `${clean.slice(0, MAX_QUESTION_CHARS).join("")}…`
+    : clean.join("");
 }
 
 /** Formats answers collected for a restored tool question into one typed prompt. */
