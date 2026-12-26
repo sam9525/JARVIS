@@ -211,8 +211,10 @@ const OPEN_OR_CHOICE = new RegExp(
 );
 const LEADING_LABEL = /^\*\*[^*]+\*\*\s*[-–—:]\s*/;
 
-/** Whether "yes" or "no" alone answers the question: one ask that opens as
- * yes/no, with no question word opening a part of it and no either/or. */
+/** Whether "yes" or "no" alone answers the question: at most one ask, opening
+ * as yes/no (or a "tell me if"), with no question word opening a part of it and
+ * no ", or", ", and should" or "or should" joining a second one. A plain "or"
+ * passes. */
 function isYesNoQuestion(question: string): boolean {
   const sentences = question.split("\n").flatMap(sentencesOf);
   const asks = sentences.filter((s) => ASKS.test(s));

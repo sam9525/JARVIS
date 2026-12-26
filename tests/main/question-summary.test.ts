@@ -268,6 +268,8 @@ describe("summarizeQuestion yes/no buttons", () => {
     "Tell me whether to keep it, or delete it.",
     "Can you tell me which port it uses?",
     "Do you know what broke it?",
+    "Do you want this, and should I push?",
+    "Do you want this - which one is it?",
   ])("drops yes and no for %s", async (question) => {
     expect(await replies(question)).toEqual([]);
   });
