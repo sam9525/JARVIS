@@ -1988,7 +1988,7 @@ export default function App() {
       `${fleetStatuses.filter((s) => displayKind(s) === "working").length} WORKING`
     : `FLEET ${workspaces.length} · NODES ${graph.nodes.length} · ` +
       `EDGES ${graph.edges.length} · ` +
-      `SRC ${(active?.sourceId ?? "unknown").toUpperCase()}`;
+      `SRC ${(activeEntry?.sourceId ?? "unknown").toUpperCase()}`;
 
   const activeStatus = statuses.find((s) => s.workspaceId === active?.id);
   const footRight = showHome

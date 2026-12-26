@@ -168,10 +168,12 @@ describe("App: workspaces-changed", () => {
       (container.querySelector("button") as HTMLButtonElement).click(),
     );
     expect(container.textContent).toContain("No GitNexus index");
+    expect(container.textContent).toContain("SRC UNKNOWN");
 
     workspaceList = [REPO];
     await act(async () => changed?.());
     expect(container.textContent).toContain("Index is empty");
+    expect(container.textContent).toContain("SRC GITNEXUS");
 
     workspaceList = [{ ...REPO, sourceId: "graphify" }];
     await act(async () => changed?.());

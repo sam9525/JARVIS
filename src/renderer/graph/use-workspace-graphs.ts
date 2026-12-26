@@ -303,10 +303,16 @@ export function useWorkspaceGraphs({
           // before pulling the graph the rail and cards will render
           onWorkspacesChanged(await window.jarvis.getWorkspaces());
           const g = await window.jarvis.rescan(id);
-          dropSnapshot(id);
-          remember(fileCache.current, id, g);
+          if (g.failed) {
+            dropSnapshot(id);
+            remember(fileCache.current, id, g);
+            show(id, g);
+          } else {
+            // drops the symbol graph read before the index existed, and shows
+            // the graph of the view that is open
+            applyWatchedGraph(id, g);
+          }
           putCard(id, g);
-          show(id, g);
           setIndexing((prev) => {
             const next = { ...prev };
             delete next[id]; // back to idle; an empty graph means analyze found nothing
@@ -320,7 +326,7 @@ export function useWorkspaceGraphs({
           }));
         });
     },
-    [onWorkspacesChanged, show, putCard],
+    [onWorkspacesChanged, show, putCard, applyWatchedGraph],
   );
 
   return {

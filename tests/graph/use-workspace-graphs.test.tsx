@@ -416,6 +416,52 @@ describe("useWorkspaceGraphs", () => {
     ]);
   });
 
+  it("fetches the symbol graph again after an index in the symbol view", async () => {
+    jarvis.getSymbolGraph.mockResolvedValueOnce(graphOf());
+    const h = renderHook(
+      useWorkspaceGraphs,
+      params({
+        activeIdRef: { current: "c" },
+        active: ws("c", "code"),
+        codeGraphLevel: "symbol",
+      }),
+    );
+    await settle();
+    expect(h.result.graph.nodes).toEqual([]);
+
+    await act(async () => h.result.indexProject("c"));
+    await settle();
+    expect(jarvis.getSymbolGraph).toHaveBeenCalledTimes(2);
+    expect(h.result.graph.nodes.map((n) => n.id)).toEqual(["sym"]);
+    expect(h.result.graphLoading).toBe(false);
+  });
+
+  it("shows the new file graph after an index in the file view", async () => {
+    const h = renderHook(
+      useWorkspaceGraphs,
+      params({ activeIdRef: { current: "c" }, active: ws("c", "code") }),
+    );
+    await settle();
+    await act(async () => h.result.indexProject("c"));
+    await settle();
+    expect(h.result.graph.nodes.map((n) => n.id)).toEqual(["rescanned"]);
+    expect(h.result.graphLoading).toBe(false);
+  });
+
+  it("shows why the graph failed to load after an index", async () => {
+    jarvis.rescan.mockResolvedValue({ nodes: [], edges: [], failed: "busy" });
+    const h = renderHook(
+      useWorkspaceGraphs,
+      params({ activeIdRef: { current: "c" }, active: ws("c", "code") }),
+    );
+    await settle();
+    await act(async () => h.result.indexProject("c"));
+    await settle();
+    expect(h.result.graph.failed).toBe("busy");
+    expect(h.result.graphLoading).toBe(false);
+    expect(h.result.cardGraphs.get("c")?.failed).toBe("busy");
+  });
+
   it("loads a card graph per workspace on the command center", async () => {
     const list = [ws("v", "vault"), ws("c", "code")];
     const h = renderHook(

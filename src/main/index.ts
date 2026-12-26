@@ -395,6 +395,7 @@ app.whenReady().then(async () => {
     if (!ws) return { nodes: [], edges: [] };
     // re-probe: a source can appear after boot (`/graphify .` or `gitnexus
     // analyze` run in the workspace's own terminal), and refresh is how you say so
+    const oldSourceId = ws.sourceId;
     ws.sourceId = await resolveSourceId(ws);
     void dropSnapshot(id);
     const g = await loadGraph(ws);
@@ -402,6 +403,9 @@ app.whenReady().then(async () => {
     if (g.failed) graphs.delete(id);
     else graphs.set(id, Promise.resolve(g));
     symbolGraphs.delete(id);
+    // the renderer holds a copy of the list, and the registry reload compares
+    // against this one, so it reports no difference for a source set here
+    if (ws.sourceId !== oldSourceId) send("workspaces-changed", undefined);
     return g;
   });
 
