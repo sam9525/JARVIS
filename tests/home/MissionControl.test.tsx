@@ -9,6 +9,7 @@ vi.mock("../../src/renderer/graph/MiniGraph", () => ({ default: () => null }));
 import { renderToStaticMarkup } from "react-dom/server";
 import MissionControl from "../../src/renderer/home/MissionControl";
 import MiniGraph from "../../src/renderer/graph/MiniGraph";
+import EmptyGraph from "../../src/renderer/graph/EmptyGraph";
 import { emptyState } from "../../src/renderer/session/highlight-store";
 import { defaultSettings } from "../../src/shared/types";
 import type {
@@ -208,6 +209,24 @@ describe("MissionControl", () => {
       />,
     );
     expect(screen.byTestId("index-button").text).toBe("Index with GitNexus");
+  });
+
+  it.each([
+    ["gitnexus", true],
+    ["unknown", false],
+  ])("tells an empty %s card whether an index exists", (sourceId, indexed) => {
+    render(
+      <MissionControl
+        {...(props({
+          workspaces: [{ ...workspaces[1], sourceId }],
+          graphs: new Map<string, VaultGraph>([
+            ["w2", { nodes: [], edges: [] }],
+          ]),
+        }) as any)}
+      />,
+    );
+    const empty = walk(currentTree, (n) => n.type === EmptyGraph);
+    expect(empty.props.indexed).toBe(indexed);
   });
 
   it("shows no index button while a graph is still loading", () => {

@@ -154,4 +154,32 @@ describe("App: workspaces-changed", () => {
     await act(async () => changed?.());
     expect(rail().dataset.home).toBe("true");
   });
+
+  it("says the index is empty once the open project has one", async () => {
+    workspaceList = [{ ...REPO, sourceId: "unknown" }];
+    await act(async () => root.render(<App />));
+    await act(async () =>
+      (container.querySelector("button") as HTMLButtonElement).click(),
+    );
+    expect(container.textContent).toContain("No GitNexus index");
+
+    workspaceList = [REPO];
+    await act(async () => changed?.());
+    expect(container.textContent).toContain("Index is empty");
+
+    workspaceList = [{ ...REPO, sourceId: "graphify" }];
+    await act(async () => changed?.());
+    expect(container.querySelector('[data-testid="empty-graph"]')).toBeNull();
+  });
+
+  it("speaks of symbols for an empty symbol graph", async () => {
+    (window as any).jarvis.getSettings = () =>
+      Promise.resolve({ ...defaultSettings(), codeGraphLevel: "symbol" });
+    workspaceList = [REPO];
+    await act(async () => root.render(<App />));
+    await act(async () =>
+      (container.querySelector("button") as HTMLButtonElement).click(),
+    );
+    expect(container.textContent).toContain("No symbols in the index");
+  });
 });

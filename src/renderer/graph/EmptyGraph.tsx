@@ -16,6 +16,8 @@ type EmptyGraphProps = {
   state: IndexState;
   error?: string;
   onIndex: () => void;
+  indexed: boolean;
+  symbols?: boolean; // the symbol view is showing
   compact?: boolean; // sized for a 220×150 mission-control card
   // the graph's `failed` reason: the index exists but could not be read, so
   // indexing again is the wrong advice and the button is not offered
@@ -28,15 +30,19 @@ const BUTTON_TEXT: Record<IndexState, string> = {
   error: "index failed — retry",
 };
 
-// Shown wherever a code workspace's graph came back empty. A project that was
-// never analyzed gets the index button; a read that failed gets its reason.
+// Shown wherever a code workspace's graph came back empty. A never-analyzed
+// project, an index that holds nothing and a failed read each get their own
+// text, so that an existing index is never reported as missing.
 export default function EmptyGraph({
   state,
   error,
   onIndex,
+  indexed,
+  symbols = false,
   compact = false,
   failed,
 }: EmptyGraphProps) {
+  const emptyIndexText = symbols ? "No symbols in the index" : "Index is empty";
   return (
     <div
       data-testid="empty-graph"
@@ -50,7 +56,7 @@ export default function EmptyGraph({
           "text-ink-dim " + (compact ? "text-[10px]" : "text-[12.5px]")
         }
       >
-        {failed ?? "No GitNexus index"}
+        {failed ?? (indexed ? emptyIndexText : "No GitNexus index")}
       </span>
       {!failed && (
         <button

@@ -303,6 +303,24 @@ describe("Ring", () => {
     expect(graph3d).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["gitnexus", "Index is empty"],
+    ["unknown", "No GitNexus index"],
+  ])("words an empty %s centre graph", (sourceId, message) => {
+    render(
+      <Ring
+        {...(props({
+          workspaces: [ws("w2", "code", sourceId)],
+          graphs: new Map<string, VaultGraph>([
+            ["w2", { nodes: [], edges: [] }],
+          ]),
+        }) as any)}
+      />,
+    );
+    settle();
+    expect(byTestId("empty-graph")!.textContent).toContain(message);
+  });
+
   it("renders nothing in the centre while the graph is still loading", () => {
     render(<Ring {...(props({ graphs: new Map() }) as any)} />);
     settle();

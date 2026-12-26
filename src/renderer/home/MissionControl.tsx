@@ -220,6 +220,7 @@ export default function MissionControl({
                       state={idx?.state ?? "idle"}
                       error={idx?.error}
                       failed={g?.failed}
+                      indexed={ws.sourceId === "gitnexus"}
                       onIndex={() => onIndex(ws.id)}
                       compact
                     />

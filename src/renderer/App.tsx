@@ -1860,6 +1860,9 @@ export default function App() {
   );
 
   const domains = useMemo(() => domainsOf(graph), [graph]);
+  // `active` is a copy from when the project was opened; its source can change
+  // afterwards, when the project gets indexed
+  const activeEntry = workspaces.find((w) => w.id === active?.id) ?? active;
   // the open workspace's identity hue — the same one Fleet paints its cluster
   // with, so a project looks like itself in both places
   const activeHue = useMemo(
@@ -2215,7 +2218,8 @@ export default function App() {
                   />
                 )}
                 {active &&
-                  canIndex(active) &&
+                  activeEntry &&
+                  canIndex(activeEntry) &&
                   !graphLoading &&
                   graph.nodes.length === 0 && (
                     <div className="absolute inset-0 z-10 flex items-center justify-center">
@@ -2223,6 +2227,8 @@ export default function App() {
                         state={indexing[active.id]?.state ?? "idle"}
                         error={indexing[active.id]?.error}
                         failed={graph.failed}
+                        indexed={activeEntry.sourceId === "gitnexus"}
+                        symbols={settings.codeGraphLevel === "symbol"}
                         onIndex={() => graphs.indexProject(active.id)}
                       />
                     </div>

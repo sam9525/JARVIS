@@ -316,6 +316,7 @@ export default function Ring({
                 state={idx?.state ?? "idle"}
                 error={idx?.error}
                 failed={raw?.failed}
+                indexed={settledWs.sourceId === "gitnexus"}
                 onIndex={() => onIndex(settledWs.id)}
               />
             </div>

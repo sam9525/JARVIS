@@ -72,7 +72,7 @@ function button() {
 describe("EmptyGraph", () => {
   it("offers to index when idle, and fires onIndex", () => {
     const onIndex = vi.fn();
-    render(<EmptyGraph state="idle" onIndex={onIndex} />);
+    render(<EmptyGraph state="idle" indexed={false} onIndex={onIndex} />);
     expect(button().text).toBe("Index with GitNexus");
     expect(button().props.disabled).toBe(false);
     button().props.onClick({ stopPropagation: () => {} });
@@ -80,7 +80,7 @@ describe("EmptyGraph", () => {
   });
 
   it("disables the button while indexing", () => {
-    render(<EmptyGraph state="running" onIndex={() => {}} />);
+    render(<EmptyGraph state="running" indexed={false} onIndex={() => {}} />);
     expect(button().text).toBe("indexing…");
     expect(button().props.disabled).toBe(true);
   });
@@ -90,6 +90,7 @@ describe("EmptyGraph", () => {
       <EmptyGraph
         state="error"
         error="gitnexus not found"
+        indexed={false}
         onIndex={() => {}}
       />,
     );
@@ -103,6 +104,7 @@ describe("EmptyGraph", () => {
       <EmptyGraph
         state="idle"
         failed="GitNexus index busy, refresh"
+        indexed={false}
         onIndex={() => {}}
       />,
     );
@@ -114,8 +116,43 @@ describe("EmptyGraph", () => {
     // the mission-control card is itself clickable; indexing must not also
     // navigate away from the fleet view
     const stopPropagation = vi.fn();
-    render(<EmptyGraph state="idle" onIndex={() => {}} />);
+    render(<EmptyGraph state="idle" indexed={false} onIndex={() => {}} />);
     button().props.onClick({ stopPropagation });
     expect(stopPropagation).toHaveBeenCalled();
+  });
+
+  it("calls an existing index empty and still offers to index", () => {
+    render(<EmptyGraph state="idle" indexed onIndex={() => {}} />);
+    expect(text(currentTree)).toContain("Index is empty");
+    expect(button().text).toBe("Index with GitNexus");
+  });
+
+  it("says there is no index for a project never analyzed", () => {
+    render(<EmptyGraph state="idle" indexed={false} onIndex={() => {}} />);
+    expect(text(currentTree)).toContain("No GitNexus index");
+  });
+
+  it("shows the failed reason over the empty-index text", () => {
+    render(
+      <EmptyGraph
+        state="idle"
+        indexed
+        failed="GitNexus index busy, refresh"
+        onIndex={() => {}}
+      />,
+    );
+    expect(text(currentTree)).toBe("GitNexus index busy, refresh");
+  });
+
+  it("speaks of symbols when the symbol view is showing", () => {
+    render(<EmptyGraph state="idle" indexed symbols onIndex={() => {}} />);
+    expect(text(currentTree)).toContain("No symbols in the index");
+  });
+
+  it("says there is no index in the symbol view without one", () => {
+    render(
+      <EmptyGraph state="idle" indexed={false} symbols onIndex={() => {}} />,
+    );
+    expect(text(currentTree)).toContain("No GitNexus index");
   });
 });
