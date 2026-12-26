@@ -242,6 +242,8 @@ describe("summarizeQuestion yes/no buttons", () => {
     "Does this match what you meant?",
     "Does `a, or b` work?",
     "Should I start with both changes: the wait, and the daily report?",
+    "Would you like me to push?",
+    "Can I push?",
   ])("keeps yes and no for %s", async (question) => {
     expect(await replies(question)).toEqual(["yes", "no"]);
   });
@@ -270,6 +272,13 @@ describe("summarizeQuestion yes/no buttons", () => {
     "Do you know what broke it?",
     "Do you want this, and should I push?",
     "Do you want this - which one is it?",
+    "Can you paste the error output?",
+    "Could you tell me the port?",
+    "Can you confirm which port it uses?",
+    "Do you remember which one failed?",
+    "Can you tell me in which file it lives?",
+    "Do you want this? Also tell me what name to use.",
+    "Tell me if you want A. Tell me which port to use.",
   ])("drops yes and no for %s", async (question) => {
     expect(await replies(question)).toEqual([]);
   });

@@ -204,23 +204,29 @@ export function textQuestionPrompt(p: AskPrompt, s: Summary): AskPrompt {
 const YES_NO_OPENER =
   "(?:want|shall|should|do|does|did|is|are|was|were|may|can|could|would|will|have|has)\\b";
 const QUESTION_WORD = "(?:what|which|how|who|why|where|when)\\b";
-const OPENS_YES_NO = new RegExp(`^${YES_NO_OPENER}`, "i");
+// "Can you paste …" asks the user to supply something, so "yes" answers nothing.
+const OPENS_YES_NO = new RegExp(
+  `^(?!(?:can|could|will|would) you\\b(?! like\\b))${YES_NO_OPENER}`,
+  "i",
+);
 const TELLS_IF = /^tell me (?:if|whether)\b/i;
 const OPEN_OR_CHOICE = new RegExp(
-  `(?:^|[,:;]\\s+|\\s[-–—]\\s+|\\b(?:and|or|tell me|say|know|explain|describe)\\s+)${QUESTION_WORD}` +
+  `(?:^|[,:;]\\s+|\\s[-–—]\\s+|\\b(?:and|or|in|for|tell me|say|know|explain|describe|confirm|check|remember|decide|clarify|specify)\\s+)${QUESTION_WORD}` +
     `|,\\s*or\\b|\\bor\\s+${YES_NO_OPENER}|,\\s*and\\s+${YES_NO_OPENER}`,
   "i",
 );
+const ASKS_FOR_DETAIL = new RegExp(`\\btell me ${QUESTION_WORD}`, "i");
 const LEADING_LABEL = /^\*\*[^*]+\*\*\s*[-–—:]\s*/;
 
-/** Whether "yes" or "no" alone answers the question: at most one ask, opening
- * as yes/no (or a "tell me if"), with no question word opening a part of it and
- * no ", or", ", and should" or "or should" joining a second one. A plain "or"
- * passes. */
+/** Whether the question reads as yes/no: at most one ask, opening as yes/no (or
+ * a "tell me if"), with no question word opening a part of it, no "tell me
+ * which" request and no ", or", ", and should" or "or should" joining a second
+ * one. A plain "or" passes. */
 function isYesNoQuestion(question: string): boolean {
   const sentences = question.split("\n").flatMap(sentencesOf);
   const asks = sentences.filter((s) => ASKS.test(s));
-  if (asks.length > 1) return false;
+  if (asks.length > 1 || sentences.some((s) => ASKS_FOR_DETAIL.test(s)))
+    return false;
   const opens = asks.length === 1 ? OPENS_YES_NO : TELLS_IF;
   return (asks.length === 1 ? asks : sentences).some((sentence) => {
     const text = sentence
