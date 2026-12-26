@@ -368,6 +368,24 @@ describe("summarizeQuestion failures and prompt", () => {
     expect(stdin).not.toContain("Include the facts needed to choose.");
   });
 
+  it("the prompt asks for yes and no, and one entry per parsed option", async () => {
+    const YES_NO_LINE =
+      "For a yes/no question, return exactly two options, with the replies yes and no.";
+    const PER_OPTION_LINE =
+      "Ask about these options, and return exactly one entry for each, in this order.";
+    const promptFor = async (parsed: typeof parsedAB | typeof noOptions) => {
+      const run = vi.fn().mockResolvedValue("x");
+      await summarizeQuestion("r", parsed, run);
+      return run.mock.calls[0][0] as string;
+    };
+    const withOptions = await promptFor(parsedAB);
+    const without = await promptFor(noOptions);
+    expect(withOptions).toContain(YES_NO_LINE);
+    expect(without).toContain(YES_NO_LINE);
+    expect(withOptions).toContain(PER_OPTION_LINE);
+    expect(without).not.toContain(PER_OPTION_LINE);
+  });
+
   it("passes a 20000 ms timeout", async () => {
     const run = vi.fn().mockResolvedValue("x");
     await summarizeQuestion("r", noOptions, run);

@@ -118,6 +118,7 @@ function buildPrompt(reply: string, parsed: ParsedQuestion): string {
     "",
     'Return only JSON of the form {"question": string, "summary": string, "options": [{"label": string, "reply": string}]}, with no other text.',
     "reply is the exact word or letter the reply tells the reader to type, copied from the reply.",
+    "For a yes/no question, return exactly two options, with the replies yes and no.",
     "",
     "Question the parser picked:",
     parsed.question,
@@ -127,6 +128,7 @@ function buildPrompt(reply: string, parsed: ParsedQuestion): string {
       "",
       "Option labels:",
       ...parsed.options.map((o, i) => `${i + 1}. ${o.label}`),
+      "Ask about these options, and return exactly one entry for each, in this order.",
     );
   }
   lines.push("", "Reply:", reply.slice(-MAX_REPLY_CHARS));
