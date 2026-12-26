@@ -551,8 +551,9 @@ To-do task: <task line>
 New project: this repo has no commit yet. Before the spec, write the brief
 below to README.md, add a .gitignore that lists .claude/settings.local.json,
 commit both (and CLAUDE.md and AGENTS.md when present) on this branch, then create
-and switch to develop. Then run the pipeline from step 1, with the brief as
-the request.
+and switch to develop. Next, run \`gitnexus analyze --index-only\`; if it fails,
+say so and go on. Then run the pipeline from step 1, with the brief as the
+request.
 Brief: <the agreed brief>
 \`\`\`
 
