@@ -180,7 +180,7 @@ export default function TerminalPanel({
   onOpenDoc?: (id: string, kind: DocKind, line?: number) => void;
   // opens the Git panel on a commit or the working changes of this session
   onOpenGit?: (target: GitTarget) => void;
-  // the inbox detail box's saved size; absent means the default width and auto height
+  // the inbox detail box's saved width and maximum height; absent means the default width with no maximum
   messageBoxSize?: MessageBoxSize;
   onMessageBoxResize?: (size: MessageBoxSize) => void;
 }) {
@@ -281,9 +281,7 @@ export default function TerminalPanel({
     el.style.left = `${box.left}px`;
     el.style.top = `${box.top}px`;
     el.style.width = `${box.width}px`;
-    el.style.maxHeight = `${box.maxHeight}px`;
-    if (box.height === undefined) el.style.removeProperty("height");
-    else el.style.height = `${box.height}px`;
+    el.style.maxHeight = `${box.height ?? box.maxHeight}px`;
     boxRef.current = box;
     sideRef.current = box.side;
     el.dataset.side = box.side;
@@ -304,16 +302,29 @@ export default function TerminalPanel({
     ...(box?.offsetY ? { offsetY: box.offsetY } : {}),
   });
 
-  const sizeOf = (box: ReturnType<typeof detailBox>): MessageBoxSize => ({
-    width: box.width,
-    ...(box.height === undefined ? {} : { height: box.height }),
-    ...offsetsOf(box),
-  });
+  const sizeOf = (
+    box: ReturnType<typeof detailBox>,
+    height: number | undefined,
+  ): MessageBoxSize => {
+    const stored = messageBoxSize?.height;
+    // box.height is clamped to the current window, so it alone could lower the maximum
+    const nextHeight =
+      box.height === undefined
+        ? undefined
+        : stored !== undefined && height !== undefined && height >= stored
+          ? Math.max(stored, box.height)
+          : box.height;
+    return {
+      width: box.width,
+      ...(nextHeight === undefined ? {} : { height: nextHeight }),
+      ...offsetsOf(box),
+    };
+  };
 
   const renderedSize = (el: HTMLElement): MessageBoxSize => ({
     width: el.offsetWidth,
     ...(messageBoxSize?.height !== undefined
-      ? { height: el.offsetHeight }
+      ? { height: messageBoxSize.height }
       : {}),
     ...offsetsOf(boxRef.current),
   });
@@ -398,7 +409,7 @@ export default function TerminalPanel({
     if (!drag.moved) return;
     const box = boxFor(drag.size, drag.side);
     applyBox(el, box);
-    saveIfChanged(sizeOf(box), drag.start);
+    saveIfChanged(sizeOf(box, drag.size.height), drag.start);
   };
 
   const onGripCancel = () => {
@@ -419,12 +430,10 @@ export default function TerminalPanel({
       return;
     e.preventDefault();
     const rendered = renderedSize(el);
-    const box = boxFor(
-      stepSize(rendered, e.key, sideRef.current, el.offsetHeight),
-      sideRef.current,
-    );
+    const next = stepSize(rendered, e.key, sideRef.current, el.offsetHeight);
+    const box = boxFor(next, sideRef.current);
     applyBox(el, box);
-    saveIfChanged(sizeOf(box), rendered);
+    saveIfChanged(sizeOf(box, next.height), rendered);
   };
 
   useEffect(() => {
