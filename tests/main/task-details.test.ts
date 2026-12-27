@@ -235,6 +235,42 @@ describe("createTaskDetails", () => {
     });
   });
 
+  it("refuses words that start one task and are the title of another", async () => {
+    const ws = makeWs();
+    const h = setup(ws, [
+      makeTodo("Dark mode for the settings page", {
+        title: "Settings colours",
+      }),
+      makeTodo("Add it to the viewer", { title: "Dark mode" }),
+    ]);
+    expect(await h.queue.request(ws, "dark  Mode")).toEqual({
+      ok: false,
+      error: '"dark Mode" fits two tasks; use more of the text',
+    });
+    await flush();
+    expect(h.opened).toEqual([]);
+
+    expect(
+      await h.queue.request(ws, "Dark mode for the settings page"),
+    ).toMatchObject({ ok: true, text: "Dark mode for the settings page" });
+    expect(await h.queue.request(ws, "Add it to the viewer")).toMatchObject({
+      ok: true,
+      text: "Add it to the viewer",
+    });
+  });
+
+  it("takes a task whose own title starts its text", async () => {
+    const ws = makeWs();
+    const h = setup(ws, [
+      makeTodo("Dark mode for the settings page", { title: "Dark mode" }),
+      makeTodo("Add it to the viewer", { title: "Dark mode", done: true }),
+    ]);
+    expect(await h.queue.request(ws, "Dark mode")).toMatchObject({
+      ok: true,
+      text: "Dark mode for the settings page",
+    });
+  });
+
   it("saves the answer, then closes, and tells nobody", async () => {
     const ws = makeWs();
     const h = setup(ws, [

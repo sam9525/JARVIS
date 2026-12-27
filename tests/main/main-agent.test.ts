@@ -1237,7 +1237,7 @@ describe("AGENT_GUIDE gives every build its own tab", () => {
     expect(flat).toContain("goes out the same way, with that `agent` too.");
     expect(flat).not.toContain("thread gets a fresh `jarvis_launch`");
     expect(flat).toContain(
-      "This is an exception to the rule that main is never resumed for a code change, because a conversation can only be resumed in the folder it ran in.",
+      "This and a thread whose tab is `main` are exceptions to the rule that main is never resumed for a code change, because a conversation can only be resumed in the folder it ran in.",
     );
   });
 
@@ -1256,6 +1256,10 @@ describe("AGENT_GUIDE gives every build its own tab", () => {
       "call `jarvis_todo_details` with the workspace and the start of the task's text",
     );
     expect(flat).toContain('starts with "Task details failed:"');
+    expect(flat).toContain(
+      "it keeps the user's words. Do not ask for the details again.",
+    );
+    expect(flat).not.toContain("Send nothing again");
   });
 });
 
@@ -1351,7 +1355,14 @@ describe("AGENT_GUIDE start order", () => {
     expect(split).toBeDefined();
     const mark = split?.indexOf("Then mark every task line left `- [/]`") ?? -1;
     expect(mark).toBeGreaterThan(split?.indexOf("matched by its title") ?? -1);
-    expect(split).toContain("Leave out a task that is gone from `TODO.md`.");
+    for (const needle of [
+      "Leave out a task that is done or gone, and one that is `- [/]` in `TODO.md` while the message still has it as `- [ ]`: it was started on its own meanwhile.",
+      "A task the message itself carries as `- [/]` stays in.",
+      "A spec with no task left is not sent, and no `After:` line is written for its label.",
+      "When no spec is left, say so in one sentence.",
+    ]) {
+      expect(split).toContain(needle);
+    }
     expect(split).not.toContain("followUp: true");
 
     const afterSend = paragraphs.find((p) =>

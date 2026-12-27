@@ -1,6 +1,7 @@
 import { parseDetailsAnswer } from "./details-answer";
 import { detailsPrompt } from "./details-prompt";
 import { matchTask } from "./match-task";
+import { cleanText, normalizeTaskText } from "../shared/task-text";
 import type { ProposalChart, Todo, TurnEnd, Workspace } from "../shared/types";
 
 export const DETAILS_TIMEOUT_MS = 10 * 60 * 1000;
@@ -93,6 +94,25 @@ function createRunning(ws: Workspace, text: string): Running {
     exited: false,
     wake: null,
   };
+}
+
+/** matchTask reads text before titles, so a bare title can land on another task
+ * whose text starts with the same words. */
+function isAnotherTasksTitle(
+  given: string,
+  matchedText: string,
+  todos: Todo[],
+): boolean {
+  const needle = normalizeTaskText(given);
+  const matched = normalizeTaskText(matchedText);
+  if (needle === matched || !matched.startsWith(needle)) return false;
+  return todos.some(
+    (t) =>
+      !t.done &&
+      t.title !== null &&
+      normalizeTaskText(t.title) === needle &&
+      normalizeTaskText(t.text) !== matched,
+  );
 }
 
 export function createTaskDetails(deps: TaskDetailsDeps): {
@@ -349,6 +369,13 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
       }
       const matched = matchTask(task, todos);
       if (!matched.ok) return matched;
+      const given = cleanText(String(task));
+      if (isAnotherTasksTitle(given, matched.text, todos)) {
+        return {
+          ok: false,
+          error: `"${given}" fits two tasks; use more of the text`,
+        };
+      }
 
       const found = todos.find((t) => !t.done && t.text === matched.text);
       if (found?.working) {

@@ -4152,6 +4152,35 @@ describe("review peers in the fleet", () => {
     expect(writes).toEqual([]);
   });
 
+  it("a send with no session named skips the peer beside main", async () => {
+    const { orch, writes } = setup({
+      sessions: [mainOf("d:/aero"), peer],
+    });
+    const out = await orch.send("AeroGraph", "hi", { followUp: true });
+    expect(out.ok).toBe(true);
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.every(([key]) => key === "d:/aero")).toBe(true);
+  });
+
+  it("names only the sessions a send can reach when several are live", async () => {
+    const { orch } = setup({
+      sessions: [mainOf("d:/aero"), worktreeOf("d:/aero", "1"), peer],
+    });
+    expect(await orch.send("AeroGraph", "hi")).toEqual({
+      ok: false,
+      error: "AeroGraph has several sessions — pass session: main, 1",
+    });
+  });
+
+  it("refuses a send with none named when only peers are live", async () => {
+    const { orch, writes } = setup({ sessions: [peer] });
+    expect(await orch.send("AeroGraph", "hi")).toEqual({
+      ok: false,
+      error: "AeroGraph has only helper tabs open — launch a session first",
+    });
+    expect(writes).toEqual([]);
+  });
+
   it("jarvis_list marks a peer's row with its opener", () => {
     const { orch } = setup({ sessions: [mainOf("d:/aero"), peer] });
     const rows = orch.list().filter((r) => r.name === "AeroGraph");

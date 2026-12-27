@@ -1639,8 +1639,9 @@ app.whenReady().then(async () => {
           parsed.todos,
           workspaces,
           (id) =>
-            sessions.forWorkspace(id).filter((s) => ptyManager.has(s.key))
-              .length,
+            sessions
+              .forWorkspace(id)
+              .filter((s) => !s.peerOf && ptyManager.has(s.key)).length,
           closedSessions,
           Date.now(),
         );
@@ -2070,33 +2071,39 @@ app.whenReady().then(async () => {
     // a killed pty reports no exit, so its menu would stay open under the key
     orchestrator.resumeMenuEnded(key);
     const info = sessions.remove(key);
-    resumedWith.delete(key);
-    readyGate.forget(key);
-    startWait.forget(key);
-    antigravityTerminal.forget(key);
-    codexResumes.delete(key);
-    stopFeed(key);
-    // a parent's peers are judged against its HEAD, so they close before its
-    // worktree goes
-    await peerHost.gone(key);
-    // before the kill, which frees the key at once and then waits: a relaunch
-    // on the same key meanwhile keeps its own clock
-    activityClock.forget(key);
-    const killed = await ptyManager.kill(key);
-    // a crashed session has nothing to kill, and this is what ends its tab
-    pushStatus(status.ptyExited(key, Date.now(), 0));
-    pushPipelines(pipelines.forget(key));
-    if (killed) send("pty-exit", key, 0);
-    if (!info) {
-      await peerHost.settleClose(key, false);
-      return { ok: killed };
+    try {
+      resumedWith.delete(key);
+      readyGate.forget(key);
+      startWait.forget(key);
+      antigravityTerminal.forget(key);
+      codexResumes.delete(key);
+      stopFeed(key);
+      // a parent's peers are judged against its HEAD, so they close before its
+      // worktree goes
+      await peerHost.gone(key);
+      // before the kill, which frees the key at once and then waits: a relaunch
+      // on the same key meanwhile keeps its own clock
+      activityClock.forget(key);
+      const killed = await ptyManager.kill(key);
+      // a crashed session has nothing to kill, and this is what ends its tab
+      pushStatus(status.ptyExited(key, Date.now(), 0));
+      pushPipelines(pipelines.forget(key));
+      if (killed) send("pty-exit", key, 0);
+      if (!info) {
+        await peerHost.settleClose(key, false);
+        return { ok: killed };
+      }
+      const closed = await dropSessionWorktree(info, target);
+      const branchKept = await peerHost.settleClose(key, closed.removed);
+      return branchKept
+        ? { ...closed.result, kept: branchKept }
+        : closed.result;
+    } finally {
+      // last, so the next details tab never opens on a key or folder this close
+      // still holds; a second close of the same key has no info and must not
+      // speak for the first one, which may still be running
+      if (info) taskDetails.gone(key);
     }
-    const closed = await dropSessionWorktree(info, target);
-    const branchKept = await peerHost.settleClose(key, closed.removed);
-    // last, so the next details tab never opens on a key or folder this close
-    // still holds
-    taskDetails.gone(key);
-    return branchKept ? { ...closed.result, kept: branchKept } : closed.result;
   }
 
   // A closed session's worktree goes only when nothing would be lost against

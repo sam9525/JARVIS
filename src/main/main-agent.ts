@@ -147,7 +147,8 @@ sentence naming the workspace and the tab, and never resend on your own. When
 it comes from the vault workspace, follow Note lookup instead.
 
 A finish that starts with "Task details failed:" is said in one sentence: the
-task and the reason, and that it keeps the user's words. Send nothing again.
+task and the reason, and that it keeps the user's words. Do not ask for the
+details again.
 
 A finish with \`ended: "background"\` comes from a turn that still waits on
 background work. Say what it reports or asks, and that work is still running.
@@ -300,7 +301,11 @@ nothing started.
 When a finish message starts with \`Split into\`, first match its task lines to
 \`TODO.md\`. A task line whose text is no longer there got its details meanwhile:
 it is matched by its title, and the prompt carries the line as \`TODO.md\` has it
-now. Leave out a task that is gone from \`TODO.md\`. Then mark every task line
+now. Leave out a task that is done or gone, and one that is \`- [/]\` in \`TODO.md\`
+while the message still has it as \`- [ ]\`: it was started on its own meanwhile.
+A task the message itself carries as \`- [/]\` stays in. A spec with no task left
+is not sent, and no \`After:\` line is written for its label. When no spec is
+left, say so in one sentence. Then mark every task line
 left \`- [/]\` in \`TODO.md\` with Edit, unless it already is, and call
 \`jarvis_todos\` (fixing anything in \`malformed\`). If the session that split
 is not main, close it with \`jarvis_close\` first; if that is refused, go on.
@@ -516,9 +521,9 @@ name reopens that tab's kept worktree. A thread whose tab is already live in
 
 An owner label written \`title: ...\` or \`id: ...\` is not a tab. Launch that
 thread with \`label: "main"\` (the workspace's own folder, no worktree) and the
-same \`/resume <session id>\` prompt. This is an exception to the rule that main
-is never resumed for a code change, because a conversation can only be resumed
-in the folder it ran in. If \`main\` is live, skip the thread and say so.
+same \`/resume <session id>\` prompt. This and a thread whose tab is \`main\`
+are exceptions to the rule that main is never resumed for a code change, because
+a conversation can only be resumed in the folder it ran in. If \`main\` is live, skip the thread and say so.
 
 A Claude thread with no session id is offered as "start fresh" and sent with
 \`jarvis_send\`, \`fresh: true\` and a one-word \`label\`, with the thread text as the

@@ -446,7 +446,8 @@ const TOOLS = [
         },
         task: {
           type: "string",
-          description: "The task's title or text, as written in the list",
+          description:
+            "The start of the task's text, as written in the list, without the title",
         },
       },
       required: ["workspace", "task"],

@@ -515,7 +515,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   const liveSessions = (ws: Workspace) =>
     deps.sessionsOf(ws.id).filter((s) => deps.hasPty(s.key));
 
-  // the named live session, else the only one; several and none named is a
+  // the named live session, else the only one that is no peer; several and none named is a
   // refusal, so a prompt never lands in a session the agent did not mean
   function pickSession(
     ws: Workspace,
@@ -537,13 +537,21 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         }
       );
     }
-    if (live.length > 1) {
+    // a peer answers only its opener, so it is never the session meant
+    const own = live.filter((s) => !s.peerOf);
+    if (own.length === 0) {
       return {
         ok: false,
-        error: `${ws.name} has several sessions — pass session: ${labels(live, ws)}`,
+        error: `${ws.name} has only helper tabs open — launch a session first`,
       };
     }
-    return live[0];
+    if (own.length > 1) {
+      return {
+        ok: false,
+        error: `${ws.name} has several sessions — pass session: ${labels(own, ws)}`,
+      };
+    }
+    return own[0];
   }
 
   const sessionKind = (key: string, workspaceId: string): StatusKind =>

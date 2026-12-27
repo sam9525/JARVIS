@@ -1482,6 +1482,9 @@ describe("mcp.mjs", () => {
         (t: any) => t.name === "jarvis_todo_details",
       );
       expect(tool.inputSchema.required).toEqual(["workspace", "task"]);
+      expect(tool.inputSchema.properties.task.description).toBe(
+        "The start of the task's text, as written in the list, without the title",
+      );
     });
 
     it("POSTs the workspace and task and says the details are being written", async () => {
