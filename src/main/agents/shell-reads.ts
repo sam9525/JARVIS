@@ -21,11 +21,18 @@ const SELECT_STRING = new Set(["select-string", "sls"]);
 const SELECT_STRING_PATH_PARAMS = new Set(
   "-path -literalpath -include -exclude -filter".split(" "),
 );
-const FOLDER_CHANGERS = new Set(["cd", "chdir", "pushd", "set-location", "sl"]);
+const FOLDER_CHANGERS = new Set([
+  "cd",
+  "chdir",
+  "pushd",
+  "push-location",
+  "set-location",
+  "sl",
+]);
 const FOLDER_POPPERS = new Set(["popd", "pop-location"]);
 const SHELLS = new Set(["powershell", "pwsh", "bash", "sh", "cmd"]);
 const COMMAND_FLAGS = new Set(["-command", "-c", "-lc", "/c"]);
-const REDIRECT = /^(?:2?>>?|&>|<<<)/;
+const REDIRECT = /^(?:[0-9*&]?>>?|<<<)/;
 const FOLDER_META = /[~$*?`]/;
 const READ_META = /[$*?`]/;
 
@@ -85,7 +92,8 @@ function tokenize(text: string): string[][] {
       quote = char;
       word += char;
     } else if (
-      char === "\\" &&
+      // bash continues a line with a backslash, PowerShell with a backtick
+      (char === "\\" || char === "`") &&
       (text[i + 1] === "\n" || (text[i + 1] === "\r" && text[i + 2] === "\n"))
     ) {
       endWord();
@@ -105,6 +113,14 @@ function tokenize(text: string): string[][] {
           if (stripTabs) line = line.replace(/^\t+/, "");
           if (line === end) break;
         }
+      }
+    } else if (char === ">") {
+      // The stream number stays with its sign; any other word ends here.
+      if (!/^[0-9*&]$/.test(word)) endWord();
+      word += char;
+      if (text[i + 1] === ">") {
+        word += ">";
+        i++;
       }
     } else if (char === "<" && text[i + 1] === "<") {
       endWord();
