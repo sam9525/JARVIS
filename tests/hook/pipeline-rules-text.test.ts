@@ -104,6 +104,8 @@ describe("pipeline rules file text", () => {
       "non-recursive",
       "below the worktree root",
       "check it holds nothing",
+      "Delete this plan's own build folder in .superpowers/sdd too",
+      "also delete the .gitignore there if git ignores it",
     ]) {
       expect(rules).toContain(text);
     }
@@ -140,7 +142,7 @@ describe("pipeline rules file text", () => {
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
       version: 10,
-      hash: "c38faf692712f25c685c7e5ba8cf2915622d385c926bb80530d3f731ce695591",
+      hash: "10c94bf5382e651b3ecbc3e38efbd6c0632d602618327f02ede26e4025cc9281",
     });
   });
 });
