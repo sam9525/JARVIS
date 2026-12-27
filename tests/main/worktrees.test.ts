@@ -11,6 +11,7 @@ import {
   freePeerBranch,
   headCommit,
   isGitRepo,
+  mergedWorktree,
   removeWorktreeIfDone,
   worktreeCheck,
   worktreeMerged,
@@ -365,16 +366,16 @@ describe("worktreeCheck", () => {
   });
 });
 
-describe("worktreeMerged", () => {
-  async function committedFeature(): Promise<string> {
-    const wt = await createWorktree(root, "1");
-    git(wt, "switch", "-q", "-c", "feature/x");
-    await fs.writeFile(path.join(wt, "b.txt"), "b");
-    git(wt, "add", "b.txt");
-    git(wt, "commit", "-m", "work");
-    return wt;
-  }
+async function committedFeature(): Promise<string> {
+  const wt = await createWorktree(root, "1");
+  git(wt, "switch", "-q", "-c", "feature/x");
+  await fs.writeFile(path.join(wt, "b.txt"), "b");
+  git(wt, "add", "b.txt");
+  git(wt, "commit", "-m", "work");
+  return wt;
+}
 
+describe("worktreeMerged", () => {
   it("is false for a fresh worktree", async () => {
     const wt = await createWorktree(root, "1");
     expect(await worktreeMerged(root, wt)).toBe(false);
@@ -417,6 +418,34 @@ describe("worktreeMerged", () => {
     expect(
       await worktreeMerged(root, path.join(root, ".worktrees", "gone")),
     ).toBe(false);
+  });
+});
+
+describe("mergedWorktree", () => {
+  it("is null when not merged or the folder is missing", async () => {
+    const wt = await committedFeature();
+    expect(await mergedWorktree(root, wt)).toBeNull();
+    expect(
+      await mergedWorktree(root, path.join(root, ".worktrees", "gone")),
+    ).toBeNull();
+  });
+
+  it("reports keeps null when merged and clean", async () => {
+    const wt = await committedFeature();
+    git(root, "merge", "--ff-only", "feature/x");
+    expect(await mergedWorktree(root, wt)).toEqual({ keeps: null });
+  });
+
+  it("reports the ignored folder that keeps a merged worktree", async () => {
+    await fs.writeFile(path.join(root, ".gitignore"), "docs/\n");
+    git(root, "add", ".gitignore");
+    git(root, "commit", "-m", "ignore docs");
+    const wt = await committedFeature();
+    git(root, "merge", "--ff-only", "feature/x");
+    await fs.mkdir(path.join(wt, "docs"));
+    await fs.writeFile(path.join(wt, "docs", "spec.md"), "approved");
+    const result = await mergedWorktree(root, wt);
+    expect(result?.keeps).toContain("docs");
   });
 });
 
