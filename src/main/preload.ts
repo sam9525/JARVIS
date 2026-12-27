@@ -21,7 +21,7 @@ import type { AskPrompt } from "./ask-mapper";
 import type { AskReplyResult } from "./ask-reply";
 import type { TtsOption } from "./tts";
 import type { PeerCompany } from "./peer-models-store";
-import type { ModelOption } from "./peer-model-lists";
+import type { PeerModelEntry } from "./peer-model-lists";
 import type { SlashCommand } from "./slash-commands";
 import type { TranscriptSummary } from "./transcript-list";
 import type { RunningSubagent } from "./subagent-watch";
@@ -205,10 +205,14 @@ const api = {
     ipcRenderer.invoke("pick-notes-dir"),
   clearNotesDir: (): Promise<string | null> =>
     ipcRenderer.invoke("clear-notes-dir"),
-  // the review peer's model per company: the live list plus the one in force
-  getPeerModels: (): Promise<
-    Record<PeerCompany, { list: ModelOption[]; chosen: string }>
-  > => ipcRenderer.invoke("get-peer-models"),
+  // the review peer's model per company: the first call answers from the saved
+  // lists so the page shows at once, the second fetches one company's list
+  getPeerModels: (): Promise<Record<PeerCompany, PeerModelEntry>> =>
+    ipcRenderer.invoke("get-peer-models"),
+  refreshPeerModel: (
+    company: PeerCompany,
+  ): Promise<PeerModelEntry | { error: string }> =>
+    ipcRenderer.invoke("refresh-peer-model", company),
   setPeerModel: (
     company: PeerCompany,
     model: string,

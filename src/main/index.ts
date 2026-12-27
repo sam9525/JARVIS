@@ -142,7 +142,7 @@ import {
 } from "./peer-models-store";
 import {
   antigravityModels,
-  chooseModel,
+  peerModelEntry,
   reviewModelFor,
   claudeModels,
   codexModels,
@@ -556,17 +556,24 @@ app.whenReady().then(async () => {
   });
   const peerCompanies: PeerCompany[] = ["claude", "antigravity", "codex"];
   ipcMain.handle("get-peer-models", async () => {
-    const saved = await readPeerModels(userData);
+    const choices = await readPeerModels(userData);
     const entries = await Promise.all(
       peerCompanies.map(async (company) => {
-        const list = await peerModelList.get(company);
+        const list = await peerModelList.saved(company);
         return [
           company,
-          { list, chosen: chooseModel(company, saved[company], list) },
+          peerModelEntry(company, choices[company], list),
         ] as const;
       }),
     );
     return Object.fromEntries(entries);
+  });
+  ipcMain.handle("refresh-peer-model", async (_e, company: PeerCompany) => {
+    if (!peerCompanies.includes(company)) return { error: "unknown company" };
+    const list = await peerModelList.refresh(company);
+    // Read after the fetch, so a model chosen while it runs is the one judged.
+    const choices = await readPeerModels(userData);
+    return peerModelEntry(company, choices[company], list);
   });
   ipcMain.handle(
     "set-peer-model",
@@ -582,6 +589,8 @@ app.whenReady().then(async () => {
       return {};
     },
   );
+  // Fetched at start, so settings opens on a current list.
+  for (const company of peerCompanies) void peerModelList.refresh(company);
 
   const tts = createTts({ fetch: globalThis.fetch });
   const edge = createEdgeTts({

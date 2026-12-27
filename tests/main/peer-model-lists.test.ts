@@ -6,6 +6,7 @@ import {
   antigravityModels,
   claudeModels,
   codexModels,
+  peerModelEntry,
   reviewModelFor,
 } from "../../src/main/peer-model-lists";
 
@@ -73,5 +74,32 @@ describe("reviewModelFor antigravity", () => {
     expect(
       await reviewModelFor("antigravity", "gemini-4-neon-high", async () => []),
     ).toBe("gemini-4-neon-high");
+  });
+});
+
+describe("peerModelEntry", () => {
+  const list = [{ id: "a", label: "A" }];
+
+  it("keeps a listed choice", () => {
+    expect(peerModelEntry("codex", "a", list)).toEqual({ list, chosen: "a" });
+  });
+
+  it("names a choice that left the list", () => {
+    expect(peerModelEntry("codex", "b", list)).toEqual({
+      list,
+      chosen: "gpt-6.2-sol",
+      gone: "b",
+    });
+  });
+
+  it("reports nothing gone without a choice", () => {
+    expect(peerModelEntry("codex", undefined, list)).toEqual({
+      list,
+      chosen: "gpt-6.2-sol",
+    });
+  });
+
+  it("keeps the choice while the list is empty", () => {
+    expect(peerModelEntry("codex", "b", [])).toEqual({ list: [], chosen: "b" });
   });
 });
