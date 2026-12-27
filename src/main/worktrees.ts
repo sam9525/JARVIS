@@ -55,7 +55,7 @@ async function succeeds(cwd: string, args: string[]): Promise<boolean> {
 /** The commit new worktrees start from and removal compares against, as a
  *  SHA resolved in the main folder: `develop` when that branch exists, else
  *  the main folder's `HEAD`. A SHA means the same thing from inside a worktree. */
-async function startPoint(root: string): Promise<string> {
+export async function startPoint(root: string): Promise<string> {
   try {
     return await git(root, ["rev-parse", "--verify", "refs/heads/develop"]);
   } catch {

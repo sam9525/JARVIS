@@ -39,7 +39,7 @@ function failure(
 
 // quotepath off keeps non-ASCII names literal; no optional locks so a read
 // never writes index.lock under a running agent
-function run(cwd: string, args: string[]): Promise<string> {
+export function run(cwd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       "git",
