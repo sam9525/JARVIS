@@ -146,6 +146,14 @@ describe("TerminalPanel inbox detail height", () => {
     expect(box.style.maxHeight).toBe("460px");
   });
 
+  it("a stored height below the window's room is the maximum", async () => {
+    await openDetail({ width: 340, height: 300 }, 120);
+    const box = must(
+      container.querySelector<HTMLElement>('[data-testid="inbox-detail"]'),
+    );
+    expect(box.style.maxHeight).toBe("300px");
+  });
+
   it("a width key press saves the stored maximum, not the window's", async () => {
     await openDetail({ width: 340, height: 906 }, 120);
     const grip = must(
