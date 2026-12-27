@@ -88,6 +88,8 @@ function tokenize(text: string): string[][] {
     if (quote) {
       word += char;
       if (char === quote) quote = "";
+    } else if (char === "#" && !word) {
+      while (i + 1 < text.length && text[i + 1] !== "\n") i++;
     } else if (char === '"' || char === "'") {
       quote = char;
       word += char;

@@ -179,6 +179,9 @@ describe("parseShellCommand", () => {
     ["Push-Location src; Get-Content a.ts", ["src/a.ts"]],
     ["Get-Content `\r\n  src/a.ts", ["src/a.ts"]],
     ["cat src/*.ts $F.ts", []],
+    ["cat a.ts # why b.ts", ["a.ts"]],
+    ["# don't stop\ncat a.ts\necho 'x'", ["a.ts"]],
+    ["cat a#b.ts", ["a#b.ts"]],
     ['cat "src/my file.ts"', ["src/my file.ts"]],
   ])("reads of %j", (command, reads) => {
     expect(parseShellCommand(command).reads).toEqual(reads);
