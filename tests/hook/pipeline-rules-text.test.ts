@@ -169,7 +169,10 @@ describe("pipeline rules file text", () => {
       "neither CLAUDE.md nor AGENTS.md holds anything besides the GitNexus section",
       "Run init-project with the approved spec as the Tech Spec",
       "name the spec's path, relative to the repo, in the Tech Spec section, saying it is in the main folder",
+      "in place of docs/tech-spec.md",
+      "Create CLAUDE.md or merge into it without asking",
       "keep any GitNexus section unchanged",
+      "Skip the skill's GitNexus, first commit and develop steps",
       "Commit only the files it wrote or changed, on develop, with git add -f for CLAUDE.md and AGENTS.md",
       "If the skill is missing, say so in one line and go on.",
     ])
