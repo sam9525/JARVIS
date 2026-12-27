@@ -150,6 +150,10 @@ import {
 } from "./peer-model-lists";
 import { createModelListCache } from "./model-list-cache";
 import {
+  readPeerModelLists,
+  writePeerModelLists,
+} from "./peer-model-lists-store";
+import {
   hasTranscript,
   latestNotes,
   pullNotes,
@@ -546,7 +550,10 @@ app.whenReady().then(async () => {
       : company === "codex"
         ? codexModels(os.homedir())
         : antigravityModels(runAntigravityModels);
-  const peerModelList = createModelListCache(loadPeerModelList);
+  const peerModelList = createModelListCache(loadPeerModelList, {
+    read: () => readPeerModelLists(userData),
+    write: (lists) => writePeerModelLists(userData, lists),
+  });
   const peerCompanies: PeerCompany[] = ["claude", "antigravity", "codex"];
   ipcMain.handle("get-peer-models", async () => {
     const saved = await readPeerModels(userData);
