@@ -250,6 +250,16 @@ export function createChartStore(
       tasks.map((task) => [normalizeTaskText(task.text), task]),
     );
 
+    const groupRankByKey = new Map<string, number>();
+    groups.forEach((group, idx) => {
+      groupRankByKey.set(group.label.toLowerCase(), idx);
+    });
+    const rankOf = (norm: string): number => {
+      const group = taskByNorm.get(norm)?.group;
+      if (group === null || group === undefined) return groups.length;
+      return groupRankByKey.get(group.toLowerCase()) ?? groups.length;
+    };
+
     if (keptIndex >= 0) {
       const updated: ChartTask = {
         text,
@@ -271,6 +281,19 @@ export function createChartStore(
           break;
         }
       }
+      // A task it waits for in a later group, or in none, would come after it.
+      const targetRank = groupRankByKey.get(targetGroup?.toLowerCase() ?? "");
+      if (
+        targetRank !== undefined &&
+        links.some(
+          (link) =>
+            link.kind === "waits" &&
+            normalizeTaskText(link.to) === newNorm &&
+            rankOf(normalizeTaskText(link.from)) > targetRank,
+        )
+      ) {
+        targetGroup = null;
+      }
 
       const newTask: ChartTask = {
         text,
@@ -291,16 +314,6 @@ export function createChartStore(
       }
       taskByNorm.set(newNorm, newTask);
     }
-
-    const groupRankByKey = new Map<string, number>();
-    groups.forEach((group, idx) => {
-      groupRankByKey.set(group.label.toLowerCase(), idx);
-    });
-    const rankOf = (norm: string): number => {
-      const group = taskByNorm.get(norm)?.group;
-      if (group === null || group === undefined) return groups.length;
-      return groupRankByKey.get(group.toLowerCase()) ?? groups.length;
-    };
 
     const waitsAdj = new Map<string, Set<string>>();
     const addWaitEdge = (fromNorm: string, toNorm: string): void => {

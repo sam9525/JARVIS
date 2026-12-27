@@ -1050,5 +1050,63 @@ describe("createChartStore", () => {
         { from: "Task A", to: "New", kind: "waits", why: "A before Old" },
       ]);
     });
+
+    it("stays without a group when joining one would turn a waits link back", () => {
+      const store = createChartStore(chartPath(makeDir()));
+      const lines = (last: string) =>
+        parseTodos(
+          ["Task A", "Task B", last]
+            .map((text) => `- [ ] ${text} @JARVIS 2026-12-01`)
+            .join("\n"),
+        ).todos;
+      const base: ProjectChart = {
+        groups: [{ label: "a", reason: "A" }],
+        tasks: [
+          { text: "Task A", title: "A", size: "low", group: "a" },
+          { text: "Task B", title: "B", size: "low", group: null },
+          { text: "Old", title: "Old", size: "low", group: null },
+        ],
+        links: [
+          { from: "Task B", to: "Old", kind: "waits", why: "B before Old" },
+        ],
+      };
+      expect(store.save("JARVIS", base, lines("Old"))).toEqual({ ok: true });
+
+      expect(
+        store.detailTask(
+          "JARVIS",
+          "Old",
+          "New",
+          {
+            title: "N",
+            size: "mid",
+            links: [
+              { text: "Task A", kind: "same-code", direction: null, why: "x" },
+            ],
+          },
+          lines("New"),
+        ),
+      ).toEqual({ ok: true });
+
+      const saved = store.all().jarvis;
+      expect(saved.tasks.at(-1)).toEqual({
+        text: "New",
+        title: "N",
+        size: "mid",
+        group: null,
+      });
+      expect(saved.links).toHaveLength(2);
+    });
+
+    it("keeps an entry that is already under the new text", () => {
+      const { store, todos } = setupBase();
+      const info = { title: "N", size: "mid" as const, links: [] };
+      store.detailTask("JARVIS", "Old", "New", info, todos);
+      const before = store.all().jarvis;
+      expect(store.detailTask("JARVIS", "Old", "New", info, todos)).toEqual({
+        ok: true,
+      });
+      expect(store.all().jarvis).toEqual(before);
+    });
   });
 });
