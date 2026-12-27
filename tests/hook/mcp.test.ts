@@ -572,6 +572,13 @@ describe("mcp.mjs", () => {
       "with its session label. When that session is main and the follow-up asks for a code change, it is a build: give it its own tab, with what main found in the prompt.",
     );
     expect(send).not.toContain("routed to the project's main tab first");
+    expect(send).toContain(
+      "Never resume main for a code change: it is a build and gets its own tab, except the first task of a new project.",
+    );
+    expect(send).toContain(
+      "The one exception is the first task of a new project, with its follow-ups until it is merged: see New project in your CLAUDE.md.",
+    );
+    expect(send).toContain("The new-project exception below applies here too.");
     expect(text("jarvis_launch")).toContain("main is never refused");
     expect(text("jarvis_close")).toContain("side tab that only planned");
     expect(text("jarvis_todos")).toContain("jarvis_todo_details");

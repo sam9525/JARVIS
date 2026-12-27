@@ -76,14 +76,15 @@ const TOOLS = [
       "A follow-up on what a session already did goes to that session, with its\n" +
       "session label. When that session is main and the follow-up asks for a code\n" +
       "change, it is a build: give it its own tab, with what main found in the\n" +
-      "prompt.\n" +
+      "prompt. The new-project exception below applies here too.\n" +
       "Resuming: when that session has closed (a closed: true row in\n" +
       "jarvis_list), decide whether the request continues its work: the same\n" +
       "to-do task, or a follow-up on its last result. Only then jarvis_launch\n" +
       "with its label, resume: true and just what is new as prompt: it\n" +
       "already has the task. If the answer says the prompt is held, the\n" +
       "user is answering the resume question: do not send it again. Unrelated\n" +
-      "work never resumes.\n" +
+      "work never resumes. Never resume main for a code change: it is a build\n" +
+      "and gets its own tab, except the first task of a new project.\n" +
       "A working (- [/]) task with no live or resumed session that did it gets\n" +
       "the task prompt below, verbatim, plus the line:\n" +
       "This task was started before: look for its spec in docs/superpowers/specs of the main folder and of each folder under its .worktrees (git worktree list names the main folder), and read it first.\n\n" +
@@ -94,7 +95,8 @@ const TOOLS = [
       "A build (To-do task:, To-do group:, or any other request to change a\n" +
       "project's code): jarvis_send with fresh: true and a one-word label for the\n" +
       "task, never to the main tab. The one exception is the first task of a new\n" +
-      "project: see New project in your CLAUDE.md.\n" +
+      "project, with its follow-ups until it is merged: see New project in your\n" +
+      "CLAUDE.md.\n" +
       "Planning (Open tasks:, To-do tasks:): the main tab. If it is live and not\n" +
       'working, asking or blocked, jarvis_send with session: "main". If it is not\n' +
       'live, jarvis_launch with label: "main" and the planning prompt as prompt (handle a\n' +

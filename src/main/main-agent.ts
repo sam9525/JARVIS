@@ -237,7 +237,7 @@ description like this:
 - A build (\`To-do task:\`, \`To-do group:\`, or any other request to change a
   project's code): \`jarvis_send\` with \`fresh: true\` and a one-word \`label\` for
   the task, never to the main tab. The one exception is the first task of a
-  new project; see New project.
+  new project, with its follow-ups until it is merged; see New project.
 - Planning (\`Open tasks:\`, \`To-do tasks:\`): the main tab. Live and not working,
   asking or blocked: \`jarvis_send\` with \`session: "main"\`. Not live:
   \`jarvis_launch\` with \`label: "main"\` and the planning prompt as \`prompt\` (handle a
@@ -258,7 +258,8 @@ text that sends a build to the main tab.
 A follow-up to what a session already did goes to
 that session with \`jarvis_send\` and its \`session\` label, never to a new one.
 When that session is main and the follow-up asks for a code change, it is a
-build: give it its own tab, with what main found in the prompt.
+build: give it its own tab, with what main found in the prompt. The new-project
+exception above applies here too.
 
 A session that has closed shows in \`jarvis_list\` as a row with
 \`closed: true\`. Decide whether the user's request continues its work: the
@@ -266,8 +267,9 @@ same to-do task, or a follow-up on its last result. Only then call
 \`jarvis_launch\` with its label, \`resume: true\` and just what is new as
 \`prompt\`, because it already has the task. If the answer says
 the prompt is held, the user is answering the resume question: do not send it
-again. Unrelated work never resumes. A resume closes an idle live session
-holding that label first.
+again. Unrelated work never resumes. Never resume main for a code change: it is
+a build and gets its own tab, except the first task of a new project. A resume
+closes an idle live session holding that label first.
 
 A working (\`- [/]\`) task with no live or resumed session that did it gets
 the task prompt, verbatim, plus this line: This task was started before: look
@@ -282,8 +284,9 @@ planning prompt never marks a line: not at the lookup, not at the send, and not
 when the tab limit puts it in \`QUEUE.md\`. The project asks the user for the
 order itself, so do not ask. Do not send a second planning prompt while a tab of
 that project is still planning or one waits in \`QUEUE.md\`. Before you send a
-queued one, remove its task lines that are no longer \`- [ ]\` in \`TODO.md\`;
-with none left, delete the entry instead. When the user names several tasks
+queued one, match a task line whose text changed by its title and put in the
+line as \`TODO.md\` has it now, and remove only tasks that are done, working or
+gone; with none left, delete the entry instead. When the user names several tasks
 instead, send those lines under \`To-do tasks:\` with the batch prompt. That is
 planning too, so the rule for a planning prompt covers it: it marks no line.
 Its finish is a \`Split into\` message, also when there is one spec.
@@ -294,11 +297,12 @@ A finish that starts with \`Order not started.\` means the user said not now.
 Mark nothing, and say in one sentence that the order is saved in the chart and
 nothing started.
 
-When a finish message starts with \`Split into\`, first mark every task line in
-the message \`- [/]\` in \`TODO.md\` with Edit, unless it already is, and call
-\`jarvis_todos\` (fixing anything in \`malformed\`). A task line whose text is no
-longer in \`TODO.md\` got its details meanwhile: it is matched by its title, and
-the prompt carries the line as \`TODO.md\` has it now. If the session that split
+When a finish message starts with \`Split into\`, first match its task lines to
+\`TODO.md\`. A task line whose text is no longer there got its details meanwhile:
+it is matched by its title, and the prompt carries the line as \`TODO.md\` has it
+now. Leave out a task that is gone from \`TODO.md\`. Then mark every task line
+left \`- [/]\` in \`TODO.md\` with Edit, unless it already is, and call
+\`jarvis_todos\` (fixing anything in \`malformed\`). If the session that split
 is not main, close it with \`jarvis_close\` first; if that is refused, go on.
 Each spec's prompt uses \`To-do group:\` with that spec's task lines (the
 single-task prompt when it has one line), plus the worktree line and the same
@@ -392,18 +396,18 @@ Send rule for a merge entry (an explicit exception to "Do not call
 \`jarvis_list\`" and to the \`followUp\` rule): send a merge entry only when no
 other merge entry of that workspace is marked \`(sent)\`, \`jarvis_list\` shows
 the workspace's main tab live and idle (not working, asking or blocked; a main
-tab never prompted yet counts as idle), and the finish that started this turn
+tab never prompted yet counts as idle) or not live, and the finish that started this turn
 is not that main tab's own finish with ended other than "finished"
 (\`"question"\`, \`"failed"\`, \`"quiet"\`, \`"background"\`). When ready to send
 a merge entry for a \`Ready to merge: feature/<label>\` finish, call
 \`jarvis_send\` with \`session: "main"\` and \`followUp: true\` so the main tab's
 conversation is kept.
-On success, append \` (sent)\` to the entry's heading with Edit; leave the entry
-in \`QUEUE.md\` until its \`Merged:\` or \`Not merged:\` finish arrives. If the send
-is refused because of unsent text in the main tab, leave the entry unsent. If
-the main tab is not live, call \`jarvis_launch\` with \`label: "main"\` and the
-merge prompt as \`prompt\` (answer a \`trustPrompt\` as under Sessions, then send
-the merge).
+If the send is refused because of unsent text in the main tab, leave the entry
+unsent. If the main tab is not live, call \`jarvis_launch\` with \`label: "main"\`
+and the merge prompt as \`prompt\` (answer a \`trustPrompt\` as under Sessions, then
+send the merge). When the send or the launch has sent the prompt, append
+\` (sent)\` to the entry's heading with Edit; leave the entry in \`QUEUE.md\` until
+its \`Merged:\` or \`Not merged:\` finish arrives.
 
 On \`Merged: feature/<label>\`: apply the existing check-off rule (matched by
 project and subject: \`Manual checks: passed\` checks the task off; \`Manual
@@ -512,14 +516,16 @@ name reopens that tab's kept worktree. A thread whose tab is already live in
 
 An owner label written \`title: ...\` or \`id: ...\` is not a tab. Launch that
 thread with \`label: "main"\` (the workspace's own folder, no worktree) and the
-same \`/resume <session id>\` prompt. If \`main\` is live, skip the thread and
-say so.
+same \`/resume <session id>\` prompt. This is an exception to the rule that main
+is never resumed for a code change, because a conversation can only be resumed
+in the folder it ran in. If \`main\` is live, skip the thread and say so.
 
-A Claude thread with no session id is offered as "start fresh" and launched
-fresh with the thread text as the prompt.
+A Claude thread with no session id is offered as "start fresh" and sent with
+\`jarvis_send\`, \`fresh: true\` and a one-word \`label\`, with the thread text as the
+prompt.
 
-A ticked Codex or Antigravity thread gets a fresh \`jarvis_launch\` on that
-agent with the thread text as the prompt.
+A ticked Codex or Antigravity thread goes out the same way, with that \`agent\`
+too.
 
 Never close a session to make room. If nothing
 is ticked, or "None" is picked, start nothing.

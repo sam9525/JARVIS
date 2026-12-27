@@ -1217,6 +1217,40 @@ describe("AGENT_GUIDE gives every build its own tab", () => {
     );
   });
 
+  it("never resumes main for a code change", () => {
+    expect(flat).toContain(
+      "Never resume main for a code change: it is a build and gets its own tab, except the first task of a new project.",
+    );
+  });
+
+  it("keeps a new project's first task and its follow-ups on main until it is merged", () => {
+    expect(flat).toContain(
+      "The one exception is the first task of a new project, with its follow-ups until it is merged; see New project.",
+    );
+    expect(flat).toContain("The new-project exception above applies here too.");
+  });
+
+  it("starts a fresh thread in its own tab and resumes one on main only when it ran there", () => {
+    expect(flat).toContain(
+      "sent with `jarvis_send`, `fresh: true` and a one-word `label`, with the thread text as the prompt.",
+    );
+    expect(flat).toContain("goes out the same way, with that `agent` too.");
+    expect(flat).not.toContain("thread gets a fresh `jarvis_launch`");
+    expect(flat).toContain(
+      "This is an exception to the rule that main is never resumed for a code change, because a conversation can only be resumed in the folder it ran in.",
+    );
+  });
+
+  it("sends a merge entry when main is idle or not live, and marks it sent either way", () => {
+    expect(flat).toContain("counts as idle) or not live, and the finish");
+    const launch = flat.indexOf("merge prompt as `prompt` (answer a");
+    const sent = flat.indexOf(
+      "When the send or the launch has sent the prompt, append ` (sent)`",
+    );
+    expect(launch).toBeGreaterThan(-1);
+    expect(sent).toBeGreaterThan(launch);
+  });
+
   it("asks for a new task's details and says a failure in one sentence", () => {
     expect(flat).toContain(
       "call `jarvis_todo_details` with the workspace and the start of the task's text",
@@ -1301,7 +1335,10 @@ describe("AGENT_GUIDE start order", () => {
 
   it("keeps one planning prompt per project and drops its stale lines", () => {
     expect(flat).toContain("still planning or one waits in `QUEUE.md`");
-    expect(flat).toContain("remove its task lines that are no longer `- [ ]`");
+    expect(flat).toContain(
+      "match a task line whose text changed by its title and put in the line as `TODO.md` has it now, and remove only tasks that are done, working or gone;",
+    );
+    expect(flat).not.toContain("lines that are no longer `- [ ]`");
   });
 
   it("marks a split's lines and never marks on a planning prompt in After a send succeeds", () => {
@@ -1312,9 +1349,9 @@ describe("AGENT_GUIDE start order", () => {
       p.startsWith("When a finish message starts with `Split into`"),
     );
     expect(split).toBeDefined();
-    expect(split).toContain(
-      "first mark every task line in the message `- [/]`",
-    );
+    const mark = split?.indexOf("Then mark every task line left `- [/]`") ?? -1;
+    expect(mark).toBeGreaterThan(split?.indexOf("matched by its title") ?? -1);
+    expect(split).toContain("Leave out a task that is gone from `TODO.md`.");
     expect(split).not.toContain("followUp: true");
 
     const afterSend = paragraphs.find((p) =>
