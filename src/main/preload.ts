@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { ReviewResult } from "../shared/review";
 import type { ScreenEntry } from "../shared/screen-types";
 import type {
   CardLayout,
@@ -62,6 +63,8 @@ const api = {
   getPipelines: (): Promise<Pipeline[]> => ipcRenderer.invoke("get-pipelines"),
   onPipelines: (cb: (p: Pipeline[]) => void) =>
     subscribe<[Pipeline[]]>("pipelines", cb),
+  getReview: (key: string): Promise<ReviewResult> =>
+    ipcRenderer.invoke("get-review", key),
   onStatus: (cb: (s: WorkspaceStatus[]) => void) =>
     subscribe<[WorkspaceStatus[]]>("status", cb),
   onAsk: (cb: (p: AskPrompt) => void) => subscribe<[AskPrompt]>("ask", cb),
