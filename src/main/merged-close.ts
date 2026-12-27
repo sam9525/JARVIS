@@ -57,7 +57,8 @@ export function createMergedClose(
     // recent output passes within seconds, so it is not worth a line
     if (refusal === OUTPUT_REFUSAL) return;
     if (refusal !== null) return kept(workspaceId, info.key, refusal);
-    if (await deps.closeIfIdle(info.key, turnEnded)) {
+    // a close removes the worktree with git, and a hung one would stop the chain
+    if (await withLimit(deps.closeIfIdle(info.key, turnEnded))) {
       logged.delete(info.key);
       deps.log(`${info.key} merged, closed`);
       return;

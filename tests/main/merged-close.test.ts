@@ -258,6 +258,19 @@ describe("createMergedClose", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("a close that hangs does not stop the checks after it", async () => {
+    vi.useFakeTimers();
+    const { run, closed } = setup({
+      "w#a": { close: () => new Promise(() => undefined) },
+      "v#b": {},
+    });
+    const first = run("w", "w#a");
+    const second = run("v", "v#b");
+    await vi.advanceTimersByTimeAsync(GIT_CHECK_LIMIT_MS);
+    await Promise.all([first, second]);
+    expect(closed).toContain("v#b");
+  });
+
   it("skips the main tab, crashed tabs, tabs without a worktree and unmerged tabs", async () => {
     const { run, closed, lines, mergedChecks } = setup({
       w: { label: MAIN_LABEL, worktree: true, hasPty: true },

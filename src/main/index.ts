@@ -1379,7 +1379,14 @@ app.whenReady().then(async () => {
             )
           : Promise.resolve();
         if (route.closesMergedTabs)
-          void sent.then(() => closeMergedTabs(s.workspaceId, s.sessionKey));
+          void sent
+            .then(() => closeMergedTabs(s.workspaceId, s.sessionKey))
+            .catch((err) =>
+              console.error(
+                `closing merged tabs in ${s.workspaceId} failed:`,
+                err,
+              ),
+            );
       }
       if (
         s.sessionKey === mainAgent.id &&
