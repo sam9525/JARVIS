@@ -99,7 +99,9 @@ describe("parseProposalChart", () => {
       refusal("the why of a link must be 1 to 160 characters"),
     );
     expect(withLink({ ...link, task: "Paint" })).toEqual(
-      refusal('no open task starts with "Paint"'),
+      refusal(
+        'no open task starts with "Paint"; if the line was rewritten, use its title',
+      ),
     );
   });
 });

@@ -45,7 +45,8 @@ describe("matchTask", () => {
 
     expect(matchTask("Paint", tasks)).toEqual({
       ok: false,
-      error: 'no open task starts with "Paint"',
+      error:
+        'no open task starts with "Paint"; if the line was rewritten, use its title',
     });
     expect(matchTask("", tasks)).toEqual({
       ok: false,
@@ -73,6 +74,69 @@ describe("matchTask", () => {
     expect(matchTask("  **Fix ring** The ring", tasks)).toEqual({
       ok: true,
       text: "The ring snaps",
+    });
+  });
+
+  describe("title fallback", () => {
+    const tasks = parseTodos(
+      [
+        "- [ ] **Fix ring** src/ring.ts:12 snaps on resize @JARVIS",
+        "- [ ] **Header** Fix ring colour @JARVIS",
+        "- [ ] **Twin** one @JARVIS",
+        "- [ ] **Twin** two @JARVIS",
+      ].join("\n"),
+    ).todos;
+
+    it.each(["Fix  RING", "**Fix ring**", "**Fix ring** the old words"])(
+      "matches %s by title when no text starts with it",
+      (start) => {
+        expect(matchTask(start, [tasks[0]])).toEqual({
+          ok: true,
+          text: "src/ring.ts:12 snaps on resize",
+        });
+      },
+    );
+
+    it("prefers a text match over a title match", () => {
+      expect(matchTask("Fix ring", tasks)).toEqual({
+        ok: true,
+        text: "Fix ring colour",
+      });
+    });
+
+    it("refuses a title two tasks share", () => {
+      expect(matchTask("Twin", tasks)).toEqual({
+        ok: false,
+        error: '"Twin" is the title of 2 tasks; use the start of the text',
+      });
+    });
+
+    it("says a rewritten line can be found by its title", () => {
+      expect(matchTask("Paint", tasks)).toEqual({
+        ok: false,
+        error:
+          'no open task starts with "Paint"; if the line was rewritten, use its title',
+      });
+    });
+
+    it("ignores done tasks and counts duplicate lines once on title fallback", () => {
+      const list = parseTodos(
+        [
+          "- [x] **Done one** already finished @JARVIS",
+          "- [ ] **Fix ring** same text @JARVIS 2026-12-01",
+          "- [ ] **Fix ring** same  text @JARVIS 2026-12-02",
+        ].join("\n"),
+      ).todos;
+
+      expect(matchTask("Done one", list)).toEqual({
+        ok: false,
+        error:
+          'no open task starts with "Done one"; if the line was rewritten, use its title',
+      });
+      expect(matchTask("Fix ring", list)).toEqual({
+        ok: true,
+        text: "same text",
+      });
     });
   });
 });
