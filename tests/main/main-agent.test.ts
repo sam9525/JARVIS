@@ -303,7 +303,7 @@ describe("ensureMainAgent", () => {
     expect(AGENT_GUIDE).toContain("Split into");
     expect(AGENT_GUIDE).not.toContain("pipeline prompt");
     expect(AGENT_GUIDE).not.toContain("follow the pipeline");
-    expect(AGENT_GUIDE).toContain("Go on with spec 1 only.");
+    expect(AGENT_GUIDE).not.toContain("Go on with spec 1 only");
     expect(AGENT_GUIDE).not.toContain("After spec 1 is built");
     expect(AGENT_GUIDE).not.toContain("writes separate specs one at a time");
     expect(AGENT_GUIDE).toContain("instead, with no");
@@ -326,7 +326,9 @@ describe("ensureMainAgent", () => {
     expect(working).toContain(
       "a `## <workspace> <label>` heading, then the full prompt in a\nfenced block",
     );
-    expect(working).toContain("queued under the task's own one-word\nlabel");
+    expect(working.replace(/\s+/g, " ")).not.toContain(
+      "queued under the task's own one-word label",
+    );
     const turn = section("What starts your turn");
     expect(turn).toContain("QUEUE.md");
     expect(turn).toContain("at the tab limit");
@@ -397,7 +399,7 @@ describe("ensureMainAgent", () => {
     }
     for (const needle of [
       'session: "main"',
-      'jarvis_launch` with `label: "main"` and the task as',
+      '`label: "main"` and the planning prompt as',
       "the prompt is held",
       "launch a fresh session with",
       "/clear",
@@ -1181,6 +1183,37 @@ describe("new projects get their own workspace", () => {
   });
 });
 
+describe("AGENT_GUIDE gives every build its own tab", () => {
+  const flat = AGENT_GUIDE.replace(/\s+/g, " ");
+
+  it("routes builds to a fresh tab and only planning to main", () => {
+    for (const needle of [
+      "Every build gets its own tab",
+      "with `fresh: true`",
+      "never to the main tab",
+      "This rule overrides any older text that sends a build to the main tab.",
+      "This task was started before: look for its spec in docs/superpowers/specs of the main folder and of each folder under its .worktrees (git worktree list names the main folder), and read it first.",
+    ]) {
+      expect(flat).toContain(needle);
+    }
+    for (const gone of [
+      "routed to the project's main tab first",
+      "launch is refused at the tab limit",
+      "later builds would run on a cheaper one",
+      "Send that job to the project's main tab",
+    ]) {
+      expect(flat).not.toContain(gone);
+    }
+  });
+
+  it("asks for a new task's details and says a failure in one sentence", () => {
+    expect(flat).toContain(
+      "call `jarvis_todo_details` with the workspace and the start of the task's text",
+    );
+    expect(flat).toContain('starts with "Task details failed:"');
+  });
+});
+
 describe("AGENT_GUIDE start order", () => {
   const flat = AGENT_GUIDE.replace(/\s+/g, " ");
 
@@ -1191,7 +1224,7 @@ describe("AGENT_GUIDE start order", () => {
       "After: <label> |",
       "Order not started.",
       "A planning prompt never marks a line",
-      "wait for another spec to merge",
+      "one for a merge",
       "until a send fails with an error that starts",
     ]) {
       expect(flat).toContain(needle);
@@ -1218,9 +1251,21 @@ describe("AGENT_GUIDE start order", () => {
     );
   });
 
-  it("has the first group build on a branch that carries its label", () => {
+  it("sends every group to its own tab and closes a side tab that only planned", () => {
+    expect(flat).toContain("For each spec, in order:");
     expect(flat).toContain(
-      "Go on with spec 1 only. Build it on branch feature/<spec 1's label> and name that branch in your last message.",
+      "If the session that split is not main, close it with `jarvis_close` first; if that is refused, go on.",
+    );
+    expect(flat).toContain("matched by its title");
+    expect(flat).toContain("names the tabs that hold the places");
+    expect(flat).toContain(
+      "When the user says to start the waiting groups, keep every `After:` line.",
+    );
+  });
+
+  it("treats To-do tasks: as planning that ends in a split", () => {
+    expect(flat).toContain(
+      "Its finish is a `Split into` message, also when there is one spec.",
     );
   });
 
@@ -1248,7 +1293,7 @@ describe("AGENT_GUIDE start order", () => {
     expect(flat).toContain("remove its task lines that are no longer `- [ ]`");
   });
 
-  it("passes followUp: true in the split paragraph and never marks on a planning prompt in After a send succeeds", () => {
+  it("marks a split's lines and never marks on a planning prompt in After a send succeeds", () => {
     const paragraphs = AGENT_GUIDE.split(/\n\n+/).map((p) =>
       p.replace(/\s+/g, " "),
     );
@@ -1256,7 +1301,10 @@ describe("AGENT_GUIDE start order", () => {
       p.startsWith("When a finish message starts with `Split into`"),
     );
     expect(split).toBeDefined();
-    expect(split).toContain("followUp: true");
+    expect(split).toContain(
+      "first mark every task line in the message `- [/]`",
+    );
+    expect(split).not.toContain("followUp: true");
 
     const afterSend = paragraphs.find((p) =>
       p.includes("After a send succeeds"),

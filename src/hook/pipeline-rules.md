@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 10 -->
+<!-- jarvis-rules-version: 11 -->
 
 # JARVIS pipeline
 
@@ -17,7 +17,7 @@ file.
   line) runs the pipeline below.
 - A question or investigation is answered directly, with no spec. If the
   answer turns into a change, ask me before starting the pipeline.
-- `To-do tasks:` with several lines starts with the batch step 1.
+- `To-do tasks:` starts with the batch step 1, also with one line.
 - `Open tasks:` runs only the start order step below. It is a plan, not a
   build: write no spec and change no file.
 - `To-do group:` is one approved group of several tasks. Start at step 1,
@@ -51,16 +51,15 @@ feedback means change the order, call the tool again, and ask again. On
 (also when N is 1), then per group one line Spec K: <label>, the line After:
 <labels> only when the tool said it waits for those labels, and its task lines
 verbatim. On "Not now", end your turn with Order not started. as the first
-line. Then wait for my next prompt; Go on with spec 1 only means step 1 for
-spec 1's tasks, without the batch step.
+line. The specs are built in other tabs, so your plan ends here.
 
 1. Use superpowers:brainstorming to write a spec for the task.
-   Batch step 1, for several task lines: use superpowers:brainstorming to
-   decide if these tasks fit one spec. If they do, write one spec for all of
-   them. If not, write no spec yet: end your turn with a message whose first
-   line is Split into N specs., then one line Spec K: <one-word label> per
-   spec, each followed by its task lines verbatim. Then wait for my next
-   prompt.
+   Batch step 1, for To-do tasks:, also with one line: read the code the tasks
+   touch and decide how many specs they need. Write no spec and change no
+   file. End your turn with a message whose first line is Split into N specs.
+   (also when N is 1), then one line Spec K: <one-word label> per spec, each
+   followed by its task lines verbatim. The specs are built in other tabs, so
+   your plan ends here.
 2. Review the spec (see Review below).
    Gate: ask me with AskUserQuestion, header "Spec", options "Approve" and
    "Review in browser". The question names the spec's path. "Review in
@@ -173,8 +172,6 @@ spec 1's tasks, without the batch step.
    branch lacks, or Not merged: feature/<label> (main folder has edits) when
    uncommitted edits in the main folder touch the same files, then git's
    reason in one line.
-
-With several specs from one batch, steps 3 to 5 run for each spec in order.
 
 ## Review
 

@@ -19,6 +19,19 @@ describe("pipeline rules file text", () => {
     expect(rules).toContain("Spec K:");
   });
 
+  it("ends every plan with a split that other tabs build", () => {
+    const count = (text: string) => rules.split(text).length - 1;
+    expect(count("Split into N specs. (also when N is 1)")).toBe(2);
+    expect(
+      count("The specs are built in other tabs, so your plan ends here."),
+    ).toBe(2);
+    expect(rules).toContain(
+      "`To-do tasks:` starts with the batch step 1, also with one line",
+    );
+    expect(rules).not.toContain("Go on with spec 1 only");
+    expect(rules).not.toContain("steps 3 to 5 run for each spec in order");
+  });
+
   it("asks the review findings question with a plain Fix none", () => {
     expect(rules).toContain('header "Review findings"');
     expect(rules).toContain('"Fix none"');
@@ -141,8 +154,8 @@ describe("pipeline rules file text", () => {
   it("pins the rules version to the rules text", () => {
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 10,
-      hash: "10c94bf5382e651b3ecbc3e38efbd6c0632d602618327f02ede26e4025cc9281",
+      version: 11,
+      hash: "df6a7fd7506e90adf0c609e95d5dfcc389bb65797e3ce6fcb0b2b1fa7b2c8a2d",
     });
   });
 });

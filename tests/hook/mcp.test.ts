@@ -425,7 +425,7 @@ describe("mcp.mjs", () => {
     const res = await request({ jsonrpc: "2.0", id: 48, method: "tools/list" });
     const description: string = res.result.tools[1].description;
     expect(description).toContain(
-      "This task was started before; if docs/superpowers/specs has its spec, read it first.",
+      "This task was started before: look for its spec in docs/superpowers/specs of the main folder and of each folder under its .worktrees (git worktree list names the main folder), and read it first.",
     );
     expect(description).toContain(
       "You are in a git worktree of <main folder>.",
@@ -499,7 +499,7 @@ describe("mcp.mjs", () => {
     expect(send).not.toContain("refused as busy");
     for (const needle of [
       'session: "main"',
-      'jarvis_launch with label: "main" and the task as prompt',
+      'jarvis_launch with label: "main" and the planning prompt as prompt',
       "just what is new as prompt",
       "do not send it again",
       "/clear",
@@ -550,11 +550,28 @@ describe("mcp.mjs", () => {
       "To-do group:",
       "To-do tasks:",
       "A planning prompt never marks a line",
-      "Go on with spec 1 only",
       "<one heading only: Open tasks:, To-do tasks: or To-do group:>",
     ]) {
       expect(send).toContain(needle);
     }
+    expect(send).not.toContain("Go on with spec 1 only");
+  });
+
+  it("the descriptions give every build its own tab, like the guide", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 50, method: "tools/list" });
+    const text = (name: string): string =>
+      res.result.tools
+        .find((t: any) => t.name === name)
+        .description.replace(/\s+/g, " ");
+    const send = text("jarvis_send");
+    expect(send).toContain("Every build gets its own tab");
+    expect(send).toContain("with fresh: true");
+    expect(send).toContain("each folder under its .worktrees");
+    expect(send).not.toContain("routed to the project's main tab first");
+    expect(text("jarvis_launch")).toContain("main is never refused");
+    expect(text("jarvis_close")).toContain("side tab that only planned");
+    expect(text("jarvis_todos")).toContain("jarvis_todo_details");
   });
 
   it("tools/call jarvis_send forwards fresh", async () => {

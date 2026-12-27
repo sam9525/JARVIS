@@ -84,13 +84,18 @@ const TOOLS = [
       "work never resumes.\n" +
       "A working (- [/]) task with no live or resumed session that did it gets\n" +
       "the task prompt below, verbatim, plus the line:\n" +
-      "This task was started before; if docs/superpowers/specs has its spec, read it first.\n\n" +
-      "Routing a project task: this applies to every new project task in a code\n" +
-      "workspace, a single to-do, a batch, or the send after a note lookup, and\n" +
-      "overrides any older guide text that says every task gets a fresh session or\n" +
-      "that main belongs to the user. If the project's main tab is live and not\n" +
+      "This task was started before: look for its spec in docs/superpowers/specs of the main folder and of each folder under its .worktrees (git worktree list names the main folder), and read it first.\n\n" +
+      "Routing a project task: this applies to every project task in a code\n" +
+      "workspace, also the send after a note lookup, and overrides any older text\n" +
+      "that sends a build to the main tab. Every build gets its own tab, so the\n" +
+      "project's main tab stays free to plan, to ask and to merge.\n" +
+      "A build (To-do task:, To-do group:, or any other request to change a\n" +
+      "project's code): jarvis_send with fresh: true and a one-word label for the\n" +
+      "task, never to the main tab. The one exception is the first task of a new\n" +
+      "project: see New project in your CLAUDE.md.\n" +
+      "Planning (Open tasks:, To-do tasks:): the main tab. If it is live and not\n" +
       'working, asking or blocked, jarvis_send with session: "main". If it is not\n' +
-      'live, jarvis_launch with label: "main" and the task as prompt (handle a\n' +
+      'live, jarvis_launch with label: "main" and the planning prompt as prompt (handle a\n' +
       "trust prompt as above: the prompt was not sent, so jarvis_send it after\n" +
       "jarvis_trust). If it is busy, or the send is refused because the user\n" +
       "has typed text there that is not sent, jarvis_send with fresh: true and a\n" +
@@ -100,9 +105,8 @@ const TOOLS = [
       "follows up on that tab's last result. Anything else — including a task that\n" +
       "relates only to the tab's last step — is unrelated: leave followUp out.\n" +
       "A question sent under Never guess and a merge entry sent under Ready\n" +
-      'branches in your CLAUDE.md (each to an idle main tab), plus a "Go on with\n' +
-      'spec 1 only" message after a split, are the exceptions: each always carries\n' +
-      "followUp: true.\n" +
+      "branches in your CLAUDE.md (each to an idle main tab) are the exceptions:\n" +
+      "each always carries followUp: true.\n" +
       "Never send /clear yourself. If a send says the prompt was typed but not\n" +
       "submitted, check the tab before sending more.\n\n" +
       "To-do task: <task line, verbatim from TODO.md>\n\n" +
@@ -110,8 +114,9 @@ const TOOLS = [
       "@project, send all its - [ ] lines in ONE jarvis_send, routed as above,\n" +
       "under the first line Open tasks:, so the project plans the order first.\n" +
       "When the user names several tasks instead, send those lines under\n" +
-      "To-do tasks:. For a spec of several lines from a Split into message, send\n" +
-      "its lines under To-do group:. Copy each task line in verbatim.\n" +
+      "To-do tasks:, routed as planning too; its finish is a Split into message,\n" +
+      "also when there is one spec. For a spec of several lines from a Split into\n" +
+      "message, send its lines under To-do group:. Copy each task line in verbatim.\n" +
       "Use the single-task prompt when only one task is chosen or open.\n" +
       "Tasks for different projects never share a prompt.\n\n" +
       "<one heading only: Open tasks:, To-do tasks: or To-do group:>\n" +
@@ -213,7 +218,7 @@ const TOOLS = [
       "worktree; if it is already live, send to it instead. A new launch " +
       "(not a resume) over the workspace's Max tabs setting fails with an " +
       "error starting at the tab limit: queue the prompt in QUEUE.md as " +
-      "your CLAUDE.md says.",
+      "your CLAUDE.md says. The label main is never refused at that limit.",
     inputSchema: {
       type: "object",
       properties: {
@@ -283,7 +288,8 @@ const TOOLS = [
   {
     name: "jarvis_close",
     description:
-      "Close one session of a workspace, only when the user named it. " +
+      "Close one session of a workspace, only when the user named it, or for " +
+      "a side tab that only planned, after its Split into finish. " +
       "Refused while that session is working, asking or blocked, or printed " +
       "output a moment ago. A worktree with uncommitted or unmerged work " +
       "stays on disk, and the answer names it.",
@@ -393,7 +399,9 @@ const TOOLS = [
       "A manual check sits on its own line under its task: two spaces, then " +
       "'- [ ]' or '- [x]', then text only. " +
       "Call this again after each write and fix every line listed in " +
-      "malformed. When the user asked about the list, say the next open task in one spoken sentence. " +
+      "malformed. After adding a @project task of a code workspace, call " +
+      "jarvis_todo_details for it, unless the user wants it started now. " +
+      "When the user asked about the list, say the next open task in one spoken sentence. " +
       "Check a task off (change '- [ ]' or '- [/]' to '- [x]') in the same turn the user agrees it is " +
       "done — they said so or approved the result. A workspace merge report " +
       "whose task has the line Manual checks: passed also counts: when it " +
