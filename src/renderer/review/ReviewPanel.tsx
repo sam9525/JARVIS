@@ -99,9 +99,11 @@ export default function ReviewPanel({
       return;
     }
     let cancelled = false;
-    renderNote(checks, NOTE_DEPS).then((html) => {
-      if (!cancelled) setChecksHtml(html);
-    });
+    renderNote(checks, NOTE_DEPS)
+      .then((html) => {
+        if (!cancelled) setChecksHtml(html);
+      })
+      .catch(console.error);
     return () => {
       cancelled = true;
     };
@@ -162,11 +164,11 @@ export default function ReviewPanel({
         <div
           className={
             hasGraph
-              ? "flex max-h-full w-[340px] max-w-full shrink-0 flex-col overflow-y-auto border-l border-edge"
+              ? "flex max-h-full max-w-full shrink-0 grow basis-[340px] flex-col overflow-y-auto border-l border-edge"
               : "flex flex-1 flex-col overflow-y-auto"
           }
         >
-          {r.unread.length > 0 && (
+          {(r.unread.length > 0 || visibleHubs.length > 0) && (
             <section className="border-b border-edge">
               <h3 className={`${LBL_DIM} border-b border-edge px-3 py-2`}>
                 Not read
@@ -178,7 +180,7 @@ export default function ReviewPanel({
                     type="button"
                     title={u.id}
                     onClick={() => openId(u.id)}
-                    className="flex w-full cursor-pointer flex-col border-b border-edge px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-accent/5 focus:border-accent focus:outline-none"
+                    className="flex w-full cursor-pointer flex-col border-b border-edge px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-accent/5 focus:bg-accent/5 focus:outline-none"
                   >
                     <span className="truncate text-[12.5px] text-ink">
                       {baseName(u.id)}
@@ -188,19 +190,11 @@ export default function ReviewPanel({
                     </span>
                   </button>
                 ))}
-              </div>
-            </section>
-          )}
-
-          {visibleHubs.length > 0 && (
-            <section className="border-b border-edge px-3 py-2.5">
-              <h3 className={`${LBL_DIM} mb-1.5`}>Shared files</h3>
-              <div className="flex flex-col gap-1">
                 {visibleHubs.map((h) => (
                   <div
                     key={h.id}
                     title={h.id}
-                    className="truncate text-[12px] text-ink-muted"
+                    className="truncate border-b border-edge px-3 py-2 text-[11.5px] text-ink-muted last:border-b-0"
                   >
                     {hubLine(h)}
                   </div>

@@ -225,6 +225,11 @@ describe("ReviewPanel", () => {
       "types.ts: 131 unread files import it",
     );
     expect(container.textContent).not.toContain("empty.ts");
+    const headings = [...container.querySelectorAll("h3")];
+    expect(headings.map((h) => h.textContent)).toEqual([
+      "Not read",
+      "Check by hand",
+    ]);
   });
 
   it("shows the checks as a list", async () => {

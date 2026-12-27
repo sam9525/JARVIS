@@ -26,9 +26,11 @@ export default function ReviewGraph({
   const stateRef = useRef<HighlightState>(state);
   stateRef.current = state;
 
+  // The far larger grow share keeps the list at its own width beside the graph,
+  // and lets it fill the row once it wraps below.
   return (
-    <div className="flex min-h-[260px] min-w-[300px] flex-1 flex-col bg-abyss">
-      <div className="relative min-h-[260px] min-w-[300px] flex-1">
+    <div className="flex min-w-[300px] grow-[999] basis-[300px] flex-col bg-abyss">
+      <div className="relative min-h-[260px] flex-1">
         <GraphSlot>
           {({ width, height }) => (
             <Graph
