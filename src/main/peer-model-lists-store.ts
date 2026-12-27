@@ -15,12 +15,7 @@ function parseOptions(value: unknown[]): ModelOption[] {
   for (const item of value) {
     if (typeof item !== "object" || item === null) continue;
     const e = item as Record<string, unknown>;
-    if (
-      typeof e.id === "string" &&
-      e.id &&
-      typeof e.label === "string" &&
-      e.label
-    ) {
+    if (typeof e.id === "string" && e.id && typeof e.label === "string") {
       options.push({ id: e.id, label: e.label });
     }
   }
