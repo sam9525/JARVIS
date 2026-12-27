@@ -52,6 +52,7 @@ export function createPtyManager(spawnFn: SpawnFn, events: PtyManagerEvents) {
       resume: boolean | string = false,
       statusLine?: string,
       agent?: { id: AgentId; file: string; args: string[] },
+      extraEnv?: Record<string, string>,
     ): void {
       if (ptys.has(key)) return; // one live pty per session key
       const { file, args } = agent ?? claudeCommand(dangerous, model, resume);
@@ -62,6 +63,12 @@ export function createPtyManager(spawnFn: SpawnFn, events: PtyManagerEvents) {
       delete parentEnv.JARVIS_STATUSLINE;
       delete parentEnv.JARVIS_AGENT;
       delete parentEnv.JARVIS_TOKEN;
+      if (parentEnv.JARVIS_SESSION) {
+        // under a JARVIS terminal they can be the main agent's; elsewhere they
+        // are the user's own
+        delete parentEnv.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+        delete parentEnv.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE;
+      }
       const token = randomUUID();
       const p = spawnFn(file, args, {
         cwd,
@@ -71,6 +78,7 @@ export function createPtyManager(spawnFn: SpawnFn, events: PtyManagerEvents) {
         // status line wrapper reads JARVIS_STATUSLINE for the user's own command
         env: {
           ...parentEnv,
+          ...extraEnv,
           JARVIS_SESSION: key,
           JARVIS_TOKEN: token,
           ...(agent ? { JARVIS_AGENT: agent.id } : {}),

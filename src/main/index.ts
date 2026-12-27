@@ -81,6 +81,7 @@ import {
   BRIEF_AFTER_HOUR,
   finishNudge,
   LAUNCH_SETTLE_DEADLINE_MS,
+  MAIN_AGENT_ENV,
   MAIN_AGENT_MODEL,
   SETTLE_DEADLINE_MS,
   SETTLE_MS,
@@ -2022,6 +2023,7 @@ app.whenReady().then(async () => {
           ? ((await userStatusLine(os.homedir(), cwd)) ?? undefined)
           : undefined,
         { id: adapter.id, ...cmd },
+        ws.isSelf ? MAIN_AGENT_ENV : undefined,
       );
       if (adapter.id !== "claude") readyGate.open(key);
       pendingInput.clear(key);
@@ -2586,6 +2588,8 @@ app.whenReady().then(async () => {
       MAIN_AGENT_MODEL,
       resume,
       (await userStatusLine(os.homedir(), mainAgent.rootPath)) ?? undefined,
+      undefined,
+      MAIN_AGENT_ENV,
     );
     if (resume) void followNewest(mainAgent.id, mainAgent.rootPath);
     pushStatus(status.ptyLaunched(mainAgent.id, Date.now()));

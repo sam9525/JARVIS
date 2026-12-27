@@ -10,6 +10,13 @@ export const MAIN_AGENT_NAME = "Main Agent";
 // code, so the cheap model is the right one.
 export const MAIN_AGENT_MODEL = "sonnet";
 
+// The percentage alone moves the default window to 1M, so the window is set
+// too, at Claude Code's own default, which keeps the `ctx` meter's scale.
+export const MAIN_AGENT_ENV: Record<string, string> = {
+  CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000",
+  CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "40",
+};
+
 /** The cockpit's orchestrator session, rooted in its own userData folder
  * rather than the JARVIS repo — the repo's session is where a human writes
  * code, and its turn-end messages must not be spoken. `kind: "vault"` keeps

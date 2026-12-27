@@ -15,6 +15,7 @@ import {
   ensureMainAgent,
   finishNudge,
   GUIDE_HASH_FILE,
+  MAIN_AGENT_ENV,
   MAIN_AGENT_MODEL,
   MAIN_AGENT_NAME,
   CLEAR_GAP_MS,
@@ -66,6 +67,13 @@ describe("mainAgentWorkspace", () => {
 
   it("launches on sonnet", () => {
     expect(MAIN_AGENT_MODEL).toBe("sonnet");
+  });
+
+  it("compacts at 40% of the default 400K window", () => {
+    expect(MAIN_AGENT_ENV).toEqual({
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000",
+      CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "40",
+    });
   });
 });
 
