@@ -203,6 +203,19 @@ describe("App: review panel", () => {
     expect($("panel-review")?.textContent).toContain("b.ts");
   });
 
+  it("unfolds a review that was left folded", async () => {
+    settings.panels.home.review = {
+      x: 60,
+      y: 60,
+      w: 600,
+      h: 400,
+      collapsed: true,
+      z: 20,
+    };
+    await openReview();
+    expect($("panel-review")?.textContent).toContain("b.ts");
+  });
+
   it.each([false, true])(
     "opens an unread file above it (preview folded: %s)",
     async (collapsed) => {

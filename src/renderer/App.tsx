@@ -866,6 +866,16 @@ export default function App() {
     setShowGit(true);
   };
 
+  const unfoldPanel = (id: PanelId) => {
+    setFocusedPanel(id);
+    // one write: a second one would overwrite the raised z
+    const stored = panelState(id);
+    const expanded = stored.collapsed
+      ? clampToViewport({ ...stored, collapsed: false }, viewport)
+      : stored;
+    setPanels(raise({ ...panels, [id]: expanded }, id));
+  };
+
   const [showReview, setShowReview] = useState(false);
   const [reviewTab, setReviewTab] = useState<{
     key: string;
@@ -873,7 +883,7 @@ export default function App() {
   } | null>(null);
   const openReview = (key: string, label: string) => {
     setReviewTab({ key, label });
-    focusPanel("review");
+    unfoldPanel("review");
     setShowReview(true);
   };
   // main forgets what a session read when it ends, so its review ends with it
@@ -914,13 +924,7 @@ export default function App() {
   const showPreview = (target: PreviewTarget) => {
     onPreviewEvent.cancel();
     setPreview(target);
-    setFocusedPanel("preview");
-    // one write: a second one would overwrite the raised z
-    const stored = panelState("preview");
-    const expanded = stored.collapsed
-      ? clampToViewport({ ...stored, collapsed: false }, viewport)
-      : stored;
-    setPanels(raise({ ...panels, preview: expanded }, "preview"));
+    unfoldPanel("preview");
   };
 
   // opens over whatever screen is showing, reading the question's own workspace
