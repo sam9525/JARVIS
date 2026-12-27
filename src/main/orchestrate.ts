@@ -15,6 +15,7 @@ import type {
 } from "../shared/types";
 import type { ApprovedGate } from "./auto-approvals";
 import { AGENT_LABELS } from "../shared/agent-labels";
+import { spokenOptions } from "../shared/spoken-options";
 import {
   TRUST_HEADER,
   TRUST_NO,
@@ -1635,8 +1636,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         ...p.questions.map((q) => {
           const text = q.question.trim();
           if (!text) return "";
-          const opts = q.options.map((o) => o.label.trim()).filter(Boolean);
-          return opts.length ? `${text}\nOptions: ${opts.join(", ")}.` : text;
+          const opts = spokenOptions(q);
+          return opts ? `${text}\nOptions: ${opts}` : text;
         }),
       ].filter(Boolean);
       const message = parts.join("\n\n");

@@ -287,6 +287,11 @@ describe("ensureMainAgent", () => {
     );
     expect(finish).toContain('`ended: "question"`');
     expect(finish).toContain("waiting on the user in");
+    const flat = finish.replace(/\s+/g, " ");
+    expect(flat).toContain("what it does");
+    expect(flat).toContain("give only the first one with its options");
+    expect(flat).toContain("one paragraph under 500 characters");
+    expect(flat).not.toContain("then name the options");
   });
 
   it("tells the agent to re-arm the watch and to keep the summary spoken", () => {

@@ -1864,6 +1864,38 @@ describe("orchestrate.publishQuestion tells the main agent a question is open", 
       ended: "finished",
     });
   });
+
+  it("says what each option does, and titles only for review findings", async () => {
+    const { orch } = setup();
+    const options = [
+      { label: "Approve", description: "Goes on to the plan. Then stops." },
+      { label: "Not now", description: "" },
+    ];
+    orch.publishQuestion(
+      ask("d:/aero", {
+        questions: [
+          { question: "Approve?", header: "Spec", multiSelect: false, options },
+          {
+            question: "Which to fix?",
+            header: "Review findings",
+            multiSelect: true,
+            options,
+          },
+          {
+            question: "What next?",
+            header: "",
+            multiSelect: false,
+            options: [],
+          },
+        ],
+      }),
+    );
+    await expect(orch.watch(1)).resolves.toMatchObject({
+      message:
+        "Approve?\nOptions: Approve: Goes on to the plan. Not now.\n\n" +
+        "Which to fix?\nOptions: Approve, Not now.\n\nWhat next?",
+    });
+  });
 });
 
 describe("orchestrate.say", () => {
