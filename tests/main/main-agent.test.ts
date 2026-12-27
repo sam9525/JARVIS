@@ -1200,10 +1200,21 @@ describe("AGENT_GUIDE gives every build its own tab", () => {
       "routed to the project's main tab first",
       "launch is refused at the tab limit",
       "later builds would run on a cheaper one",
-      "Send that job to the project's main tab",
     ]) {
       expect(flat).not.toContain(gone);
     }
+  });
+
+  it("keeps page and report jobs on the main tab", () => {
+    expect(flat).toContain(
+      "Send that job to the project's main tab (or to Scratch for a one-off that belongs to no project)",
+    );
+  });
+
+  it("gives a follow-up on main that changes code its own tab", () => {
+    expect(flat).toContain(
+      "never to a new one. When that session is main and the follow-up asks for a code change, it is a build: give it its own tab, with what main found in the prompt.",
+    );
   });
 
   it("asks for a new task's details and says a failure in one sentence", () => {
@@ -1284,7 +1295,7 @@ describe("AGENT_GUIDE start order", () => {
       "When the user drops a group, remove its own entry from `QUEUE.md` if it has one, set its task lines back to `- [ ]` in `TODO.md`, and delete the `After:` lines that name it from the other entries.",
     );
     expect(flat).toContain(
-      "In both cases then send that workspace's entries that have no `After:` line",
+      "In each case then send that workspace's entries that have no `After:` line",
     );
   });
 

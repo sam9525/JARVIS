@@ -568,6 +568,9 @@ describe("mcp.mjs", () => {
     expect(send).toContain("Every build gets its own tab");
     expect(send).toContain("with fresh: true");
     expect(send).toContain("each folder under its .worktrees");
+    expect(send).toContain(
+      "with its session label. When that session is main and the follow-up asks for a code change, it is a build: give it its own tab, with what main found in the prompt.",
+    );
     expect(send).not.toContain("routed to the project's main tab first");
     expect(text("jarvis_launch")).toContain("main is never refused");
     expect(text("jarvis_close")).toContain("side tab that only planned");

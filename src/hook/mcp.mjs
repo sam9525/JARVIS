@@ -74,7 +74,9 @@ const TOOLS = [
       "routed under Routing a project task below. Pass label with every fresh send: one word that names the task, such as\n" +
       'label: "tabs". The new tab shows it at once.\n' +
       "A follow-up on what a session already did goes to that session, with its\n" +
-      "session label.\n" +
+      "session label. When that session is main and the follow-up asks for a code\n" +
+      "change, it is a build: give it its own tab, with what main found in the\n" +
+      "prompt.\n" +
       "Resuming: when that session has closed (a closed: true row in\n" +
       "jarvis_list), decide whether the request continues its work: the same\n" +
       "to-do task, or a follow-up on its last result. Only then jarvis_launch\n" +
