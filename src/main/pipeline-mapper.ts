@@ -1,7 +1,7 @@
 import { resolveSessionKey, type RawHookEvent } from "./event-mapper";
 import { resolveWorkspace } from "./workspaces";
 import { STAGE_BY_SKILL } from "./status-mapper";
-import { toAnswers, toQuestions } from "./ask-mapper";
+import { toAnswers, toQuestions, type AskQuestion } from "./ask-mapper";
 import {
   APPROVE,
   GATE_OPTIONS,
@@ -62,7 +62,7 @@ export function peerOpened(
 
 type Stage = "Spec" | "Plan" | "Build";
 
-function gateStep(raw: RawHookEvent): PipelineStep | undefined {
+export function gateQuestion(raw: RawHookEvent): AskQuestion | undefined {
   const input = raw.tool_input ?? {};
   for (const q of toQuestions(input.questions)) {
     const options = Object.hasOwn(GATE_OPTIONS, q.header)
@@ -70,15 +70,21 @@ function gateStep(raw: RawHookEvent): PipelineStep | undefined {
       : undefined;
     const labels = q.options.map((o) => o.label);
     if (
-      !options ||
-      labels.length !== options.length ||
-      !options.every((o, i) => o === labels[i])
+      options &&
+      labels.length === options.length &&
+      options.every((o, i) => o === labels[i])
     )
-      continue;
-    if (q.header === SPEC_GATE) return "spec-gate";
-    if (q.header === PLAN_GATE) return "plan-gate";
-    if (q.header === MANUAL_CHECK_GATE) return "manual-check";
+      return q;
   }
+  return undefined;
+}
+
+function gateStep(raw: RawHookEvent): PipelineStep | undefined {
+  const q = gateQuestion(raw);
+  if (!q) return undefined;
+  if (q.header === SPEC_GATE) return "spec-gate";
+  if (q.header === PLAN_GATE) return "plan-gate";
+  if (q.header === MANUAL_CHECK_GATE) return "manual-check";
   return undefined;
 }
 
