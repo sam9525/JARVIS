@@ -276,6 +276,7 @@ describe("ensureMainAgent", () => {
       AGENT_GUIDE.indexOf("\n## ", from + 1),
     );
     expect(finish).toContain("autoApproved");
+    expect(finish).toContain("`checks` means");
   });
 
   it("the Finish summary tells the agent to speak a question finish", () => {

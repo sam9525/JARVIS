@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 9 -->
+<!-- jarvis-rules-version: 10 -->
 
 # JARVIS pipeline
 
@@ -102,11 +102,10 @@ spec 1's tasks, without the batch step.
    Build on a branch feature/<label>: the main tab creates it from develop in
    its own folder; a worktree session sits on a detached commit, so it runs
    git switch -c feature/<label> before building. When the build is done,
-   commit, run git rebase develop and run the full tests. In a worktree
-   session, ask when the rebase conflicts beyond what you can resolve with
-   confidence or tests fail after the rebase: AskUserQuestion, header
-   "Merge", the problem in the question, options "Stop here" and "Fix and
-   retry".
+   commit, run git rebase develop and run the full tests. Ask when the rebase
+   conflicts beyond what you can resolve with confidence or tests fail after
+   the rebase: AskUserQuestion, header "Merge", the problem in the question,
+   options "Stop here" and "Fix and retry".
    When the build is committed and the full tests pass, ask the Manual check
    gate before you merge or mark the build ready: AskUserQuestion, header
    "Manual check", the list of what I should check by hand in the question,

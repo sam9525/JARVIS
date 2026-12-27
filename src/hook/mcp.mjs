@@ -317,9 +317,10 @@ const TOOLS = [
       "it as done unless your CLAUDE.md calls it a real report). When you speak a " +
       "finish, name the workspace and the tab: the topic when there is one, " +
       'else the session ("main" for the main tab). A finish may carry ' +
-      "autoApproved (spec, plan, release, review): the gates auto mode approved; " +
+      "autoApproved (spec, plan, release, review, checks): the gates auto mode approved; " +
       "review means the review findings were skipped, so the spec or plan " +
-      "went on unreviewed; when present, say in a few words which. Returns { timeout: true } if " +
+      "went on unreviewed; checks means auto mode left the manual checks for later; " +
+      "when present, say in a few words which. Returns { timeout: true } if " +
       "nothing finishes in time. Call it again after you handle an event to " +
       "keep watching the fleet. When the finish is a vault note lookup that " +
       "ended finished, do not summarise it aloud: pass its answer on as " +
