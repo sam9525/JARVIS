@@ -191,4 +191,15 @@ describe("createModelListCache", () => {
     await vi.waitFor(() => expect(error).toHaveBeenCalled());
     error.mockRestore();
   });
+
+  it("reads the store once, and an unreadable one counts as empty", async () => {
+    const store = memoryStore();
+    store.read.mockRejectedValue(new Error("locked"));
+    const { saved, refresh } = createModelListCache(async () => ["m1"], store);
+
+    expect(await saved("a")).toEqual([]);
+    expect(await refresh("a")).toEqual(["m1"]);
+    expect(await saved("a")).toEqual(["m1"]);
+    expect(store.read).toHaveBeenCalledTimes(1);
+  });
 });

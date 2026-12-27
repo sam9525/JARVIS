@@ -48,6 +48,7 @@ export default function ReviewPeersSettings(): React.JSX.Element {
           .then((reply) => {
             if (!alive || "error" in reply) return;
             setModels((m) => ({ ...m, [id]: reply }));
+            // an empty list is an unknown one, so it cannot rule out a pick
             if (reply.list.length > 0) {
               setPicked((p) => {
                 const pick = p[id];
@@ -70,10 +71,8 @@ export default function ReviewPeersSettings(): React.JSX.Element {
     setPicked((p) => ({ ...p, [company]: model }));
     const revert = (): void =>
       setPicked((p) => {
-        if (!(company in p)) return p;
-        const next = { ...p };
-        delete next[company];
-        return next;
+        const { [company]: _failed, ...rest } = p;
+        return rest;
       });
     window.jarvis
       .setPeerModel(company, model)

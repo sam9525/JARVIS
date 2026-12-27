@@ -268,6 +268,7 @@ describe("ReviewPeersSettings", () => {
     setPeerModel.mockResolvedValue({ error: "x" });
     await act(async () => root.render(<ReviewPeersSettings />));
     await change("antigravity", "gem-high");
+    expect(setPeerModel).toHaveBeenCalledWith("antigravity", "gem-high");
     expect(note("antigravity")?.textContent).toBe(
       "gem-old is gone. Reviews use Gemini High until you pick another.",
     );
