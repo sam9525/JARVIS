@@ -16,6 +16,7 @@ export interface TabAlertInput {
   siblings: SessionStatus[];
   questionOpen: boolean;
   taskDetails: boolean;
+  /** a main agent turn that a finish nudge began */
   nudged: boolean;
 }
 
@@ -85,8 +86,7 @@ export function tabAlert(input: TabAlertInput): TabAlert | null {
   // Peers report turn endings to their parent tab rather than the user.
   if (after.peerOf && after.kind !== "asking" && after.kind !== "blocked")
     return null;
-  // A finish nudge asks the main agent to speak a summary, so finishing that
-  // turn needs no desktop alert.
+  // The project tab whose finish sent the nudge has already alerted.
   if (workspace.isSelf && nudged && next === "finished") return null;
   return {
     title: alertTitle(workspace, after, siblings),
