@@ -12,6 +12,7 @@ import { agentById } from "./agents";
 import { isClaudeModel } from "./agents/claude";
 import type { SessionInfo } from "./sessions";
 import type { ReadyState } from "./agents/ready-gate";
+import type { SavedReview } from "./review-store";
 import { LAUNCH_SETTLE_DEADLINE_MS } from "./main-agent";
 
 /** A reopen this soon after the last close continues every project session
@@ -36,7 +37,7 @@ export type SavedPipeline = Pick<
 /** What one live session needs to come back: the agent's id to resume, the
  * label to relaunch it under, the folder its transcript is filed by, the agent
  * that ran it (absent means Claude), the Claude model it ran on (absent in
- * older records) and its pipeline row when it has one. */
+ * older records), and its pipeline row and review record when it has them. */
 export interface SavedSession {
   sessionId: string;
   label: string;
@@ -44,6 +45,7 @@ export interface SavedSession {
   agent?: AgentId;
   model?: string;
   pipeline?: SavedPipeline;
+  review?: SavedReview;
 }
 
 const isStep = (v: unknown): v is PipelineStep =>
@@ -74,6 +76,19 @@ function toSavedPipeline(raw: unknown): SavedPipeline | undefined {
   };
 }
 
+/** `raw` as a review record, or undefined unless every field has its type. */
+function toSavedReview(raw: unknown): SavedReview | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { reads, checks } = raw as Record<string, unknown>;
+  if (
+    !Array.isArray(reads) ||
+    !reads.every((r): r is string => typeof r === "string") ||
+    typeof checks !== "string"
+  )
+    return undefined;
+  return { reads, checks };
+}
+
 /** The entry `info` saves under, or null when it is not restorable. A
  * read-only review peer is never restored, because a relaunch would lose its
  * read-only mode. */
@@ -81,6 +96,7 @@ export function savedSessionOf(
   info: SessionInfo | undefined,
   sessionId: string | undefined,
   row?: Pipeline,
+  review?: SavedReview,
 ): SavedSession | null {
   if (!info || !sessionId || info.readOnly) return null;
   const pipeline =
@@ -92,6 +108,7 @@ export function savedSessionOf(
     ...(info.agent ? { agent: info.agent } : {}),
     ...(info.model ? { model: info.model } : {}),
     ...(pipeline ? { pipeline } : {}),
+    ...(review ? { review } : {}),
   };
 }
 
@@ -119,6 +136,7 @@ function readEntry(
     agent: agentById(r.agent).id === r.agent ? (r.agent as AgentId) : undefined,
     model: isClaudeModel(r.model) ? r.model : undefined,
     pipeline: toSavedPipeline(r.pipeline),
+    review: toSavedReview(r.review),
   };
 }
 
@@ -148,7 +166,7 @@ export function sessionsToResume(
   const out: Record<string, SavedSession> = {};
   if (typeof p.sessions !== "object" || p.sessions === null) return out;
   for (const [key, raw] of Object.entries(p.sessions)) {
-    const { sessionId, label, cwd, agent, model, pipeline } = readEntry(
+    const { sessionId, label, cwd, agent, model, pipeline, review } = readEntry(
       key,
       raw,
       rootOf,
@@ -168,6 +186,7 @@ export function sessionsToResume(
       ...(agent ? { agent } : {}),
       ...(model ? { model } : {}),
       ...(pipeline ? { pipeline } : {}),
+      ...(review ? { review } : {}),
     };
   }
   return out;

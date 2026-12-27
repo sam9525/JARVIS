@@ -51,6 +51,8 @@ import {
 import { loginShellPath, windowsPath } from "./shell-path";
 import { createOrchestrator, submitPrompt } from "./orchestrate";
 import { createPeerHost } from "./peer-host";
+import { loadReview } from "./review-load";
+import { createReviewStore } from "./review-store";
 import { createTaskDetails } from "./task-details";
 import { DETAILS_LABEL, isDetailsTab } from "./details-tab";
 import { confirmSubmit } from "./submit-confirm";
@@ -1303,6 +1305,44 @@ app.whenReady().then(async () => {
     if (changed) send("pipelines", pipelines.snapshot());
   };
   ipcMain.handle("get-pipelines", () => pipelines.snapshot());
+  // a build peer's reads count for the Claude tab that opened it
+  const reviews = createReviewStore({
+    ownerOf: (key) => {
+      const info = sessions.get(key);
+      if (!info || info.readOnly || !ptyManager.has(key)) return null;
+      const ws = workspaces.find((w) => w.id === info.workspaceId);
+      if (!ws || ws.kind !== "code" || ws.isSelf) return null;
+      const owner = info.peerOf
+        ? sessionKey(info.workspaceId, info.peerOf)
+        : key;
+      const ownerInfo = sessions.get(owner);
+      return ownerInfo &&
+        !ownerInfo.peerOf &&
+        ptyManager.has(owner) &&
+        agentById(ownerInfo.agent).id === "claude"
+        ? owner
+        : null;
+    },
+    workspaceOf: (id) => workspaces.find((w) => w.id === id),
+  });
+  ipcMain.handle("get-review", (_e, key: string) =>
+    loadReview(String(key), {
+      tab: (k) => {
+        const info = sessions.get(k);
+        const ws = workspaces.find((w) => w.id === info?.workspaceId);
+        if (!info || !ws || ws.kind !== "code") return null;
+        return {
+          cwd: info.cwd,
+          root: ws.rootPath,
+          workspaceId: ws.id,
+          sourceId: ws.sourceId,
+          label: info.label,
+        };
+      },
+      graphFor,
+      record: (k) => reviews.get(k),
+    }),
+  );
   // restored Codex sessions, keyed by session, with the time their resumed
   // launch returned, which isFailedResume reads at exit
   const codexResumes = new Map<
@@ -1339,6 +1379,7 @@ app.whenReady().then(async () => {
         if (id.includes("#") && code === 0) stopFeed(id);
         pushStatus(status.ptyExited(id, Date.now(), code));
         pushPipelines(pipelines.forget(id));
+        reviews.forget(id);
         const resumed = codexResumes.get(id);
         codexResumes.delete(id);
         if (
@@ -1607,7 +1648,19 @@ app.whenReady().then(async () => {
       hooksHeardFrom.add(s.sessionKey);
       feedStatusEvent(feed, s, ptyManager.has(s.sessionKey));
     },
-    onPipeline: (s) => pushPipelines(pipelines.apply(s, Date.now())),
+    onPipeline: (s) => {
+      // a try each, so that neither store can stop the other
+      try {
+        pushPipelines(pipelines.apply(s, Date.now()));
+      } catch (err) {
+        console.error(`pipeline signal of ${s.key} failed:`, err);
+      }
+      try {
+        reviews.apply(s);
+      } catch (err) {
+        console.error(`review signal of ${s.key} failed:`, err);
+      }
+    },
     getWorkspaces: () => workspaces,
   };
 
@@ -2104,6 +2157,7 @@ app.whenReady().then(async () => {
       // a crashed session has nothing to kill, and this is what ends its tab
       pushStatus(status.ptyExited(key, Date.now(), 0));
       pushPipelines(pipelines.forget(key));
+      reviews.forget(key);
       if (killed) send("pty-exit", key, 0);
       if (!info) {
         await peerHost.settleClose(key, false);
@@ -2635,7 +2689,8 @@ app.whenReady().then(async () => {
       const info = sessions.get(key);
       const sid = status.sessionId(key) || resumedWith.get(key);
       const row = rows.find((r) => r.sessionKey === key);
-      const entry = savedSessionOf(info, sid, row);
+      const review = sid ? reviews.saved(key, sid) : undefined;
+      const entry = savedSessionOf(info, sid, row, review);
       if (entry) live[key] = entry;
     }
     writeSavedSessions(userData, live, Date.now());
@@ -2689,7 +2744,10 @@ app.whenReady().then(async () => {
           codexResumes.set(key, { ws, label: saved.label, at: Date.now() });
         // a tab already reporting another session has moved past the saved row
         const current = status.sessionId(key);
-        if (r.ok && saved.pipeline && (!current || current === saved.sessionId))
+        const sameSession = r.ok && (!current || current === saved.sessionId);
+        if (sameSession && saved.review)
+          reviews.restore(key, saved.sessionId, saved.review);
+        if (sameSession && saved.pipeline)
           pushPipelines(
             pipelines.restore(
               {

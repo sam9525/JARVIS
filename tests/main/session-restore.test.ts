@@ -313,3 +313,48 @@ describe("a saved session's pipeline row", () => {
     expect(out).not.toHaveProperty("pipeline");
   });
 });
+
+describe("a saved session's review", () => {
+  const info = {
+    key: "k",
+    workspaceId: "w",
+    label: "2",
+    cwd: ROOT,
+    worktree: false,
+  };
+  const review = { reads: ["src/a.ts"], checks: "Try it" };
+
+  it("saves a tab's reads", () => {
+    expect(savedSessionOf(info, SID, undefined, review)?.review).toStrictEqual(
+      review,
+    );
+  });
+
+  it("brings the reads back", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "jarvis-sessions-"));
+    const entry = savedSessionOf(info, SID, undefined, review);
+    writeSavedSessions(dir, entry ? { k: entry } : {}, NOW);
+    const out = sessionsToResume(await readSavedSessions(dir), NOW, rootOf);
+    expect(out.k.review).toStrictEqual(review);
+  });
+
+  it.each([
+    { reads: "x", checks: "" },
+    { reads: [1], checks: "" },
+    { reads: [] },
+    null,
+  ])("drops a malformed review and keeps the session: %j", (bad) => {
+    const out = sessionsToResume(
+      {
+        closedAt: NOW,
+        sessions: {
+          k: { sessionId: SID, label: "2", cwd: ROOT, review: bad },
+        },
+      },
+      NOW,
+      rootOf,
+    ).k;
+    expect(out.sessionId).toBe(SID);
+    expect(out).not.toHaveProperty("review");
+  });
+});
