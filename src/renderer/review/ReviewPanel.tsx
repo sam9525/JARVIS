@@ -21,7 +21,7 @@ function unreadDetail(u: UnreadFile): string {
   const dir = folderOf(u.id);
   const imported = u.imports.map(baseName).join(", ");
   if (!imported) return dir;
-  return dir ? `${dir}  imports ${imported}` : `imports ${imported}`;
+  return dir ? `${dir} · imports ${imported}` : `imports ${imported}`;
 }
 
 function hubLine(h: { id: string; unread: number }): string {
@@ -169,7 +169,7 @@ export default function ReviewPanel({
           {r.unread.length > 0 && (
             <section className="border-b border-edge">
               <h3 className={`${LBL_DIM} border-b border-edge px-3 py-2`}>
-                Unread affected files
+                Not read
               </h3>
               <div className="flex flex-col">
                 {r.unread.map((u) => (
@@ -183,7 +183,7 @@ export default function ReviewPanel({
                     <span className="truncate text-[12.5px] text-ink">
                       {baseName(u.id)}
                     </span>
-                    <span className="truncate whitespace-pre text-[11.5px] text-ink-muted">
+                    <span className="truncate text-[11.5px] text-ink-muted">
                       {unreadDetail(u)}
                     </span>
                   </button>
@@ -210,7 +210,7 @@ export default function ReviewPanel({
           )}
 
           <section className="px-3 py-3">
-            <h3 className={`${LBL_DIM} mb-2`}>Checks</h3>
+            <h3 className={`${LBL_DIM} mb-2`}>Check by hand</h3>
             {r.checks.trim() ? (
               <div
                 className="preview-body text-[12.5px] leading-relaxed text-ink"

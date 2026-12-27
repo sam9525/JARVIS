@@ -162,7 +162,7 @@ describe("ReviewPanel", () => {
     );
     expect(row).toBeDefined();
     expect(row?.textContent).toContain("idle-close.ts");
-    expect(row?.textContent).toContain("src/main  imports orchestrate.ts");
+    expect(row?.textContent).toContain("src/main · imports orchestrate.ts");
   });
 
   it("opens the build's copy from a row and from a node", async () => {
