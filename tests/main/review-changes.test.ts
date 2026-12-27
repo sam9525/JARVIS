@@ -147,6 +147,8 @@ describe("reviewChanges", () => {
   it("fails outside a repo", async () => {
     const plain = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-rc-plain-"));
     extras.push(plain);
-    await expect(reviewChanges(plain, plain)).rejects.toThrow();
+    await expect(reviewChanges(plain, plain)).rejects.toThrow(
+      /^not a git repository$/,
+    );
   });
 });

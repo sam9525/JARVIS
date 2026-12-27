@@ -72,24 +72,37 @@ describe("loadReview", () => {
     expect(res).toEqual({ ok: false, error: "This tab has ended." });
   });
 
-  it("marks noIndex for graphify, a failed graph, and an empty graph", async () => {
-    const graphFor = vi.fn(async () => sampleGraph);
-    const graphify = await loadReview(
-      "tab-1",
-      makeDeps({
-        tab: () => ({
-          cwd: root,
-          root,
-          workspaceId: "ws-1",
-          sourceId: "graphify",
-          label: "Build 1",
+  it.each(["graphify", "vault"])(
+    "marks noIndex for a %s graph",
+    async (sourceId) => {
+      const graphFor = vi.fn(async () => sampleGraph);
+      const res = await loadReview(
+        "tab-1",
+        makeDeps({
+          tab: () => ({
+            cwd: root,
+            root,
+            workspaceId: "ws-1",
+            sourceId,
+            label: "Build 1",
+          }),
+          graphFor,
         }),
-        graphFor,
-      }),
-    );
-    expect(graphify.ok && graphify.review.noIndex).toBe(true);
-    expect(graphFor).not.toHaveBeenCalled();
+      );
+      expect(res.ok && res.review.noIndex).toBe(true);
+      expect(graphFor).not.toHaveBeenCalled();
+    },
+  );
 
+  it("answers with the error when the graph cannot load", async () => {
+    const res = await loadReview(
+      "tab-1",
+      makeDeps({ graphFor: () => Promise.reject(new Error("no graph")) }),
+    );
+    expect(res).toEqual({ ok: false, error: "no graph" });
+  });
+
+  it("marks noIndex for a failed graph and an empty graph", async () => {
     const failed = await loadReview(
       "tab-1",
       makeDeps({

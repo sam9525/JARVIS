@@ -58,41 +58,31 @@ export function buildReview(
   }
 
   const unreadImports = new Map<string, Set<string>>();
-  const unreadImportersByChanged = new Map<string, Set<string>>();
+  const importersByChanged = new Map<string, { all: number; unread: number }>();
   for (const [importer, imported] of importsByAffected) {
-    if (readLower.has(importer.toLowerCase())) continue;
-    unreadImports.set(importer, imported);
+    const isUnread = !readLower.has(importer.toLowerCase());
+    if (isUnread) unreadImports.set(importer, imported);
     for (const target of imported) {
-      let importers = unreadImportersByChanged.get(target);
-      if (!importers) {
-        importers = new Set<string>();
-        unreadImportersByChanged.set(target, importers);
-      }
-      importers.add(importer);
+      const count = importersByChanged.get(target) ?? { all: 0, unread: 0 };
+      count.all += 1;
+      if (isUnread) count.unread += 1;
+      importersByChanged.set(target, count);
     }
   }
 
   const hubIds = new Set<string>();
   const hubs: { id: string; unread: number }[] = [];
-  for (const [id, importers] of unreadImportersByChanged) {
-    if (importers.size > HUB_IMPORTERS) {
-      hubIds.add(id);
-      hubs.push({ id, unread: importers.size });
-    }
+  for (const [id, count] of importersByChanged) {
+    if (count.all <= HUB_IMPORTERS) continue;
+    hubIds.add(id);
+    hubs.push({ id, unread: count.unread });
   }
   hubs.sort((a, b) => b.unread - a.unread || compareId(a.id, b.id));
 
   const unread: UnreadFile[] = [];
   for (const [id, imported] of unreadImports) {
     // files that import only hubs fold into those hubs
-    let hasNonHub = false;
-    for (const target of imported) {
-      if (!hubIds.has(target)) {
-        hasNonHub = true;
-        break;
-      }
-    }
-    if (!hasNonHub) continue;
+    if ([...imported].every((target) => hubIds.has(target))) continue;
     unread.push({ id, imports: [...imported].sort(compareId) });
   }
   unread.sort(

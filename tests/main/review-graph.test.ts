@@ -141,6 +141,24 @@ describe("buildReview", () => {
     expect(rAtLimit.unread).toHaveLength(HUB_IMPORTERS);
   });
 
+  it("folds a shared file whose importers were partly read", () => {
+    const importers = Array.from(
+      { length: HUB_IMPORTERS + 1 },
+      (_, i) => `u${i}.ts`,
+    );
+    const r = buildReview(
+      [{ id: "types.ts", status: "modified" }],
+      makeGraph(
+        ["types.ts", ...importers],
+        importers.map((u) => [u, "types.ts"]),
+      ),
+      new Set(importers.slice(0, 20)),
+    );
+    expect(r.hubs).toEqual([{ id: "types.ts", unread: 6 }]);
+    expect(r.unread).toEqual([]);
+    expect(r.unreadTotal).toBe(6);
+  });
+
   it("counts a file once that imports two hubs", () => {
     const onlyH1 = Array.from({ length: HUB_IMPORTERS }, (_, i) => `a${i}.ts`);
     const onlyH2 = Array.from({ length: HUB_IMPORTERS }, (_, i) => `b${i}.ts`);

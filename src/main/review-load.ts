@@ -39,34 +39,29 @@ export async function loadReview(
   const tab = deps.tab(key);
   if (!tab) return { ok: false, error: "This tab has ended." };
 
-  let changes: Awaited<ReturnType<typeof reviewChanges>>;
   try {
-    changes = await reviewChanges(tab.root, tab.cwd);
+    const changes = await reviewChanges(tab.root, tab.cwd);
+    let graph: VaultGraph | null = null;
+    // only GitNexus edges are imports that run from importer to imported
+    if (tab.sourceId === "gitnexus") {
+      const loaded = await deps.graphFor(tab.workspaceId);
+      if (!loaded.failed && loaded.nodes.length > 0) graph = loaded;
+    }
+    const rec = deps.record(key);
+    const reads = stripPrefix(rec?.reads ?? new Set<string>(), changes.prefix);
+    return {
+      ok: true,
+      review: {
+        branch: changes.branch ?? tab.label,
+        folder: changes.folder,
+        checks: rec?.checks ?? "",
+        ...buildReview(changes.changed, graph, reads),
+      },
+    };
   } catch (err) {
     return {
       ok: false,
       error: err instanceof Error ? err.message : String(err),
     };
   }
-
-  let graph: VaultGraph | null = null;
-  // graphify holds concept nodes rather than file-level import edges
-  if (tab.sourceId !== "graphify") {
-    const loaded = await deps.graphFor(tab.workspaceId);
-    if (!loaded.failed && loaded.nodes.length > 0) graph = loaded;
-  }
-
-  const rec = deps.record(key);
-  const reads = stripPrefix(rec?.reads ?? new Set<string>(), changes.prefix);
-  const body = buildReview(changes.changed, graph, reads);
-
-  return {
-    ok: true,
-    review: {
-      branch: changes.branch ?? tab.label,
-      folder: changes.folder,
-      checks: rec?.checks ?? "",
-      ...body,
-    },
-  };
 }
