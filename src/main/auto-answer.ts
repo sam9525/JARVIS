@@ -7,6 +7,11 @@ import {
   REVIEW_FIX_NONE,
 } from "../shared/review-header";
 import { TRUST_HEADER } from "../shared/trust-header";
+import {
+  GATE_OPTIONS,
+  isManualCheckHeader,
+  MANUAL_CHECK_GATE,
+} from "./pipeline-gates";
 import { resolveWorkspace } from "./workspaces";
 
 export interface AutoAnswerOutput {
@@ -34,12 +39,21 @@ function chooseLabel(q: AskQuestion): string | null {
       ? REVIEW_FIX_NONE
       : null;
   }
-  // opening other agents' tabs, the Start order question, the Manual check gate and Trust prompts are the user's call, recommended or not
+  if (isManualCheckHeader(q.header)) {
+    if (q.multiSelect) return null;
+    const prefix = GATE_OPTIONS[MANUAL_CHECK_GATE][1].toLowerCase();
+    const later = q.options.find((o) =>
+      o.label.trim().toLowerCase().startsWith(prefix),
+    );
+    return later?.label ?? null;
+  }
+  // opening other agents' tabs, the start order, trust, and a failed merge or handoff are the user's call, recommended or not
   if (
     [
       "peers",
       "start order",
-      "manual check",
+      "merge",
+      "handoff",
       TRUST_HEADER.toLowerCase(),
     ].includes(q.header.trim().toLowerCase())
   )

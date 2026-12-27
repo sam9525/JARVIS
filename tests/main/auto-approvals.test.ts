@@ -42,6 +42,12 @@ describe("approvedGates", () => {
       "plan",
     ]);
   });
+  it("records a Manual check question as the checks gate", () => {
+    expect(approvedGates(ask([" manual check ", "Plan"]))).toEqual([
+      "checks",
+      "plan",
+    ]);
+  });
   it("is empty without a doc header", () => {
     expect(approvedGates(ask(["Pick one"]))).toEqual([]);
   });

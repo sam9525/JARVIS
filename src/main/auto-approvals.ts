@@ -4,9 +4,10 @@ import { docKindOf, type DocKind } from "../shared/doc-kind";
 import { isReviewHeader } from "../shared/review-header";
 import { toQuestions } from "./ask-mapper";
 import type { RawHookEvent } from "./event-mapper";
+import { isManualCheckHeader } from "./pipeline-gates";
 
-/** A gate kind auto mode answers: a doc gate or the review findings question. */
-export type ApprovedGate = DocKind | "review";
+/** A gate kind auto mode answers: a doc gate, the review findings question, or the manual check gate. */
+export type ApprovedGate = DocKind | "review" | "checks";
 
 /** A doc gate that auto mode answered, kept so the user can see afterwards
  * what went through without them. */
@@ -24,7 +25,11 @@ export const MAX_AUTO_APPROVALS = 200;
 export function approvedGates(raw: RawHookEvent): ApprovedGate[] {
   const gates: ApprovedGate[] = [];
   for (const q of toQuestions((raw.tool_input ?? {}).questions)) {
-    const kind = isReviewHeader(q.header) ? "review" : docKindOf(q.header);
+    const kind = isReviewHeader(q.header)
+      ? "review"
+      : isManualCheckHeader(q.header)
+        ? "checks"
+        : docKindOf(q.header);
     if (kind) gates.push(kind);
   }
   return gates;
