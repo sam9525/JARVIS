@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 11 -->
+<!-- jarvis-rules-version: 12 -->
 
 # JARVIS pipeline
 
@@ -65,7 +65,19 @@ line. The specs are built in other tabs, so your plan ends here.
    "Review in browser". The question names the spec's path. "Review in
    browser" means run interactive-html-review on the spec, then ask this gate
    again. Typed feedback means revise the spec, then ask this gate again.
-3. On "Approve", use superpowers:writing-plans to write the plan.
+3. On "Approve", first give a new project its rules file. Do this only in the
+   main tab, when the repo has a develop branch but no code yet, and neither
+   CLAUDE.md nor AGENTS.md holds anything besides the GitNexus section. Run
+   init-project with the approved spec as the Tech Spec, in place of
+   docs/tech-spec.md, and name the spec's path, relative to the repo, in the
+   Tech Spec section, saying it is in the main folder. Create CLAUDE.md or
+   merge into it without asking, keep any GitNexus section unchanged, and make
+   AGENTS.md the same. Skip the skill's GitNexus, first commit and develop
+   steps, because the setup did them. Commit only the files it wrote or
+   changed, on develop, with git add -f for CLAUDE.md and AGENTS.md, because
+   the skill's .gitignore lists them. If the skill is missing, say so in one
+   line and go on.
+   Then use superpowers:writing-plans to write the plan.
    Then give every task a peer line under its heading. A task that is
    self-contained (its own files and tests, and no work outside this repo)
    gets `peer: antigravity`; any other task gets `peer: none (<reason>)`,
@@ -98,6 +110,8 @@ line. The specs are built in other tabs, so your plan ends here.
    to a Claude implementer instead. If it is refused for trust, follow its
    refusal, and give the task to a Claude implementer only on "Don't trust".
    Unmarked tasks go to Claude implementers as usual.
+   Dispatch the final whole-branch review with model opus, even though the
+   skill asks for the most capable available model.
    Build on a branch feature/<label>: the main tab creates it from develop in
    its own folder; a worktree session sits on a detached commit, so it runs
    git switch -c feature/<label> before building. When the build is done,

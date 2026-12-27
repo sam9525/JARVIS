@@ -149,13 +149,40 @@ describe("pipeline rules file text", () => {
     );
   });
 
+  it("runs the final whole-branch review on opus, in the build step", () => {
+    const at = rules.indexOf(
+      "Dispatch the final whole-branch review with model opus, even though the skill asks for the most capable available model.",
+    );
+    expect(at).toBeGreaterThan(
+      rules.indexOf("superpowers:subagent-driven-development"),
+    );
+    expect(at).toBeLessThan(rules.indexOf("Build on a branch feature/<label>"));
+  });
+
+  it("gives a new project its rules file between spec approval and the plan", () => {
+    const step = rules.slice(
+      rules.indexOf('header "Spec"'),
+      rules.indexOf("superpowers:writing-plans"),
+    );
+    for (const text of [
+      "only in the main tab, when the repo has a develop branch but no code yet",
+      "neither CLAUDE.md nor AGENTS.md holds anything besides the GitNexus section",
+      "Run init-project with the approved spec as the Tech Spec",
+      "name the spec's path, relative to the repo, in the Tech Spec section, saying it is in the main folder",
+      "keep any GitNexus section unchanged",
+      "Commit only the files it wrote or changed, on develop, with git add -f for CLAUDE.md and AGENTS.md",
+      "If the skill is missing, say so in one line and go on.",
+    ])
+      expect(step).toContain(text);
+  });
+
   // A reminder, not a guarantee: when this hash changes, raise the version line
   // in src/hook/pipeline-rules.md too, or installed copies keep the old rules.
   it("pins the rules version to the rules text", () => {
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 11,
-      hash: "df6a7fd7506e90adf0c609e95d5dfcc389bb65797e3ce6fcb0b2b1fa7b2c8a2d",
+      version: 12,
+      hash: "0d6ef9fa4bad56e6185595f8b12d5042a91d6224ff7045770960efec62117109",
     });
   });
 });
