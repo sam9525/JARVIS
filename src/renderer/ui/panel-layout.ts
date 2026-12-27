@@ -243,6 +243,45 @@ export function fitHeight(
   return clampToViewport(p.h === h ? p : { ...p, h }, vp);
 }
 
+/** vertical movement under this counts as drag jitter, not a height choice */
+export const DRAG_DEADZONE_PX = 8;
+
+/**
+ * Update a height limit from a resize drag: small wobble leaves it alone,
+ * shrinking sets the limit to the new height, and growing raises an existing
+ * limit without imposing one on an unconstrained box.
+ */
+export function nextLimit(
+  limit: number | undefined,
+  shown: number,
+  wanted: number,
+): number | undefined {
+  if (Math.abs(wanted - shown) < DRAG_DEADZONE_PX) return limit;
+  if (wanted < shown) return wanted;
+  return limit === undefined ? undefined : Math.max(limit, wanted);
+}
+
+/**
+ * Fit a panel to its content height up to `maxH` (defaulting to its current
+ * height on the first fit) while keeping it inside the viewport.
+ */
+export function fitWithin(
+  p: PanelState,
+  contentHeight: number,
+  vp: Viewport,
+): PanelState {
+  const maxH = Math.max(MIN_H, p.maxH ?? p.h);
+  const h = Math.min(maxH, Math.max(MIN_H, contentHeight + TITLE_BAR_H));
+  const clamped = clampToViewport({ ...p, h, maxH }, vp);
+  return clamped.x === p.x &&
+    clamped.y === p.y &&
+    clamped.w === p.w &&
+    clamped.h === p.h &&
+    clamped.maxH === p.maxH
+    ? p
+    : clamped;
+}
+
 /**
  * Keep a panel wholly inside the bezel. Runs on settings load and on every
  * window resize: a panel saved on a 4K monitor is otherwise off-screen and
@@ -319,7 +358,15 @@ export function resizePanel(
 ): PanelState {
   const next = { ...p };
   if (edge.includes("e")) next.w = p.w + dx;
-  if (edge.includes("s")) next.h = p.h + dy;
+  if (edge.includes("s")) {
+    // A content-fitted panel snaps back to its shorter height after the drag,
+    // so letting clampToViewport slide y up would strand the panel higher.
+    const d =
+      p.maxH !== undefined
+        ? Math.min(dy, vp.height - BEZEL_INSET - p.y - p.h)
+        : dy;
+    next.h = p.h + d;
+  }
   if (edge.includes("w")) {
     const d = clamp(dx, BEZEL_INSET - p.x, p.w - MIN_W);
     next.x = p.x + d;
@@ -330,7 +377,9 @@ export function resizePanel(
     next.y = p.y + d;
     next.h = p.h - d;
   }
-  return clampToViewport(next, vp);
+  const clamped = clampToViewport(next, vp);
+  if (p.maxH === undefined) return clamped;
+  return { ...clamped, maxH: nextLimit(p.maxH, p.h, clamped.h) };
 }
 
 export function raise(panels: PanelMap, id: PanelId): PanelMap {
@@ -433,16 +482,17 @@ export function rescaleAll(
         : leftGap <= rightGap
           ? p.x
           : to.width - BEZEL_INSET - rightGap - p.w;
-    next[id] = clampToViewport(
-      {
-        ...p,
-        x: fixed ? anchor : Math.round(BEZEL_INSET + leftGap * fx),
-        y: Math.round(TOP_INSET + (p.y - TOP_INSET) * fy),
-        w: fixed ? p.w : Math.round(p.w * fx),
-        h: Math.round(p.h * fy),
-      },
-      to,
-    );
+    const scaled: PanelState = {
+      ...p,
+      x: fixed ? anchor : Math.round(BEZEL_INSET + leftGap * fx),
+      y: Math.round(TOP_INSET + (p.y - TOP_INSET) * fy),
+      w: fixed ? p.w : Math.round(p.w * fx),
+      h: Math.round(p.h * fy),
+    };
+    if (p.maxH !== undefined) {
+      scaled.maxH = Math.max(MIN_H, Math.round(p.maxH * fy));
+    }
+    next[id] = clampToViewport(scaled, to);
   }
   // the composer belongs to the list: it keeps its offset from the list
   // rather than anchoring on its own and drifting apart from it

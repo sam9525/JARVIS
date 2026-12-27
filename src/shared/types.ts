@@ -262,6 +262,8 @@ export interface PanelState {
   y: number;
   w: number;
   h: number;
+  /** tallest a content-fitted panel may get; absent = `h` */
+  maxH?: number;
   collapsed: boolean;
   z: number;
 }
@@ -459,7 +461,7 @@ export interface Settings {
   panelViewport?: { width: number; height: number };
   /** the width the user last gave the task view; its height and place are never stored */
   viewWidth?: number;
-  /** Stored width and optional height of the inbox detail box; its side and place derive from the panel. */
+  /** Stored width and optional maximum height of the inbox detail box; its side and place derive from the panel. */
   messageBoxSize?: MessageBoxSize;
   /**
    * A workspace's main colour, keyed by workspace id: its biggest folder's hue

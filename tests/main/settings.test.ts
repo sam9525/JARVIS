@@ -377,6 +377,21 @@ describe("settings", () => {
     expect((await loadSettings(f)).panels.workspace.progress).toEqual(progress);
   });
 
+  it("keeps a panel's maxH and drops only a bad one", async () => {
+    const box = { x: 5, y: 44, w: 520, h: 200, collapsed: false, z: 21 };
+    const load = async (maxH: unknown) =>
+      (
+        await loadSettings(
+          await writeSettings({
+            panels: { home: { progress: { ...box, maxH } } },
+          }),
+        )
+      ).panels.home.progress;
+    expect(await load(360)).toEqual({ ...box, maxH: 360 });
+    expect(await load("tall")).toEqual(box);
+    expect(await load(-1)).toEqual(box);
+  });
+
   it("keeps a saved progressView and falls back to chips", async () => {
     expect(
       (await loadSettings(await writeSettings({ progressView: "flow" })))

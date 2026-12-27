@@ -14,6 +14,8 @@ import {
   besideTodos,
   fittedView,
   fitHeight,
+  fitWithin,
+  nextLimit,
   Z_BASE,
   clampAll,
   clampToViewport,
@@ -221,6 +223,24 @@ describe("resizePanel", () => {
     const p = resizePanel(at(100, 100, 300, 400), -9999, 0, VP, "w");
     expect(p.x).toBe(BEZEL_INSET);
     expect(p.x + p.w).toBe(400);
+  });
+
+  it("moves maxH by the drag rule, and leaves a panel without one alone", () => {
+    const p = { ...at(100, 100, 300, 200), maxH: 360 };
+    expect(resizePanel(p, 0, 50, VP).maxH).toBe(360);
+    expect(resizePanel(p, 0, 250, VP).maxH).toBe(450);
+    expect(resizePanel(p, 0, -50, VP).maxH).toBe(150);
+    expect(resizePanel(p, 0, 50, VP, "n").maxH).toBe(150);
+    expect(resizePanel(p, 80, -3, VP, "se")).toMatchObject({
+      w: 380,
+      maxH: 360,
+    });
+    expect(resizePanel(p, 0, 0, VP).maxH).toBe(360);
+    // past the bottom inset the bottom edge stops; the panel must not slide up
+    expect(resizePanel({ ...p, y: 600 }, 0, 400, VP).y).toBe(600);
+    expect("maxH" in resizePanel(at(100, 100, 300, 200), 0, 50, VP)).toBe(
+      false,
+    );
   });
 });
 
@@ -494,6 +514,27 @@ describe("rescaleAll", () => {
     const panels: PanelMap = { preview: at(100, 100) };
     expect(rescaleAll(panels, from, from).preview).toBe(panels.preview);
   });
+
+  it("scales maxH with the vertical span, floors at MIN_H, and skips panels without one", () => {
+    const a = { width: 1600, height: 900 };
+    const b = { width: 1600, height: 1200 };
+    const fy =
+      (b.height - TOP_INSET - BEZEL_INSET) /
+      (a.height - TOP_INSET - BEZEL_INSET);
+    const progress: PanelState = { ...at(100, 100, 640, 200), maxH: 360 };
+    const grown = rescaleAll({ progress }, a, b).progress;
+    expect(grown?.maxH).toBe(Math.round(360 * fy));
+
+    const shrunk = rescaleAll({ progress }, a, {
+      width: 1600,
+      height: 200,
+    }).progress;
+    expect(shrunk?.maxH).toBe(MIN_H);
+
+    const plain = rescaleAll({ preview: at(100, 100, 300, 200) }, a, b).preview;
+    expect(plain).toBeDefined();
+    expect(plain && "maxH" in plain).toBe(false);
+  });
 });
 
 describe("the reserved top line", () => {
@@ -645,6 +686,49 @@ describe("fitHeight", () => {
   it("returns the same object when nothing changes", () => {
     const p = at(300, 200, 400, 150 + TITLE_BAR_H);
     expect(fitHeight(p, 150, VP)).toBe(p);
+  });
+});
+
+describe("nextLimit", () => {
+  it("keeps the limit when the height did not really change", () => {
+    expect(nextLimit(906, 300, 300)).toBe(906);
+    expect(nextLimit(906, 300, 293)).toBe(906);
+    expect(nextLimit(906, 300, 307)).toBe(906);
+  });
+  it("shrinking sets it, growing only raises it", () => {
+    expect(nextLimit(906, 300, 250)).toBe(250);
+    expect(nextLimit(906, 300, 350)).toBe(906);
+    expect(nextLimit(300, 300, 500)).toBe(500);
+  });
+  it("growing without a limit stays without one", () => {
+    expect(nextLimit(undefined, 300, 500)).toBeUndefined();
+    expect(nextLimit(undefined, 300, 250)).toBe(250);
+  });
+});
+
+describe("fitWithin", () => {
+  it("takes today's height as the maximum on the first fit", () => {
+    expect(fitWithin(at(100, 100, 300, 360), 162, VP)).toMatchObject({
+      h: 162 + TITLE_BAR_H,
+      maxH: 360,
+    });
+  });
+  it("stops at the maximum and floors at MIN_H", () => {
+    const p = { ...at(100, 100, 300, 200), maxH: 360 };
+    expect(fitWithin(p, 2000, VP)).toMatchObject({ h: 360, maxH: 360 });
+    expect(fitWithin(p, 10, VP).h).toBe(MIN_H);
+    expect(fitWithin({ ...p, maxH: 50 }, 2000, VP)).toMatchObject({
+      h: MIN_H,
+      maxH: MIN_H,
+    });
+  });
+  it("returns the same object when nothing changes", () => {
+    const p = fitWithin({ ...at(100, 100, 300, 360), maxH: 360 }, 162, VP);
+    expect(fitWithin(p, 162, VP)).toBe(p);
+    // the window, not maxH, is what stops this one
+    const tall = fitWithin({ ...at(100, 100, 300, 360), maxH: 5000 }, 4000, VP);
+    expect(tall.maxH).toBe(5000);
+    expect(fitWithin(tall, 4000, VP)).toBe(tall);
   });
 });
 
