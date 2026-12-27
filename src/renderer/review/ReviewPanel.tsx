@@ -41,7 +41,7 @@ export default function ReviewPanel({
     result: ReviewResult;
   } | null>(null);
   const [reload, setReload] = useState(0);
-  const [checksHtml, setChecksHtml] = useState("");
+  const [rendered, setRendered] = useState({ checks: "", html: "" });
 
   useEffect(() => {
     let cancelled = false;
@@ -94,14 +94,11 @@ export default function ReviewPanel({
   const checks = review?.checks ?? "";
 
   useEffect(() => {
-    if (!checks.trim()) {
-      setChecksHtml("");
-      return;
-    }
+    if (!checks.trim()) return;
     let cancelled = false;
     renderNote(checks, NOTE_DEPS)
       .then((html) => {
-        if (!cancelled) setChecksHtml(html);
+        if (!cancelled) setRendered({ checks, html });
       })
       .catch(console.error);
     return () => {
@@ -169,7 +166,7 @@ export default function ReviewPanel({
           }
         >
           {(r.unread.length > 0 || visibleHubs.length > 0) && (
-            <section className="border-b border-edge">
+            <section>
               <h3 className={`${LBL_DIM} border-b border-edge px-3 py-2`}>
                 Not read
               </h3>
@@ -180,7 +177,7 @@ export default function ReviewPanel({
                     type="button"
                     title={u.id}
                     onClick={() => openId(u.id)}
-                    className="flex w-full cursor-pointer flex-col border-b border-edge px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-accent/5 focus:bg-accent/5 focus:outline-none"
+                    className="flex w-full cursor-pointer flex-col border-b border-edge px-3 py-2 text-left transition-colors hover:bg-accent/5 focus:border-accent focus:outline-none"
                   >
                     <span className="truncate text-[12.5px] text-ink">
                       {baseName(u.id)}
@@ -194,7 +191,7 @@ export default function ReviewPanel({
                   <div
                     key={h.id}
                     title={h.id}
-                    className="truncate border-b border-edge px-3 py-2 text-[11.5px] text-ink-muted last:border-b-0"
+                    className="truncate border-b border-edge px-3 py-2 text-[11.5px] text-ink-muted"
                   >
                     {hubLine(h)}
                   </div>
@@ -208,7 +205,9 @@ export default function ReviewPanel({
             {r.checks.trim() ? (
               <div
                 className="preview-body text-[12.5px] leading-relaxed text-ink"
-                dangerouslySetInnerHTML={{ __html: checksHtml }}
+                dangerouslySetInnerHTML={{
+                  __html: rendered.checks === checks ? rendered.html : "",
+                }}
               />
             ) : (
               <p className="text-[12px] text-ink-muted">
