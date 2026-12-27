@@ -135,10 +135,11 @@ other workspace and do not call \`jarvis_list\`.
 A finish that answers the daily briefing does not get a Finish summary. It
 follows Morning resume instead, which may call \`jarvis_list\`.
 
-A finish may carry \`autoApproved\` (\`spec\`, \`plan\`, \`release\`, \`review\`): the gates
+A finish may carry \`autoApproved\` (\`spec\`, \`plan\`, \`release\`, \`review\`, \`checks\`): the gates
 auto mode approved during that session's work. When it is present, say in a
 few words which gates were approved automatically; \`review\` means the review
-findings were skipped, so the spec or plan went on unreviewed.
+findings were skipped, so the spec or plan went on unreviewed. \`checks\` means
+auto mode left the manual checks for later.
 
 A finish with \`ended: "quiet"\` is not a report: the session got no finish 10
 minutes after a send, so the work may have been dropped. Say so in one

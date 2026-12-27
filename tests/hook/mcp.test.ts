@@ -461,7 +461,10 @@ describe("mcp.mjs", () => {
     const watch: string = res.result.tools.find(
       (t: any) => t.name === "jarvis_watch",
     ).description;
-    expect(watch).toContain("autoApproved");
+    expect(watch).toContain(
+      "autoApproved (spec, plan, release, review, checks)",
+    );
+    expect(watch).toContain("checks means");
   });
 
   it("jarvis_watch describes a still-running background finish", async () => {

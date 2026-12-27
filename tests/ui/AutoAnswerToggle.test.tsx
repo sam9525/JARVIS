@@ -21,7 +21,7 @@ describe("AutoAnswerToggle", () => {
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain(">AUTO ON<");
     expect(html).toContain(
-      'title="Auto-answer on: picks Approve or the Recommended option"',
+      'title="Auto-answer on: picks Approve or the Recommended option, and merges finished builds"',
     );
   });
 

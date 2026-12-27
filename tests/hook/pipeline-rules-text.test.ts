@@ -139,8 +139,8 @@ describe("pipeline rules file text", () => {
   it("pins the rules version to the rules text", () => {
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 9,
-      hash: "0d06736796b3fddc6ff99e7cb04618c894a0806d38fff6b7068c8e8ab175d0ad",
+      version: 10,
+      hash: "c38faf692712f25c685c7e5ba8cf2915622d385c926bb80530d3f731ce695591",
     });
   });
 });
@@ -165,6 +165,13 @@ describe("worktree tabs stop at ready to merge", () => {
     expect(rules).not.toContain(
       "fast-forward still fails after one more rebase",
     );
+  });
+
+  it("the Merge question covers the main tab too", () => {
+    expect(rules).toContain(
+      'commit, run git rebase develop and run the full tests. Ask when the rebase conflicts beyond what you can resolve with confidence or tests fail after the rebase: AskUserQuestion, header "Merge"',
+    );
+    expect(rules).not.toContain("In a worktree session, ask when");
   });
 
   it("retries from the branch, then detaches again", () => {
