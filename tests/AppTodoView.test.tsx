@@ -105,6 +105,7 @@ beforeEach(() => {
     onTodoProposals: () => () => undefined,
     onUserSubmitted: () => () => undefined,
     onPreviewPath: () => () => undefined,
+    onOpenTab: () => () => undefined,
     onShowTodos: (cb: () => void) => {
       showTodos = cb;
       return () => undefined;

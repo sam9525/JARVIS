@@ -82,6 +82,7 @@ const walk = (n: any): any[] =>
     onTodoProposals: () => () => undefined,
     onShowTodos: () => () => undefined,
     onPreviewPath: () => () => undefined,
+    onOpenTab: () => () => undefined,
     onUserSubmitted: () => () => undefined,
     onSubagents: () => () => undefined,
   },

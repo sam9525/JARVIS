@@ -157,6 +157,7 @@ beforeEach(() => {
     onTodoProposals: off,
     onUserSubmitted: off,
     onPreviewPath: off,
+    onOpenTab: () => () => undefined,
     onShowTodos: off,
     onPromptSubmitted: off,
     onSubagents: off,

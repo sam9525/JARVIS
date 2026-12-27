@@ -233,6 +233,7 @@ beforeEach(() => {
     },
     onShowTodos: () => () => undefined,
     onPreviewPath: () => () => undefined,
+    onOpenTab: () => () => undefined,
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
     onSubagents: () => () => undefined,

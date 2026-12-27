@@ -132,6 +132,7 @@ describe("App: progress panel height", () => {
       onTodoProposals: () => () => undefined,
       onUserSubmitted: () => () => undefined,
       onPreviewPath: () => () => undefined,
+      onOpenTab: () => () => undefined,
       onShowTodos: () => () => undefined,
       onPromptSubmitted: () => () => undefined,
       onSubagents: () => () => undefined,

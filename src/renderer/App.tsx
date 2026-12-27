@@ -1590,6 +1590,48 @@ export default function App() {
   }, [asks, statuses, workspaces, shownKey]);
   const queueHeadKey = queueHead?.sessionKey ?? null;
   useEffect(() => setShownKey(queueHeadKey), [queueHeadKey]);
+
+  const [openTabSeq, setOpenTabSeq] = useState(0);
+  const openTab = (workspaceId: string, key: string) => {
+    const ws = workspaces.find((w) => w.id === workspaceId);
+    if (!ws) return;
+    const home = Boolean(ws.isSelf || ws.isScratch);
+    const owner = home ? orchestrator : ws;
+    if (!owner) return;
+    setDeckCleared(false);
+    if (home) {
+      setShowHome(true);
+    } else {
+      setShowHome(false);
+      openWorkspace(ws);
+    }
+    if (shownTabs(owner, home).tabs.some((t) => t.key === key)) {
+      setSelectedTabs((m) => new Map(m).set(owner.id, { key, seen: true }));
+    }
+    // brings the clicked tab's question to the front of the floating panel
+    if (asks.has(key)) setShownKey(key);
+    setOpenTabSeq((n) => n + 1);
+  };
+  const openTabRef = useRef(openTab);
+  openTabRef.current = openTab;
+  useEffect(
+    () =>
+      window.jarvis.onOpenTab((workspaceId, key) =>
+        openTabRef.current(workspaceId, key),
+      ),
+    [],
+  );
+  // Runs after the effect that folds the terminal on opening a project, so its
+  // write wins, and by then the layout is the new screen's.
+  useLayoutEffect(() => {
+    if (openTabSeq === 0) return;
+    setFocusedPanel("terminal");
+    const expanded = clampToViewport(
+      { ...panelState("terminal"), collapsed: false },
+      viewport,
+    );
+    setPanels(raise({ ...panels, terminal: expanded }, "terminal"));
+  }, [openTabSeq]);
   const selfAskHead =
     queueHead && queueHead.sessionKey === workspaces.find((w) => w.isSelf)?.id
       ? queueHead

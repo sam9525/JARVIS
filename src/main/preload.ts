@@ -74,6 +74,8 @@ const api = {
   // jarvis_preview → main → here: an absolute path for the preview panel
   onPreviewPath: (cb: (path: string) => void) =>
     subscribe<[string]>("preview-path", cb),
+  onOpenTab: (cb: (workspaceId: string, sessionKey: string) => void) =>
+    subscribe<[string, string]>("open-tab", cb),
   // TODO.md: read, one op at a time, a push on every write, and the agent's
   // jarvis_todos asking the panel to open
   getTodos: (): Promise<TodoList> => ipcRenderer.invoke("get-todos"),

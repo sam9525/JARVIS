@@ -153,6 +153,7 @@ beforeEach(async () => {
         previewPathListener = null;
       };
     },
+    onOpenTab: () => () => undefined,
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
     onSubagents: () => () => undefined,
