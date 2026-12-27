@@ -17,21 +17,21 @@ export function matchTask(
   }
 
   // Deduplicate by normalised text so repeated identical lines count as one task.
-  const byNorm = new Map<string, Todo>();
+  const byNorm = new Map<string, string>();
   for (const task of tasks) {
     if (task.done) continue;
     const norm = normalizeTaskText(task.text);
-    if (!byNorm.has(norm)) byNorm.set(norm, task);
+    if (!byNorm.has(norm)) byNorm.set(norm, task.text);
   }
 
   const exact = byNorm.get(needle);
   if (exact !== undefined) {
-    return { ok: true, text: exact.text };
+    return { ok: true, text: exact };
   }
 
   const matches: string[] = [];
-  for (const [norm, task] of byNorm) {
-    if (norm.startsWith(needle)) matches.push(task.text);
+  for (const [norm, text] of byNorm) {
+    if (norm.startsWith(needle)) matches.push(text);
   }
 
   if (matches.length === 1) {
@@ -49,14 +49,16 @@ export function matchTask(
   const wantedTitle =
     givenTitle ?? cleaned.replace(/^\*\*(.*)\*\*$/, "$1").trim();
   const titleNeedle = normalizeTaskText(wantedTitle);
-  const titleMatches: string[] = [];
-  if (titleNeedle) {
-    for (const task of byNorm.values()) {
-      if (task.title && normalizeTaskText(task.title) === titleNeedle) {
-        titleMatches.push(task.text);
-      }
-    }
+  // Two open lines can share a text under different titles, so every open task
+  // is searched, not one per text.
+  const byTitle = new Map<string, string>();
+  for (const task of tasks) {
+    if (task.done || !task.title || !titleNeedle) continue;
+    if (normalizeTaskText(task.title) !== titleNeedle) continue;
+    const norm = normalizeTaskText(task.text);
+    if (!byTitle.has(norm)) byTitle.set(norm, task.text);
   }
+  const titleMatches = [...byTitle.values()];
 
   if (titleMatches.length === 1) {
     return { ok: true, text: titleMatches[0] };

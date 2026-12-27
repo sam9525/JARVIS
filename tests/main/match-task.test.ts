@@ -104,6 +104,13 @@ describe("matchTask", () => {
       });
     });
 
+    it("finds a title whose task shares its text with another line", () => {
+      const twins = parseTodos(
+        ["- [ ] **A** x @JARVIS", "- [ ] **B** x @JARVIS"].join("\n"),
+      ).todos;
+      expect(matchTask("B", twins)).toEqual({ ok: true, text: "x" });
+    });
+
     it("refuses a title two tasks share", () => {
       expect(matchTask("Twin", tasks)).toEqual({
         ok: false,
