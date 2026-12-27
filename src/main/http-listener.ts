@@ -1,6 +1,7 @@
 import http from "node:http";
 import { mapHookEvent, type RawHookEvent } from "./event-mapper";
 import { mapStatusEvent } from "./status-mapper";
+import { teammatesIdle } from "./teammates-idle";
 import { mapAskEvent, type AskPrompt } from "./ask-mapper";
 import { mapTextQuestion } from "./text-question-mapper";
 import { mapSessionStart, type SessionStart } from "./session-start";
@@ -107,7 +108,7 @@ export function runMappers(
   }
   // the reply is an offer Claude Code may not take, so every event still maps
   try {
-    const s = mapStatusEvent(raw, ws);
+    const s = mapStatusEvent(raw, ws, teammatesIdle);
     if (s) sinks.onStatus(s);
   } catch {
     /* status mapping failed — highlights already went out */

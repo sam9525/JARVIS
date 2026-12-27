@@ -16,7 +16,7 @@
  *   Note: Notification carries `notification_type` and `message`.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { mapStatusEvent } from "../../src/main/status-mapper";
@@ -223,6 +223,54 @@ describe("mapStatusEvent", () => {
       ended: "finished",
       message: "The page is up.",
     });
+  });
+
+  const mate = {
+    id: "t1",
+    type: "teammate",
+    status: "running",
+    description: "A",
+  };
+  const stopWith = (
+    tasks: unknown[],
+    idle?: (t: string, d: string[]) => boolean,
+  ) =>
+    mapStatusEvent(
+      {
+        ...base,
+        hook_event_name: "Stop",
+        transcript_path: "T.jsonl",
+        background_tasks: tasks,
+        last_assistant_message: "Done.",
+      },
+      workspaces,
+      idle,
+    );
+
+  it("a Stop whose helpers are all idle is a finish", () => {
+    const idle = vi.fn(() => true);
+    const monitor = { id: "m1", type: "monitor" };
+    expect(stopWith([mate, monitor], idle)).toMatchObject({
+      kind: "idle",
+      ended: "finished",
+      awaitingBackground: false,
+    });
+    expect(idle).toHaveBeenCalledWith("T.jsonl", ["A"]);
+  });
+
+  it("a Stop still waits on a working helper or on other work", () => {
+    expect(stopWith([mate], () => false)?.awaitingBackground).toBe(true);
+    expect(stopWith([mate])?.awaitingBackground).toBe(true);
+    for (const type of ["shell", "subagent"])
+      expect(stopWith([mate, { type }], () => true)?.awaitingBackground).toBe(
+        true,
+      );
+  });
+
+  it("a helper without a description counts as working", () => {
+    expect(
+      stopWith([{ type: "teammate" }], () => true)?.awaitingBackground,
+    ).toBe(true);
   });
 
   it("a permission notification is 'blocked'", () => {

@@ -44,12 +44,26 @@ function stageOf(
   return stage ? { stage } : {};
 }
 
+function teammateDescriptions(tasks: unknown[]): string[] | null {
+  const out: string[] = [];
+  for (const t of tasks) {
+    if (typeof t !== "object" || t === null) return null;
+    const rec = t as { type?: unknown; description?: unknown };
+    if (rec.type !== "teammate" || typeof rec.description !== "string")
+      return null;
+    out.push(rec.description);
+  }
+  return out;
+}
+
 // Second, independent mapper: same raw payload as mapHookEvent, different
 // question. This one asks "what is this workspace doing", not "which nodes
 // light up". Neither knows about the other.
 export function mapStatusEvent(
   raw: RawHookEvent,
   workspaces: Workspace[],
+  idle: (transcriptPath: string, descriptions: string[]) => boolean = () =>
+    false,
 ): StatusEvent | null {
   if (!raw.session_id || !raw.cwd) return null;
   const ws = resolveWorkspace(workspaces, raw.cwd);
@@ -82,13 +96,28 @@ export function mapStatusEvent(
       // The turn waits on background work, so it is not over, but what it says
       // still reaches the user. A monitor (an Artifact's comment subscription
       // among them) can run for the rest of the session without starting a
-      // turn, so it is not waited on.
+      // turn, so it is not waited on. Idle teammates stay listed as running
+      // until their next message, so they are not waited on either.
+      const tasks = Array.isArray(raw.background_tasks)
+        ? raw.background_tasks.filter(
+            (t) => (t as { type?: unknown } | null)?.type !== "monitor",
+          )
+        : [];
+      const transcript =
+        typeof raw.transcript_path === "string" ? raw.transcript_path : null;
+      const descriptions =
+        tasks.length > 0 && transcript !== null
+          ? teammateDescriptions(tasks)
+          : null;
+      const isQuestion = Boolean(parseTextQuestion(message ?? ""));
       if (
-        Array.isArray(raw.background_tasks) &&
-        raw.background_tasks.some(
-          (t) => (t as { type?: unknown })?.type !== "monitor",
-        ) &&
-        !parseTextQuestion(message ?? "")
+        tasks.length > 0 &&
+        !isQuestion &&
+        !(
+          transcript !== null &&
+          descriptions !== null &&
+          idle(transcript, descriptions)
+        )
       )
         return {
           ...common,
@@ -103,7 +132,7 @@ export function mapStatusEvent(
         kind: "idle",
         call: "",
         step: "",
-        ended: parseTextQuestion(message ?? "") ? "question" : "finished",
+        ended: isQuestion ? "question" : "finished",
         awaitingBackground: false,
         message,
       };
