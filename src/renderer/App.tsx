@@ -79,6 +79,7 @@ import ProgressToggle from "./progress/ProgressToggle";
 import ProgressProjectPicker from "./progress/ProgressProjectPicker";
 import useProgressProject from "./progress/use-progress-project";
 import { progressTabs } from "./progress/progress-rows";
+import ReviewPanel from "./review/ReviewPanel";
 import { gitProjectOf } from "./git/git-project";
 import type { GitTarget } from "./session-screen/git-target";
 import { nextViewState } from "./todos/view-geometry";
@@ -202,6 +203,7 @@ const SHARED_PANELS = new Set<PanelId>([
   "ask",
   "preview",
   "progress",
+  "review",
 ]);
 
 // the list and the chart each keep their own box
@@ -864,6 +866,25 @@ export default function App() {
     setShowGit(true);
   };
 
+  const [showReview, setShowReview] = useState(false);
+  const [reviewTab, setReviewTab] = useState<{
+    key: string;
+    label: string;
+  } | null>(null);
+  const openReview = (key: string, label: string) => {
+    setReviewTab({ key, label });
+    focusPanel("review");
+    setShowReview(true);
+  };
+  // main forgets what a session read when it ends, so its review ends with it
+  useEffect(() => {
+    if (!reviewTab) return;
+    const live = statuses.some((s) =>
+      s.sessions.some((x) => x.key === reviewTab.key && x.live),
+    );
+    if (!live) setShowReview(false);
+  }, [statuses, reviewTab]);
+
   // Keyed on the shown project alone: a status push or a session starting
   // inside the project leaves the id unchanged, so it never re-folds. A layout
   // effect, so a project without a live session never paints an open terminal.
@@ -890,6 +911,18 @@ export default function App() {
     [onPreviewEvent],
   );
 
+  const showPreview = (target: PreviewTarget) => {
+    onPreviewEvent.cancel();
+    setPreview(target);
+    setFocusedPanel("preview");
+    // one write: a second one would overwrite the raised z
+    const stored = panelState("preview");
+    const expanded = stored.collapsed
+      ? clampToViewport({ ...stored, collapsed: false }, viewport)
+      : stored;
+    setPanels(raise({ ...panels, preview: expanded }, "preview"));
+  };
+
   // opens over whatever screen is showing, reading the question's own workspace
   // and draws above the question until another panel takes focus
   const openDoc = (
@@ -898,8 +931,7 @@ export default function App() {
     kind: DocKind,
     line?: number,
   ) => {
-    onPreviewEvent.cancel();
-    setPreview(
+    showPreview(
       kind === "release"
         ? { path: id, pinned: true }
         : {
@@ -911,13 +943,6 @@ export default function App() {
             }),
           },
     );
-    setFocusedPanel("preview");
-    // one write: a second one would overwrite the raised z
-    const stored = panelState("preview");
-    const expanded = stored.collapsed
-      ? clampToViewport({ ...stored, collapsed: false }, viewport)
-      : stored;
-    setPanels(raise({ ...panels, preview: expanded }, "preview"));
   };
   // (end of openDoc)
 
@@ -1775,6 +1800,7 @@ export default function App() {
     if (viewShown) live.view = panelState("view");
     if (showGit) live.git = panelState("git");
     if (showProgress && progressProject) live.progress = panelState("progress");
+    if (showReview && reviewTab) live.review = panelState("review");
     return live;
   }, [
     deckCleared,
@@ -1791,6 +1817,8 @@ export default function App() {
     showGit,
     showProgress,
     progressProject,
+    showReview,
+    reviewTab,
     panels,
   ]);
 
@@ -2609,6 +2637,30 @@ export default function App() {
             view={progressView}
             // +1 covers integer rounding that can come out one short and show a scrollbar
             onContentHeight={(px) => fitProgressRef.current(px + 1)}
+            onReview={openReview}
+          />
+        )}
+      </Panel>
+
+      <Panel
+        id="review"
+        title={`REVIEW · ${(reviewTab?.label ?? "").toUpperCase()}`}
+        open={showReview}
+        state={panelState("review")}
+        focused={focusedPanel === "review"}
+        hidden={deckCleared}
+        onChange={(next) => setPanel("review", next)}
+        onFocus={() => focusPanel("review")}
+        onClose={() => setShowReview(false)}
+      >
+        {reviewTab && (
+          <ReviewPanel
+            key={reviewTab.key}
+            sessionKey={reviewTab.key}
+            onOpenFile={(path) => {
+              setDeckCleared(false);
+              showPreview({ path });
+            }}
           />
         )}
       </Panel>

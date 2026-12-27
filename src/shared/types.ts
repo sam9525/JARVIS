@@ -191,7 +191,8 @@ export type PanelId =
   | "compose"
   | "view"
   | "git"
-  | "progress";
+  | "progress"
+  | "review";
 export type LayoutId = "home" | "workspace";
 
 export type PipelineStep =

@@ -392,6 +392,12 @@ describe("settings", () => {
     expect(await load(-1)).toEqual(box);
   });
 
+  it("keeps the review panel's geometry", async () => {
+    const review = { x: 5, y: 44, w: 900, h: 560, collapsed: false, z: 21 };
+    const f = await writeSettings({ panels: { home: { review } } });
+    expect((await loadSettings(f)).panels.home.review).toEqual(review);
+  });
+
   it("keeps a saved progressView and falls back to chips", async () => {
     expect(
       (await loadSettings(await writeSettings({ progressView: "flow" })))

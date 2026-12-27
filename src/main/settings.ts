@@ -200,6 +200,7 @@ const PANEL_IDS: readonly PanelId[] = [
   "todo-chart",
   "git",
   "progress",
+  "review",
 ];
 
 function readPanelMap(u: unknown): PanelMap {

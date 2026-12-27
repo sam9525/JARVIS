@@ -12,10 +12,12 @@ export default function ProgressPanel({
   tabs,
   view,
   onContentHeight,
+  onReview,
 }: {
   tabs: SessionTab[];
   view: ProgressView;
   onContentHeight?: (px: number) => void;
+  onReview(key: string, label: string): void;
 }) {
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -47,9 +49,9 @@ export default function ProgressPanel({
       data-testid="progress-panel"
     >
       {view === "flow" ? (
-        <ProgressFlow rows={rows} />
+        <ProgressFlow rows={rows} onReview={onReview} />
       ) : (
-        <ProgressChips rows={rows} />
+        <ProgressChips rows={rows} onReview={onReview} />
       )}
     </div>
   );

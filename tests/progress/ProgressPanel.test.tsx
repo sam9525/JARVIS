@@ -56,6 +56,7 @@ describe("ProgressPanel content height", () => {
             tabs={Array.from({ length: n }, (_, i) => tab(`t${i}`))}
             view="chips"
             onContentHeight={onContentHeight}
+            onReview={vi.fn()}
           />,
         ),
       );
@@ -76,6 +77,7 @@ describe("ProgressPanel content height", () => {
           tabs={tabs}
           view="chips"
           onContentHeight={onContentHeight}
+          onReview={vi.fn()}
         />,
       ),
     );
@@ -88,6 +90,7 @@ describe("ProgressPanel content height", () => {
           tabs={tabs}
           view="flow"
           onContentHeight={onContentHeight}
+          onReview={vi.fn()}
         />,
       ),
     );

@@ -86,6 +86,22 @@ describe("defaultPanel", () => {
     expect(defaultPanel("todo-chart", { width: 900, height: 800 }).w).toBe(880);
   });
 
+  it("opens the review 900 by 560 and centred", () => {
+    const review = defaultPanel("review", VP);
+    expect([review.w, review.h]).toEqual([900, 560]);
+    expect(review.x + review.w / 2).toBe(VP.width / 2);
+    expect(review.y + review.h / 2).toBe(VP.height / 2);
+  });
+
+  it("clamps the review to a small window", () => {
+    const vp = { width: 700, height: 400 };
+    const review = defaultPanel("review", vp);
+    expect(review.x).toBe(BEZEL_INSET);
+    expect(review.y).toBe(TOP_INSET);
+    expect(review.w).toBe(vp.width - BEZEL_INSET * 2);
+    expect(review.h).toBe(vp.height - TOP_INSET - BEZEL_INSET);
+  });
+
   it("opens the terminal folded, and nothing else", () => {
     expect(defaultPanel("terminal", VP).collapsed).toBe(true);
     expect(defaultPanel("preview", VP).collapsed).toBe(false);
@@ -377,10 +393,12 @@ describe("z-index band (I2)", () => {
       "view",
       "git",
       "progress",
+      "review",
     ];
     const panels: PanelMap = {};
     for (const id of ids) panels[id] = at(0, 0, 300, 400, Z_BASE);
-    expect(raise(panels, "progress").progress!.z).toBeLessThan(SETTINGS_Z);
+    expect(raise(panels, "review").review!.z).toBeLessThan(SETTINGS_Z);
+    expect(SETTINGS_Z).toBe(Z_BASE + 12);
   });
 
   it("raise renormalises instead of growing without bound", () => {

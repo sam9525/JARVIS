@@ -30,8 +30,8 @@ export const Z_BASE = 20;
  * the whole `raise` band rather than taking part in it. Read at render and at
  * hit-test time, which is why a stored z can never demote it.
  */
-// one past the highest z `raise` gives when all 11 panel ids are in the map
-export const SETTINGS_Z = Z_BASE + 11;
+// one past the highest z `raise` gives when all 12 panel ids are in the map
+export const SETTINGS_Z = Z_BASE + 12;
 /**
  * A pending question outranks the settings panel, and for the same reason
  * settings outranks the raise band: read at render time, so a stored z can
@@ -62,6 +62,8 @@ const GIT_W = 860;
 const GIT_H = 520;
 const PROGRESS_W = 640;
 const PROGRESS_H = 360;
+const REVIEW_W = 900;
+const REVIEW_H = 560;
 export const COMPOSE_W = 340;
 export const VIEW_W = 380;
 /** tall enough for the text box and a few rows of project chips */
@@ -153,6 +155,18 @@ export function defaultPanel(id: PanelId, vp: Viewport): PanelState {
         y: Math.round((vp.height - PROGRESS_H) / 2),
         w: PROGRESS_W,
         h: PROGRESS_H,
+        collapsed: false,
+        z: Z_BASE,
+      },
+      vp,
+    );
+  if (id === "review")
+    return clampToViewport(
+      {
+        x: Math.round((vp.width - REVIEW_W) / 2),
+        y: Math.round((vp.height - REVIEW_H) / 2),
+        w: REVIEW_W,
+        h: REVIEW_H,
         collapsed: false,
         z: Z_BASE,
       },
