@@ -17,7 +17,9 @@ function extractJson(message: string): Record<string, unknown> | null {
   const starts: number[] = [];
   const ends: number[] = [];
   for (let i = 0; i < message.length; i++) {
-    if (message[i] === "{") starts.push(i);
+    // An object with a field starts with a quote, so braces in quoted code cost no parse.
+    if (message[i] === "{" && /^\{\s*"/.test(message.slice(i, i + 200)))
+      starts.push(i);
     else if (message[i] === "}") ends.push(i);
   }
 

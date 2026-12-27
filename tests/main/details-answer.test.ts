@@ -171,4 +171,11 @@ describe("parseDetailsAnswer", () => {
       expect(fromLongStarredTitle.chart.title.length).toBeLessThanOrEqual(60);
     }
   });
+
+  it("reads past a long stretch of quoted code quickly", () => {
+    const message = "if (a) { b(); } ".repeat(1500) + JSON.stringify(good);
+    const started = performance.now();
+    expect(parseDetailsAnswer(message, "T", others).ok).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });
