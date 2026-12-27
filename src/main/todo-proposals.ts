@@ -3,6 +3,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { todayLocal } from "./briefing";
 import { checkTitle, isLinkKind, isRecord, isTaskSize } from "./chart-fields";
+import { checkTaskText } from "./task-text-check";
 import {
   projectKey,
   type ProposalChart,
@@ -11,18 +12,10 @@ import {
   type TodoOpResult,
   type TodoProposal,
 } from "../shared/types";
-import {
-  cleanText,
-  normalizeTaskText,
-  splitTitle,
-  TITLE_IN_TEXT,
-} from "../shared/task-text";
+import { normalizeTaskText } from "../shared/task-text";
 
 const MAX_PROPOSALS = 20;
-const MAX_TEXT_LENGTH = 1000;
 const REJECT_TTL_MS = 14 * 86_400_000;
-const TRAILING_PROJECT = /\s@\S+$/;
-const TRAILING_DATE = /\s\d{4}-\d{2}-\d{2}$/;
 
 export const proposalsPath = (userData: string): string =>
   path.join(userData, "jarvis-todo-proposals.json");
@@ -241,29 +234,9 @@ export function createProposalStore(
           error: "the proposal file cannot be read; restart JARVIS",
         };
       }
-      if (typeof input.text !== "string") {
-        return { ok: false, error: "text must be a string" };
-      }
-      const clean = cleanText(input.text);
-      if (!clean) {
-        return { ok: false, error: "empty task" };
-      }
-      if (clean.length > MAX_TEXT_LENGTH) {
-        return {
-          ok: false,
-          error: `task text is over ${MAX_TEXT_LENGTH} characters`,
-        };
-      }
-      if (splitTitle(clean).title !== null) {
-        return { ok: false, error: TITLE_IN_TEXT };
-      }
-      const padded = " " + clean;
-      if (TRAILING_PROJECT.test(padded) || TRAILING_DATE.test(padded)) {
-        return {
-          ok: false,
-          error: "leave out the @project and the date; the app adds them",
-        };
-      }
+      const checked = checkTaskText(input.text);
+      if (!checked.ok) return checked;
+      const clean = checked.value;
 
       const proj = projectKey(input.workspace).toLowerCase();
       const norm = normalizeTaskText(clean);

@@ -93,6 +93,19 @@ function canReach(
   return false;
 }
 
+function sameLink(
+  a: Pick<ChartLink, "from" | "to" | "kind">,
+  b: Pick<ChartLink, "from" | "to" | "kind">,
+): boolean {
+  if (a.kind !== b.kind) return false;
+  const aFrom = normalizeTaskText(a.from);
+  const aTo = normalizeTaskText(a.to);
+  const bFrom = normalizeTaskText(b.from);
+  const bTo = normalizeTaskText(b.to);
+  if (aFrom === bFrom && aTo === bTo) return true;
+  return a.kind === "same-code" && aFrom === bTo && aTo === bFrom;
+}
+
 export function createChartStore(
   file: string,
   fsImpl: ProposalStoreFs = defaultFs,
@@ -102,6 +115,13 @@ export function createChartStore(
   save(project: string, chart: ProjectChart, todos: Todo[]): TodoOpResult;
   addTask(
     project: string,
+    text: string,
+    info: ProposalChart,
+    todos: Todo[],
+  ): TodoOpResult;
+  detailTask(
+    project: string,
+    oldText: string,
     text: string,
     info: ProposalChart,
     todos: Todo[],
@@ -147,6 +167,188 @@ export function createChartStore(
       return false;
     }
     return true;
+  }
+
+  function placeTask(
+    project: string,
+    text: string,
+    info: ProposalChart,
+    todos: Todo[],
+    oldText?: string,
+  ): TodoOpResult {
+    let current: TodoChart;
+    try {
+      current = readAll();
+    } catch {
+      return { ok: false, error: READ_ERROR };
+    }
+
+    const key = projectKey(project).toLowerCase();
+    const openTodos = projectOpenTodos(project, todos);
+    const openByNorm = new Map<string, string>();
+    for (const todo of openTodos) {
+      const norm = normalizeTaskText(todo.text);
+      if (!openByNorm.has(norm)) openByNorm.set(norm, todo.text);
+    }
+
+    const newNorm = normalizeTaskText(text);
+    const existing = current[key];
+    const preserve = oldText !== undefined;
+    const oldNorm = preserve ? normalizeTaskText(oldText) : null;
+    // Another open line with the old text still owns that chart entry.
+    const shouldRename =
+      oldNorm !== null && oldNorm !== newNorm && !openByNorm.has(oldNorm);
+
+    const renamedTasks = shouldRename
+      ? (existing?.tasks ?? []).map((task) =>
+          normalizeTaskText(task.text) === oldNorm ? { ...task, text } : task,
+        )
+      : (existing?.tasks ?? []);
+    const renamedLinks = shouldRename
+      ? (existing?.links ?? []).map((link) => ({
+          ...link,
+          from: normalizeTaskText(link.from) === oldNorm ? text : link.from,
+          to: normalizeTaskText(link.to) === oldNorm ? text : link.to,
+        }))
+      : (existing?.links ?? []);
+
+    const seenTasks = new Set<string>();
+    const tasks: ChartTask[] = [];
+    let keptIndex = -1;
+    for (const task of renamedTasks) {
+      const norm = normalizeTaskText(task.text);
+      if (!openByNorm.has(norm) || seenTasks.has(norm)) continue;
+      if (norm === newNorm) {
+        if (!preserve || task.group === null) continue;
+        keptIndex = tasks.length;
+      }
+      seenTasks.add(norm);
+      tasks.push(task);
+    }
+
+    const activeGroupKeys = new Set(
+      tasks
+        .filter((t) => t.group !== null)
+        .map((t) => (t.group as string).toLowerCase()),
+    );
+    const groups = (existing?.groups ?? []).filter((group) =>
+      activeGroupKeys.has(group.label.toLowerCase()),
+    );
+
+    const links: ChartLink[] = [];
+    for (const link of renamedLinks) {
+      const fromNorm = normalizeTaskText(link.from);
+      const toNorm = normalizeTaskText(link.to);
+      if (!openByNorm.has(fromNorm) || !openByNorm.has(toNorm)) continue;
+      if (fromNorm === toNorm) continue;
+      if (!preserve && (fromNorm === newNorm || toNorm === newNorm)) continue;
+      if (links.some((kept) => sameLink(kept, link))) continue;
+      links.push(link);
+    }
+
+    const taskByNorm = new Map(
+      tasks.map((task) => [normalizeTaskText(task.text), task]),
+    );
+
+    if (keptIndex >= 0) {
+      const updated: ChartTask = {
+        text,
+        title: info.title,
+        size: info.size,
+        group: tasks[keptIndex].group,
+      };
+      tasks[keptIndex] = updated;
+      taskByNorm.set(newNorm, updated);
+    } else {
+      let targetGroup: string | null = null;
+      for (const pl of info.links) {
+        if (pl.kind !== "same-code") continue;
+        const otherNorm = normalizeTaskText(pl.text);
+        if (!openByNorm.has(otherNorm) || otherNorm === newNorm) continue;
+        const target = taskByNorm.get(otherNorm);
+        if (target && target.group !== null) {
+          targetGroup = target.group;
+          break;
+        }
+      }
+
+      const newTask: ChartTask = {
+        text,
+        title: info.title,
+        size: info.size,
+        group: targetGroup,
+      };
+      if (targetGroup !== null) {
+        let insertAt = -1;
+        const targetKey = targetGroup.toLowerCase();
+        for (let i = 0; i < tasks.length; i++) {
+          if (tasks[i].group?.toLowerCase() === targetKey) insertAt = i;
+        }
+        if (insertAt >= 0) tasks.splice(insertAt + 1, 0, newTask);
+        else tasks.push(newTask);
+      } else {
+        tasks.push(newTask);
+      }
+      taskByNorm.set(newNorm, newTask);
+    }
+
+    const groupRankByKey = new Map<string, number>();
+    groups.forEach((group, idx) => {
+      groupRankByKey.set(group.label.toLowerCase(), idx);
+    });
+    const rankOf = (norm: string): number => {
+      const group = taskByNorm.get(norm)?.group;
+      if (group === null || group === undefined) return groups.length;
+      return groupRankByKey.get(group.toLowerCase()) ?? groups.length;
+    };
+
+    const waitsAdj = new Map<string, Set<string>>();
+    const addWaitEdge = (fromNorm: string, toNorm: string): void => {
+      const set = waitsAdj.get(fromNorm);
+      if (set) set.add(toNorm);
+      else waitsAdj.set(fromNorm, new Set([toNorm]));
+    };
+    for (const link of links) {
+      if (link.kind === "waits") {
+        addWaitEdge(normalizeTaskText(link.from), normalizeTaskText(link.to));
+      }
+    }
+
+    for (const pl of info.links) {
+      const otherNorm = normalizeTaskText(pl.text);
+      const otherText = openByNorm.get(otherNorm);
+      if (otherText === undefined || otherNorm === newNorm) continue;
+
+      if (pl.kind === "same-code") {
+        const candidate: ChartLink = {
+          from: otherText,
+          to: text,
+          kind: "same-code",
+          why: pl.why,
+        };
+        if (links.some((kept) => sameLink(kept, candidate))) continue;
+        links.push(candidate);
+        continue;
+      }
+
+      if (pl.direction !== "after" && pl.direction !== "before") continue;
+      const from = pl.direction === "after" ? otherText : text;
+      const to = pl.direction === "after" ? text : otherText;
+      const fromNorm = normalizeTaskText(from);
+      const toNorm = normalizeTaskText(to);
+
+      // No group counts as last; a waits link cannot point backwards across groups or close a cycle.
+      if (rankOf(fromNorm) > rankOf(toNorm)) continue;
+      if (canReach(waitsAdj, toNorm, fromNorm)) continue;
+
+      const candidate: ChartLink = { from, to, kind: "waits", why: pl.why };
+      if (links.some((kept) => sameLink(kept, candidate))) continue;
+      links.push(candidate);
+      addWaitEdge(fromNorm, toNorm);
+    }
+
+    current[key] = { groups, tasks, links };
+    return writeAll(current) ? { ok: true } : { ok: false, error: WRITE_ERROR };
   }
 
   return {
@@ -289,137 +491,17 @@ export function createChartStore(
       info: ProposalChart,
       todos: Todo[],
     ): TodoOpResult {
-      let current: TodoChart;
-      try {
-        current = readAll();
-      } catch {
-        return { ok: false, error: READ_ERROR };
-      }
+      return placeTask(project, text, info, todos);
+    },
 
-      const key = projectKey(project).toLowerCase();
-      const openTodos = projectOpenTodos(project, todos);
-      const openByNorm = new Map<string, string>();
-      for (const todo of openTodos) {
-        const norm = normalizeTaskText(todo.text);
-        if (!openByNorm.has(norm)) openByNorm.set(norm, todo.text);
-      }
-
-      const newNorm = normalizeTaskText(text);
-      const existing = current[key];
-
-      const tasks = (existing?.tasks ?? []).filter((task) => {
-        const norm = normalizeTaskText(task.text);
-        return openByNorm.has(norm) && norm !== newNorm;
-      });
-      const activeGroupKeys = new Set(
-        tasks
-          .filter((t) => t.group !== null)
-          .map((t) => (t.group as string).toLowerCase()),
-      );
-      const groups = (existing?.groups ?? []).filter((group) =>
-        activeGroupKeys.has(group.label.toLowerCase()),
-      );
-      const links = (existing?.links ?? []).filter((link) => {
-        const fromNorm = normalizeTaskText(link.from);
-        const toNorm = normalizeTaskText(link.to);
-        return (
-          openByNorm.has(fromNorm) &&
-          openByNorm.has(toNorm) &&
-          fromNorm !== newNorm &&
-          toNorm !== newNorm
-        );
-      });
-
-      const taskByNorm = new Map(
-        tasks.map((task) => [normalizeTaskText(task.text), task]),
-      );
-
-      let targetGroup: string | null = null;
-      for (const pl of info.links) {
-        if (pl.kind !== "same-code") continue;
-        const otherNorm = normalizeTaskText(pl.text);
-        if (!openByNorm.has(otherNorm) || otherNorm === newNorm) continue;
-        const target = taskByNorm.get(otherNorm);
-        if (target && target.group !== null) {
-          targetGroup = target.group;
-          break;
-        }
-      }
-
-      const newTask: ChartTask = {
-        text,
-        title: info.title,
-        size: info.size,
-        group: targetGroup,
-      };
-      if (targetGroup !== null) {
-        let insertAt = -1;
-        const targetKey = targetGroup.toLowerCase();
-        for (let i = 0; i < tasks.length; i++) {
-          if (tasks[i].group?.toLowerCase() === targetKey) insertAt = i;
-        }
-        if (insertAt >= 0) tasks.splice(insertAt + 1, 0, newTask);
-        else tasks.push(newTask);
-      } else {
-        tasks.push(newTask);
-      }
-      taskByNorm.set(newNorm, newTask);
-
-      const groupRankByKey = new Map<string, number>();
-      groups.forEach((group, idx) => {
-        groupRankByKey.set(group.label.toLowerCase(), idx);
-      });
-      const rankOf = (norm: string): number => {
-        const group = taskByNorm.get(norm)?.group;
-        if (group === null || group === undefined) return groups.length;
-        return groupRankByKey.get(group.toLowerCase()) ?? groups.length;
-      };
-
-      const waitsAdj = new Map<string, Set<string>>();
-      const addWaitEdge = (fromNorm: string, toNorm: string): void => {
-        const set = waitsAdj.get(fromNorm);
-        if (set) set.add(toNorm);
-        else waitsAdj.set(fromNorm, new Set([toNorm]));
-      };
-      for (const link of links) {
-        if (link.kind === "waits") {
-          addWaitEdge(normalizeTaskText(link.from), normalizeTaskText(link.to));
-        }
-      }
-
-      for (const pl of info.links) {
-        const otherNorm = normalizeTaskText(pl.text);
-        const otherText = openByNorm.get(otherNorm);
-        if (otherText === undefined || otherNorm === newNorm) continue;
-
-        if (pl.kind === "same-code") {
-          links.push({
-            from: otherText,
-            to: text,
-            kind: "same-code",
-            why: pl.why,
-          });
-          continue;
-        }
-
-        if (pl.direction !== "after" && pl.direction !== "before") continue;
-        const from = pl.direction === "after" ? otherText : text;
-        const to = pl.direction === "after" ? text : otherText;
-        const fromNorm = normalizeTaskText(from);
-        const toNorm = normalizeTaskText(to);
-
-        // No group counts as last; a waits link cannot point backwards across groups or close a cycle.
-        if (rankOf(fromNorm) > rankOf(toNorm)) continue;
-        if (canReach(waitsAdj, toNorm, fromNorm)) continue;
-
-        links.push({ from, to, kind: "waits", why: pl.why });
-        addWaitEdge(fromNorm, toNorm);
-      }
-
-      current[key] = { groups, tasks, links };
-      return writeAll(current)
-        ? { ok: true }
-        : { ok: false, error: WRITE_ERROR };
+    detailTask(
+      project: string,
+      oldText: string,
+      text: string,
+      info: ProposalChart,
+      todos: Todo[],
+    ): TodoOpResult {
+      return placeTask(project, text, info, todos, oldText);
     },
   };
 }

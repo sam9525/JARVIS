@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
@@ -896,5 +896,140 @@ describe("store.giveTitle", () => {
       store.giveTitle({ text: "Buy milk", project: null, title: "Milk" }),
     ]);
     expect(io.file).toBe(`- [ ] **Milk** Buy milk\n- [ ] Second ${TODAY}\n`);
+  });
+});
+
+describe("rewriteText", () => {
+  const memory = (file: string) => {
+    const io = {
+      file,
+      writes: 0,
+      read: async () => io.file,
+      write: async (next: string) => {
+        await new Promise((r) => setTimeout(r, 5));
+        io.writes += 1;
+        io.file = next;
+      },
+    };
+    return { io, store: createTodoStore(io, () => TODAY) };
+  };
+
+  it("keeps the title, project, date, checks and CRLF", async () => {
+    const { io, store } = memory(
+      "- [ ] **T** old @JARVIS 2026-12-01\r\n  - [ ] check\r\n",
+    );
+    const res = await store.rewriteText({
+      project: "JARVIS",
+      oldText: "old",
+      text: "new",
+    });
+    expect(res).toEqual({ status: "saved", title: "T" });
+    expect(io.file).toBe(
+      "- [ ] **T** new @JARVIS 2026-12-01\r\n  - [ ] check\r\n",
+    );
+  });
+
+  it("changes only the newest of two identical lines", async () => {
+    const line = "- [ ] old @JARVIS 2026-12-01";
+    const { io, store } = memory(`${line}\n${line}\n`);
+    const res = await store.rewriteText({
+      project: "JARVIS",
+      oldText: "old",
+      text: "new",
+    });
+    expect(res).toEqual({ status: "saved", title: null });
+    expect(io.file).toBe(`${line}\n- [ ] new @JARVIS 2026-12-01\n`);
+  });
+
+  it("leaves a line that is gone, edited, done or working", async () => {
+    const cases = [
+      "- [ ] other @JARVIS 2026-12-01\n",
+      "- [ ] old edited @JARVIS 2026-12-01\n",
+      "- [x] old @JARVIS 2026-12-01\n",
+      "- [/] old @JARVIS 2026-12-01\n",
+    ];
+    for (const file of cases) {
+      const { io, store } = memory(file);
+      expect(
+        await store.rewriteText({
+          project: "JARVIS",
+          oldText: "old",
+          text: "new",
+        }),
+      ).toEqual({ status: "gone" });
+      expect(io.writes).toBe(0);
+      expect(io.file).toBe(file);
+    }
+  });
+
+  it("refuses a text the line cannot hold", async () => {
+    const file = "- [ ] old @JARVIS 2026-12-01\n";
+    const { io, store } = memory(file);
+    const res = await store.rewriteText({
+      project: "JARVIS",
+      oldText: "old",
+      text: "x @me",
+    });
+    expect(res).toMatchObject({ status: "refused" });
+    expect(io.writes).toBe(0);
+    expect(io.file).toBe(file);
+  });
+
+  it("runs after in the same slot", async () => {
+    const order: string[] = [];
+    let file = "- [ ] **T** old @JARVIS 2026-12-01\n";
+    const store = createTodoStore(
+      {
+        read: async () => file,
+        write: async (next: string) => {
+          await new Promise((r) => setTimeout(r, 5));
+          order.push("write");
+          file = next;
+        },
+      },
+      () => TODAY,
+    );
+
+    const p1 = store.rewriteText(
+      { project: "JARVIS", oldText: "old", text: "new" },
+      (list, title) => {
+        order.push("after-start");
+        expect(title).toBe("T");
+        expect(list.todos[0].text).toBe("new");
+        order.push("after-end");
+      },
+    );
+    const p2 = store.read((list) => {
+      order.push("next");
+      return list.todos[0].text;
+    });
+
+    expect(await p1).toEqual({ status: "saved", title: "T" });
+    expect(await p2).toBe("new");
+    expect(order).toEqual(["write", "after-start", "after-end", "next"]);
+
+    const errSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const throwing = await store.rewriteText(
+      { project: "JARVIS", oldText: "new", text: "newer" },
+      () => {
+        throw new Error("boom");
+      },
+    );
+    expect(throwing).toEqual({ status: "saved", title: "T" });
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it("finds a project whose name has a space", async () => {
+    const { io, store } = memory("- [ ] old @My-App 2026-12-01\n");
+    const res = await store.rewriteText({
+      project: "My App",
+      oldText: "old",
+      text: "new",
+    });
+    expect(res).toEqual({ status: "saved", title: null });
+    expect(io.file).toBe("- [ ] new @My-App 2026-12-01\n");
   });
 });

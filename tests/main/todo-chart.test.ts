@@ -632,4 +632,423 @@ describe("createChartStore", () => {
       ]);
     });
   });
+
+  describe("detailTask", () => {
+    const setupBase = () => {
+      const file = chartPath(makeDir());
+      const store = createChartStore(file);
+      const beforeTodos = parseTodos(
+        [
+          "- [ ] Task A @JARVIS 2026-12-01",
+          "- [ ] Old @JARVIS 2026-12-01",
+          "- [ ] Task B @JARVIS 2026-12-01",
+        ].join("\n"),
+      ).todos;
+      const todos = parseTodos(
+        [
+          "- [ ] Task A @JARVIS 2026-12-01",
+          "- [ ] New @JARVIS 2026-12-01",
+          "- [ ] Task B @JARVIS 2026-12-01",
+        ].join("\n"),
+      ).todos;
+      const base: ProjectChart = {
+        groups: [
+          { label: "a", reason: "A" },
+          { label: "b", reason: "B" },
+        ],
+        tasks: [
+          { text: "Task A", title: "A", size: "low", group: "a" },
+          { text: "Old", title: "Old", size: "low", group: "b" },
+          { text: "Task B", title: "B", size: "low", group: "b" },
+        ],
+        links: [
+          { from: "Task A", to: "Old", kind: "waits", why: "A before Old" },
+        ],
+      };
+      expect(store.save("JARVIS", base, beforeTodos)).toEqual({ ok: true });
+      return { store, todos, beforeTodos };
+    };
+
+    it("keeps the group, place and links of the old text", () => {
+      const { store, todos } = setupBase();
+      expect(
+        store.detailTask(
+          "JARVIS",
+          "Old",
+          "New",
+          { title: "N", size: "hard", links: [] },
+          todos,
+        ),
+      ).toEqual({ ok: true });
+
+      const saved = store.all().jarvis;
+      expect(saved.tasks).toEqual([
+        { text: "Task A", title: "A", size: "low", group: "a" },
+        { text: "New", title: "N", size: "hard", group: "b" },
+        { text: "Task B", title: "B", size: "low", group: "b" },
+      ]);
+      expect(saved.links).toEqual([
+        { from: "Task A", to: "New", kind: "waits", why: "A before Old" },
+      ]);
+    });
+
+    it("does not repeat a link it already has", () => {
+      const { store, todos } = setupBase();
+      expect(
+        store.detailTask(
+          "JARVIS",
+          "Old",
+          "New",
+          {
+            title: "N",
+            size: "mid",
+            links: [
+              {
+                text: "Task A",
+                kind: "waits",
+                direction: "after",
+                why: "still after A",
+              },
+            ],
+          },
+          todos,
+        ),
+      ).toEqual({ ok: true });
+
+      expect(store.all().jarvis.links).toEqual([
+        { from: "Task A", to: "New", kind: "waits", why: "A before Old" },
+      ]);
+    });
+
+    it("places an uncharted task like addTask", () => {
+      const file1 = chartPath(makeDir());
+      const store1 = createChartStore(file1);
+      const todos = parseTodos(
+        [
+          "- [ ] Task A @JARVIS 2026-12-01",
+          "- [ ] Task B @JARVIS 2026-12-01",
+          "- [ ] New @JARVIS 2026-12-02",
+        ].join("\n"),
+      ).todos;
+      const base: ProjectChart = {
+        groups: [
+          { label: "a", reason: "A" },
+          { label: "b", reason: "B" },
+        ],
+        tasks: [
+          { text: "Task A", title: "A", size: "low", group: "a" },
+          { text: "Task B", title: "B", size: "low", group: "b" },
+        ],
+        links: [],
+      };
+      expect(store1.save("JARVIS", base, todos)).toEqual({ ok: true });
+
+      expect(
+        store1.detailTask(
+          "JARVIS",
+          "Old",
+          "New",
+          {
+            title: "N",
+            size: "mid",
+            links: [
+              {
+                text: "Task A",
+                kind: "same-code",
+                direction: null,
+                why: "same code as A",
+              },
+            ],
+          },
+          todos,
+        ),
+      ).toEqual({ ok: true });
+      expect(store1.all().jarvis.tasks.map((t) => [t.text, t.group])).toEqual([
+        ["Task A", "a"],
+        ["New", "a"],
+        ["Task B", "b"],
+      ]);
+
+      const file2 = chartPath(makeDir());
+      const store2 = createChartStore(file2);
+      expect(store2.save("JARVIS", base, todos)).toEqual({ ok: true });
+      expect(
+        store2.detailTask(
+          "JARVIS",
+          "Old",
+          "New",
+          { title: "N", size: "mid", links: [] },
+          todos,
+        ),
+      ).toEqual({ ok: true });
+      expect(store2.all().jarvis.tasks.map((t) => [t.text, t.group])).toEqual([
+        ["Task A", "a"],
+        ["Task B", "b"],
+        ["New", null],
+      ]);
+    });
+
+    it("keeps a group on a same-code link to another group", () => {
+      const { store, todos } = setupBase();
+      expect(
+        store.detailTask(
+          "JARVIS",
+          "Old",
+          "New",
+          {
+            title: "N",
+            size: "mid",
+            links: [
+              {
+                text: "Task A",
+                kind: "same-code",
+                direction: null,
+                why: "shares file with A",
+              },
+            ],
+          },
+          todos,
+        ),
+      ).toEqual({ ok: true });
+
+      const saved = store.all().jarvis;
+      expect(saved.tasks.map((t) => [t.text, t.group])).toEqual([
+        ["Task A", "a"],
+        ["New", "b"],
+        ["Task B", "b"],
+      ]);
+      expect(saved.links).toEqual([
+        { from: "Task A", to: "New", kind: "waits", why: "A before Old" },
+        {
+          from: "Task A",
+          to: "New",
+          kind: "same-code",
+          why: "shares file with A",
+        },
+      ]);
+    });
+
+    it("moves a task with no group into the group of its same-code link", () => {
+      const file = chartPath(makeDir());
+      const store = createChartStore(file);
+      const beforeTodos = parseTodos(
+        [
+          "- [ ] Task A @JARVIS 2026-12-01",
+          "- [ ] Task B @JARVIS 2026-12-01",
+          "- [ ] Old @JARVIS 2026-12-01",
+        ].join("\n"),
+      ).todos;
+      const todos = parseTodos(
+        [
+          "- [ ] Task A @JARVIS 2026-12-01",
+          "- [ ] Task B @JARVIS 2026-12-01",
+          "- [ ] New @JARVIS 2026-12-01",
+        ].join("\n"),
+      ).todos;
+      const base: ProjectChart = {
+        groups: [
+          { label: "a", reason: "A" },
+          { label: "b", reason: "B" },
+        ],
+        tasks: [
+          { text: "Task A", title: "A", size: "low", group: "a" },
+          { text: "Task B", title: "B", size: "low", group: "b" },
+          { text: "Old", title: "Old", size: "low", group: null },
+        ],
+        links: [
+          { from: "Task A", to: "Old", kind: "waits", why: "A before Old" },
+        ],
+      };
+      expect(store.save("JARVIS", base, beforeTodos)).toEqual({ ok: true });
+
+      expect(
+        store.detailTask(
+          "JARVIS",
+          "Old",
+          "New",
+          {
+            title: "N",
+            size: "mid",
+            links: [
+              {
+                text: "Task A",
+                kind: "same-code",
+                direction: null,
+                why: "joins a",
+              },
+            ],
+          },
+          todos,
+        ),
+      ).toEqual({ ok: true });
+
+      const saved = store.all().jarvis;
+      expect(saved.tasks.map((t) => [t.text, t.group])).toEqual([
+        ["Task A", "a"],
+        ["New", "a"],
+        ["Task B", "b"],
+      ]);
+      expect(saved.links).toEqual([
+        { from: "Task A", to: "New", kind: "waits", why: "A before Old" },
+        { from: "Task A", to: "New", kind: "same-code", why: "joins a" },
+      ]);
+    });
+
+    it("does not repeat a same-code link saved the other way round", () => {
+      const file = chartPath(makeDir());
+      const store = createChartStore(file);
+      const beforeTodos = parseTodos(
+        [
+          "- [ ] Task A @JARVIS 2026-12-01",
+          "- [ ] Old @JARVIS 2026-12-01",
+          "- [ ] Task B @JARVIS 2026-12-01",
+        ].join("\n"),
+      ).todos;
+      const todos = parseTodos(
+        [
+          "- [ ] Task A @JARVIS 2026-12-01",
+          "- [ ] New @JARVIS 2026-12-01",
+          "- [ ] Task B @JARVIS 2026-12-01",
+        ].join("\n"),
+      ).todos;
+      const base: ProjectChart = {
+        groups: [
+          { label: "a", reason: "A" },
+          { label: "b", reason: "B" },
+        ],
+        tasks: [
+          { text: "Task A", title: "A", size: "low", group: "a" },
+          { text: "Old", title: "Old", size: "low", group: "b" },
+          { text: "Task B", title: "B", size: "low", group: "b" },
+        ],
+        links: [
+          { from: "Old", to: "Task A", kind: "same-code", why: "shared" },
+        ],
+      };
+      expect(store.save("JARVIS", base, beforeTodos)).toEqual({ ok: true });
+
+      expect(
+        store.detailTask(
+          "JARVIS",
+          "Old",
+          "New",
+          {
+            title: "N",
+            size: "mid",
+            links: [
+              {
+                text: "Task A",
+                kind: "same-code",
+                direction: null,
+                why: "shared again",
+              },
+            ],
+          },
+          todos,
+        ),
+      ).toEqual({ ok: true });
+
+      expect(store.all().jarvis.links).toEqual([
+        { from: "New", to: "Task A", kind: "same-code", why: "shared" },
+      ]);
+    });
+
+    it("leaves the old entry alone while an identical line is still open", () => {
+      const { store } = setupBase();
+      const bothTodos = parseTodos(
+        [
+          "- [ ] Task A @JARVIS 2026-12-01",
+          "- [ ] Old @JARVIS 2026-12-01",
+          "- [ ] Task B @JARVIS 2026-12-01",
+          "- [ ] New @JARVIS 2026-12-01",
+        ].join("\n"),
+      ).todos;
+
+      expect(
+        store.detailTask(
+          "JARVIS",
+          "Old",
+          "New",
+          {
+            title: "N",
+            size: "hard",
+            links: [
+              {
+                text: "Task A",
+                kind: "same-code",
+                direction: null,
+                why: "joins a",
+              },
+            ],
+          },
+          bothTodos,
+        ),
+      ).toEqual({ ok: true });
+
+      const saved = store.all().jarvis;
+      expect(saved.tasks).toEqual([
+        { text: "Task A", title: "A", size: "low", group: "a" },
+        { text: "New", title: "N", size: "hard", group: "a" },
+        { text: "Old", title: "Old", size: "low", group: "b" },
+        { text: "Task B", title: "B", size: "low", group: "b" },
+      ]);
+      expect(saved.links).toEqual([
+        { from: "Task A", to: "Old", kind: "waits", why: "A before Old" },
+        { from: "Task A", to: "New", kind: "same-code", why: "joins a" },
+      ]);
+    });
+
+    it("moves links of an uncharted task", () => {
+      const file = chartPath(makeDir());
+      const store = createChartStore(file);
+      const beforeTodos = parseTodos(
+        [
+          "- [ ] Task A @JARVIS 2026-12-01",
+          "- [ ] Task B @JARVIS 2026-12-01",
+          "- [ ] Old @JARVIS 2026-12-01",
+        ].join("\n"),
+      ).todos;
+      const todos = parseTodos(
+        [
+          "- [ ] Task A @JARVIS 2026-12-01",
+          "- [ ] Task B @JARVIS 2026-12-01",
+          "- [ ] New @JARVIS 2026-12-01",
+        ].join("\n"),
+      ).todos;
+      const base: ProjectChart = {
+        groups: [
+          { label: "a", reason: "A" },
+          { label: "b", reason: "B" },
+        ],
+        tasks: [
+          { text: "Task A", title: "A", size: "low", group: "a" },
+          { text: "Task B", title: "B", size: "low", group: "b" },
+        ],
+        links: [
+          { from: "Task A", to: "Old", kind: "waits", why: "A before Old" },
+        ],
+      };
+      expect(store.save("JARVIS", base, beforeTodos)).toEqual({ ok: true });
+
+      expect(
+        store.detailTask(
+          "JARVIS",
+          "Old",
+          "New",
+          { title: "N", size: "mid", links: [] },
+          todos,
+        ),
+      ).toEqual({ ok: true });
+
+      const saved = store.all().jarvis;
+      expect(saved.tasks.map((t) => [t.text, t.group])).toEqual([
+        ["Task A", "a"],
+        ["Task B", "b"],
+        ["New", null],
+      ]);
+      expect(saved.links).toEqual([
+        { from: "Task A", to: "New", kind: "waits", why: "A before Old" },
+      ]);
+    });
+  });
 });

@@ -14,6 +14,7 @@ import {
   TITLE_IN_TEXT,
 } from "../shared/task-text";
 import { checkTitle, type Checked } from "./chart-fields";
+import { checkTaskText } from "./task-text-check";
 
 const TASK = /^- \[([ xX/])\] (.*)$/;
 const CHECK = /^ {2}- \[([ xX])\] (.*)$/;
@@ -335,6 +336,63 @@ export function createTodoStore(io: TodoIO, today: () => string) {
         const titled = parseTodos(r.file).todos.find((t) => t.line === line);
         return titled ? { line, raw, titledRaw: titled.raw } : null;
       });
+      queue = run.catch(() => undefined);
+      return run;
+    },
+    // Runs the lookup, write and follow-up in one queue slot so nothing can slip between them.
+    rewriteText(
+      want: { project: string; oldText: string; text: string },
+      after?: (list: TodoList, title: string | null) => void,
+    ): Promise<
+      | { status: "saved"; title: string | null }
+      | { status: "gone" }
+      | { status: "refused"; error: string }
+    > {
+      const checked = checkTaskText(want.text);
+      if (!checked.ok) {
+        return Promise.resolve({ status: "refused", error: checked.error });
+      }
+      const run = queue.then(
+        async (): Promise<
+          | { status: "saved"; title: string | null }
+          | { status: "gone" }
+          | { status: "refused"; error: string }
+        > => {
+          const file = await io.read();
+          // The last match is the newest, because an add appends.
+          const found = parseTodos(file)
+            .todos.filter(
+              (t) =>
+                !t.done &&
+                !t.working &&
+                sameProject(t.project, want.project) &&
+                t.text === want.oldText,
+            )
+            .pop();
+          if (!found) return { status: "gone" };
+          const r = applyOp(
+            file,
+            {
+              kind: "edit",
+              line: found.line,
+              raw: found.raw,
+              text: checked.value,
+              project: found.project,
+            },
+            today(),
+          );
+          if (!r.ok) return { status: "refused", error: r.error };
+          await io.write(r.file);
+          if (after) {
+            try {
+              after(parseTodos(r.file), found.title);
+            } catch (err) {
+              console.error("todo rewrite after failed:", err);
+            }
+          }
+          return { status: "saved", title: found.title };
+        },
+      );
       queue = run.catch(() => undefined);
       return run;
     },
