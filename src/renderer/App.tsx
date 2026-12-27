@@ -1631,8 +1631,7 @@ export default function App() {
     const q = prompt.questions[0];
     const line = askLine(
       ws.name,
-      q.question,
-      q.options.map((o) => o.label),
+      q,
       spokenRef.current.at === null && spokenRef.current.text !== "",
     );
     // marked only when spoken: a re-run that cancels the hold, or finds

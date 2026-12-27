@@ -1022,6 +1022,29 @@ describe("App: the main agent's question waits for the voice", () => {
     ]);
   });
 
+  it("speaks what each option does", async () => {
+    await boot(true);
+    const base = selfAsk(1);
+    await act(async () =>
+      askListener!({
+        ...base,
+        questions: [
+          {
+            ...base.questions[0],
+            options: [
+              { label: "Approve", description: "Goes on. Then stops." },
+              { label: "Not now", description: "" },
+            ],
+          },
+        ],
+      }),
+    );
+    await flush();
+    expect(askLines()).toEqual([
+      ["Self asks: Approve?. Options: Approve: Goes on. Not now."],
+    ]);
+  });
+
   it("says only the question after a jarvis_say, through a mid-turn push", async () => {
     await boot(true);
     const selfRow = (message: string, messageAt: number) => ({
