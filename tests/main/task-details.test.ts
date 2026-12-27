@@ -420,7 +420,7 @@ describe("createTaskDetails", () => {
       name: "submit false",
       openedTab: true,
       savedCalled: false,
-      expectedReason: null,
+      expectedReason: "the prompt could not be submitted",
       prepare: (h: Harness) => {
         let count = 0;
         h.setSubmit(async () => {
@@ -434,7 +434,7 @@ describe("createTaskDetails", () => {
       name: "gone",
       openedTab: true,
       savedCalled: false,
-      expectedReason: null,
+      expectedReason: "the tab closed before answering",
       prepare: () => undefined,
       trigger: async (h: Harness) => {
         h.queue.gone(h.submitted[0].key);
@@ -490,7 +490,7 @@ describe("createTaskDetails", () => {
       name: "10 minutes without a finish",
       openedTab: true,
       savedCalled: false,
-      expectedReason: null,
+      expectedReason: "timed out after 10 minutes",
       prepare: () => undefined,
       trigger: async () => {
         await vi.advanceTimersByTimeAsync(DETAILS_TIMEOUT_MS);
@@ -516,15 +516,12 @@ describe("createTaskDetails", () => {
       expect(failure.ws).toBe(ws);
       expect(failure.key).toBe(openedTab ? "app#1" : null);
 
-      const prefix = `Task details failed: "${"a".repeat(60)}"  `;
+      const prefix = `Task details failed: "${"a".repeat(60)}" \u2014 `;
       const suffix = ". The task keeps your words.";
       expect(failure.message.startsWith(prefix)).toBe(true);
       expect(failure.message.endsWith(suffix)).toBe(true);
       const reason = failure.message.slice(prefix.length, -suffix.length);
-      expect(reason.length).toBeGreaterThan(0);
-      if (expectedReason) {
-        expect(reason).toContain(expectedReason);
-      }
+      expect(reason).toContain(expectedReason);
 
       if (openedTab) {
         expect(h.closed).toEqual(["app#1"]);
@@ -553,7 +550,7 @@ describe("createTaskDetails", () => {
         ws,
         key: null,
         message:
-          'Task details failed: "Short title"  no worktree. The task keeps your words.',
+          'Task details failed: "Short title" \u2014 no worktree. The task keeps your words.',
       },
     ]);
   });
@@ -660,6 +657,55 @@ describe("createTaskDetails", () => {
     expect(h.failed).toHaveLength(1);
     expect(h.failed[0].key).toBe("app#3");
     expect(h.closed).toEqual(["app#1", "app#2", "app#3"]);
+  });
+
+  it.each([true, false])(
+    "keeps an answer when the tab exits before the submit settles: %s",
+    async (confirmed) => {
+      const ws = makeWs();
+      const h = setup(ws, [makeTodo("First task")]);
+      const submit = deferred<boolean>();
+      h.setSubmit(() => submit.promise);
+      await h.queue.request(ws, "First");
+      await flush();
+
+      h.queue.finished("app#1", { message: goodJson(), ended: "finished" });
+      h.queue.gone("app#1");
+      submit.resolve(confirmed);
+      await flush();
+
+      expect(h.saved).toHaveLength(confirmed ? 1 : 0);
+      expect(h.failed).toHaveLength(confirmed ? 0 : 1);
+      expect(h.closed).toEqual(["app#1"]);
+    },
+  );
+
+  it("fails at once when the tab exits during the submit with no answer", async () => {
+    const ws = makeWs();
+    const h = setup(ws, [makeTodo("First task")]);
+    h.setSubmit(() => new Promise(() => undefined));
+    await h.queue.request(ws, "First");
+    await flush();
+
+    h.queue.gone("app#1");
+    await flush();
+
+    expect(h.failed).toHaveLength(1);
+    expect(h.closed).toEqual(["app#1"]);
+  });
+
+  it("answers a request when the list cannot be read", async () => {
+    const ws = makeWs();
+    const logs: string[] = [];
+    const queue = createTaskDetails({
+      openTodos: () => Promise.reject(new Error("locked")),
+      log: (line: string) => logs.push(line),
+    } as unknown as TaskDetailsDeps);
+    expect(await queue.request(ws, "First")).toEqual({
+      ok: false,
+      error: "the to-do list cannot be read",
+    });
+    expect(logs).toHaveLength(1);
   });
 
   it("swallows a late finish", async () => {

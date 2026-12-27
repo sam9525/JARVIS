@@ -81,7 +81,7 @@ function failureMessage(
   reason: string,
 ): string {
   const clean = reason.trim().replace(/\.$/, "") || "unknown error";
-  return `Task details failed: "${taskLabel(task)}"  ${clean}. The task keeps your words.`;
+  return `Task details failed: "${taskLabel(task)}" — ${clean}. The task keeps your words.`;
 }
 
 function createRunning(ws: Workspace, text: string): Running {
@@ -338,7 +338,15 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
         return { ok: false, error: `${ws.name} is not a code project` };
       }
 
-      const todos = await deps.openTodos(ws);
+      let todos: Todo[];
+      try {
+        todos = await deps.openTodos(ws);
+      } catch (err) {
+        deps.log(
+          `task details openTodos failed (${ws.name}): ${errMessage(err)}`,
+        );
+        return { ok: false, error: "the to-do list cannot be read" };
+      }
       const matched = matchTask(task, todos);
       if (!matched.ok) return matched;
 
@@ -401,7 +409,8 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
       if (!running) return;
       if (running.phase === "submitting" || running.phase === "waiting") {
         running.exited = true;
-        running.wake?.({ kind: "gone" });
+        // An answer already held counts once the submit is confirmed.
+        if (!running.bufferedFinish) running.wake?.({ kind: "gone" });
       }
     },
   };
