@@ -99,7 +99,8 @@ export function peerModelEntry(
   list: ModelOption[],
 ): PeerModelEntry {
   const chosen = chooseModel(company, choice, list);
-  return choice && choice !== chosen
+  // An empty list is an unknown one, so it cannot say a model is gone.
+  return choice && list.length > 0 && !list.some((m) => m.id === choice)
     ? { list, chosen, gone: choice }
     : { list, chosen };
 }

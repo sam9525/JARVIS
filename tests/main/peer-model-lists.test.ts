@@ -99,6 +99,21 @@ describe("peerModelEntry", () => {
     });
   });
 
+  it("names a saved default that left the list", () => {
+    expect(peerModelEntry("codex", "gpt-6.2-sol", list)).toEqual({
+      list,
+      chosen: "gpt-6.2-sol",
+      gone: "gpt-6.2-sol",
+    });
+  });
+
+  it("reports nothing gone while the list is empty", () => {
+    expect(peerModelEntry("codex", "--x", [])).toEqual({
+      list: [],
+      chosen: "gpt-6.2-sol",
+    });
+  });
+
   it("keeps the choice while the list is empty", () => {
     expect(peerModelEntry("codex", "b", [])).toEqual({ list: [], chosen: "b" });
   });
