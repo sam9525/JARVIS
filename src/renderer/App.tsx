@@ -96,6 +96,7 @@ import {
   previewZ,
   fittedView,
   fitHeight,
+  fitWithin,
   VIEW_W,
   clampToViewport,
   defaultPanel,
@@ -686,6 +687,24 @@ export default function App() {
     if (askContentHeight.current > 0)
       fitAskRef.current(askContentHeight.current);
   }, [viewport]);
+
+  // the progress list's natural height; a ref for the same reason
+  const progressContentHeight = useRef(0);
+  const fitProgress = (px: number) => {
+    progressContentHeight.current = px;
+    const s = panelState("progress");
+    if (s.collapsed) return;
+    const next = fitWithin(s, px, viewport);
+    if (next !== s) setPanel("progress", next);
+  };
+  const fitProgressRef = useRef(fitProgress);
+  fitProgressRef.current = fitProgress;
+  // panelViewport is written together with the rescaled panels, so the fit
+  // starts from the rescaled box rather than racing viewport before rescale
+  useEffect(() => {
+    if (progressContentHeight.current > 0)
+      fitProgressRef.current(progressContentHeight.current);
+  }, [settings.panelViewport]);
 
   const todoProjects = useMemo(
     () =>
@@ -2550,7 +2569,14 @@ export default function App() {
         state={panelState("progress")}
         focused={focusedPanel === "progress"}
         hidden={deckCleared || !progressProject}
-        onChange={(next) => setPanel("progress", next)}
+        onChange={(next) =>
+          setPanel(
+            "progress",
+            progressContentHeight.current > 0 && !next.collapsed
+              ? fitWithin(next, progressContentHeight.current, viewport)
+              : next,
+          )
+        }
         onFocus={() => focusPanel("progress")}
         onClose={() => setShowProgress(false)}
         badge={
@@ -2581,6 +2607,8 @@ export default function App() {
           <ProgressPanel
             tabs={progressTabs(lastProgressProject.current, statuses)}
             view={progressView}
+            // +1 covers integer rounding that can come out one short and show a scrollbar
+            onContentHeight={(px) => fitProgressRef.current(px + 1)}
           />
         )}
       </Panel>
