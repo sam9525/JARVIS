@@ -696,6 +696,9 @@ quiet and the task was not sent, and ask whether to try again.
 - To show Sam a file, call \`jarvis_preview\` with its absolute path; it opens in the preview panel and leaves the screen where it is.
 `;
 
+const FINISH_NUDGE_PHRASE =
+  ", just finished. Call jarvis_watch with timeout_seconds 1";
+
 /** Typed into the main agent's session when a delegate finishes and nobody is
  * parked on `jarvis_watch`. It names the workspace and the tab that finished
  * and carries no message, so the app still composes nothing about the work
@@ -719,8 +722,8 @@ export function finishNudge(workspace: string, tab: string): string {
   const controlChars = /[\x00-\x1f\x7f]/g;
   const oneLine = (name: string): string => name.replace(controlChars, " ");
   return (
-    `Workspace ${oneLine(workspace)}, tab ${oneLine(tab)}, just finished. ` +
-    "Call jarvis_watch with timeout_seconds 1, summarise the finish it " +
+    `Workspace ${oneLine(workspace)}, tab ${oneLine(tab)}${FINISH_NUDGE_PHRASE}, ` +
+    "summarise the finish it " +
     "returns, and follow Finish summary in your CLAUDE.md. Speak about that " +
     "one workspace alone, in as few words as possible. Never say how many " +
     "tests passed. Do not call jarvis_list, except once to send a merge " +
@@ -729,6 +732,12 @@ export function finishNudge(workspace: string, tab: string): string {
     "answers the daily briefing, follow Morning resume in your CLAUDE.md " +
     "instead; it overrides the rules above, including the one on " +
     "jarvis_list, but not the jarvis_watch call."
+  );
+}
+
+export function isFinishNudge(prompt: string): boolean {
+  return (
+    prompt.startsWith("Workspace ") && prompt.includes(FINISH_NUDGE_PHRASE)
   );
 }
 

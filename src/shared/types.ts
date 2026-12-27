@@ -85,6 +85,7 @@ export interface StatusEvent {
   step?: string; // the call's description; "" clears it, absent keeps it
   stage?: PipelineStage; // set by a pipeline Skill call; absent keeps it
   question?: string; // asking only: the question's text; absent when it has none
+  offered?: true; // asking only: the hook reply already answered this question
   message?: string; // Stop only: the last thing Claude said, for the inbox
   ended?: TurnEnd; // Stop and StopFailure only: a turn ended, as opposed to the idle_prompt timer
   error?: string; // StopFailure only: the API error type

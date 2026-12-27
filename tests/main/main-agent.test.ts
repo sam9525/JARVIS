@@ -14,6 +14,7 @@ import {
   dailyBriefPrompt,
   ensureMainAgent,
   finishNudge,
+  isFinishNudge,
   GUIDE_HASH_FILE,
   MAIN_AGENT_ENV,
   MAIN_AGENT_MODEL,
@@ -508,6 +509,22 @@ describe("finishNudge", () => {
     expect(finishNudge("My Café 專案", "main")).toContain(
       "Workspace My Café 專案, tab main, just",
     );
+  });
+});
+
+describe("isFinishNudge", () => {
+  it("accepts the text finishNudge writes, whatever the names", () => {
+    expect(isFinishNudge(finishNudge("JARVIS", "review"))).toBe(true);
+    expect(isFinishNudge(finishNudge("My Café 專案", "main"))).toBe(true);
+    expect(isFinishNudge(`${finishNudge("JARVIS", "review")}\n`)).toBe(true);
+  });
+
+  it("refuses the user's own prompts and the daily briefing", () => {
+    expect(isFinishNudge("Workspace JARVIS just finished, what next?")).toBe(
+      false,
+    );
+    expect(isFinishNudge("What is running?")).toBe(false);
+    expect(isFinishNudge("Daily briefing. Read my notes.")).toBe(false);
   });
 });
 

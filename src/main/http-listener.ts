@@ -110,7 +110,10 @@ export function runMappers(
   // the reply is an offer Claude Code may not take, so every event still maps
   try {
     const s = mapStatusEvent(raw, ws, teammatesIdle);
-    if (s) sinks.onStatus(s);
+    if (s)
+      sinks.onStatus(
+        opts.offered && s.kind === "asking" ? { ...s, offered: true } : s,
+      );
   } catch {
     /* status mapping failed — highlights already went out */
   }

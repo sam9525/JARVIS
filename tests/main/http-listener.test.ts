@@ -1352,6 +1352,34 @@ describe("the auto-answer reply", () => {
     s.close();
   });
 
+  it("marks the status of an answered AskUserQuestion as offered", async () => {
+    const s = await startWith(() => ({ a: 1 }));
+    await post(s.port, askEvent);
+    await vi.waitFor(() => expect(s.statuses).toHaveLength(1));
+    expect(s.statuses[0]).toMatchObject({ kind: "asking", offered: true });
+    s.close();
+  });
+
+  it("leaves the status of an unanswered ask and of an answered tool unmarked", async () => {
+    const open = await startWith(() => null);
+    await post(open.port, askEvent);
+    await vi.waitFor(() => expect(open.statuses).toHaveLength(1));
+    expect(open.statuses[0]).not.toHaveProperty("offered");
+    open.close();
+
+    const refused = await startWith(() => ({ a: 1 }));
+    await post(refused.port, {
+      session_id: "s1",
+      cwd: "D:\\vault",
+      hook_event_name: "PreToolUse",
+      tool_name: "Edit",
+      tool_input: { file_path: "D:\\vault\\a.md" },
+    });
+    await vi.waitFor(() => expect(refused.statuses).toHaveLength(1));
+    expect(refused.statuses[0]).not.toHaveProperty("offered");
+    refused.close();
+  });
+
   it("leaves an unanswered ask and the clear unmarked", async () => {
     const s = await startWith(() => null);
     await post(s.port, askEvent);
