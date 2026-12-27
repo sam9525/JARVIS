@@ -208,16 +208,8 @@ function readPanelMap(u: unknown): PanelMap {
   for (const id of PANEL_IDS) {
     const p = src[id];
     if (!isPanelState(p)) continue;
-    const panel: PanelState = {
-      x: p.x,
-      y: p.y,
-      w: p.w,
-      h: p.h,
-      collapsed: p.collapsed,
-      z: p.z,
-    };
-    if (isSize(p.maxH)) panel.maxH = p.maxH;
-    out[id] = panel;
+    const { maxH, ...panel } = p;
+    out[id] = isSize(maxH) ? { ...panel, maxH } : panel;
   }
   return out;
 }
