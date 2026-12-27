@@ -36,6 +36,7 @@ const clearNotesDir = vi.fn();
   pickNotesDir,
   clearNotesDir,
   getPeerModels: () => new Promise(() => undefined),
+  refreshPeerModel: () => new Promise(() => undefined),
   setPeerModel: vi.fn(),
 };
 
