@@ -60,7 +60,7 @@ export interface IdleCloseDeps {
   resumed(): void;
 }
 
-async function withLimit<T>(work: Promise<T>): Promise<T> {
+export async function withLimit<T>(work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(

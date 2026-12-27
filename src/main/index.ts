@@ -91,6 +91,7 @@ import { ensureScratch, scratchWorkspace } from "./scratch";
 import { createSessionRegistry } from "./sessions";
 import { createActivityClock } from "./activity-clock";
 import { createIdleClose, idleCloseKeys, openPeersOf } from "./idle-close";
+import { createMergedClose } from "./merged-close";
 import {
   forgetClosed,
   readClosed,
@@ -107,6 +108,7 @@ import {
   headCommit,
   isGitRepo,
   dropFailedLaunchWorktree,
+  mergedWorktree,
   removeWorktreeIfDone,
   worktreeCheck,
   worktreeMerged,
@@ -1264,26 +1266,19 @@ app.whenReady().then(async () => {
     });
   }
 
-  // Any session's turn ending can be the merge that finishes a sibling's
-  // work, so every idle worktree tab of the workspace is checked. The tab
-  // whose Stop this is has ended its turn, so its repaint does not hold it.
-  async function closeMergedTabs(
-    workspaceId: string,
-    stoppedKey: string,
-  ): Promise<void> {
-    try {
+  const closeMergedTabs = createMergedClose({
+    rootOf: (workspaceId) => {
       const ws = workspaces.find((w) => w.id === workspaceId);
-      if (!ws || ws.isSelf) return;
-      for (const info of sessions.forWorkspace(workspaceId)) {
-        if (!info.worktree || info.label === MAIN_LABEL) continue;
-        if (await worktreeMerged(ws.rootPath, info.cwd)) {
-          await orchestrator.closeIfIdle(info.key, info.key === stoppedKey);
-        }
-      }
-    } catch (err) {
-      console.error(`closing merged tabs in ${workspaceId} failed:`, err);
-    }
-  }
+      return ws && !ws.isSelf ? ws.rootPath : null;
+    },
+    sessionsOf: (workspaceId) => sessions.forWorkspace(workspaceId),
+    hasPty: (key) => ptyManager.has(key),
+    mergedWorktree: (root, cwd) => mergedWorktree(root, cwd),
+    refusal: (key, turnEnded) => orchestrator.idleCloseRefusal(key, turnEnded),
+    closeIfIdle: (key, turnEnded) => orchestrator.closeIfIdle(key, turnEnded),
+    log: (line) =>
+      void appendCapped(path.join(userData, "idle-close.log"), line),
+  });
 
   // A project tab with no work and no typing for IDLE_CLOSE_MS is closed, no
   // matter who opened it; that frees its agent process and MCP servers.
@@ -1376,9 +1371,15 @@ app.whenReady().then(async () => {
               r.sessions.some((x) => x.key === s.sessionKey && x.peerOf),
             ),
         );
-        if (route.finish) void onStop(s, s.message, route.finish);
+        // the finish goes out before the check because a close drops the gates
+        // the finish still has to carry
+        const sent = route.finish
+          ? onStop(s, s.message, route.finish).catch((err) =>
+              console.error(`finish of ${s.sessionKey} failed:`, err),
+            )
+          : Promise.resolve();
         if (route.closesMergedTabs)
-          void closeMergedTabs(s.workspaceId, s.sessionKey);
+          void sent.then(() => closeMergedTabs(s.workspaceId, s.sessionKey));
       }
       if (
         s.sessionKey === mainAgent.id &&
