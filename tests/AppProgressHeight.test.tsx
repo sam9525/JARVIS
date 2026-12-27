@@ -194,6 +194,22 @@ describe("App: progress panel height", () => {
     expect($("panel-progress").style.height).toBe("189px");
   });
 
+  it("dragging the bottom edge down leaves a short panel at its content", async () => {
+    content = 150;
+    await openProgress();
+    const fire = (target: EventTarget, type: string, clientY: number) =>
+      act(async () => {
+        target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientY }));
+      });
+    await fire($("panel-resize-s-progress"), "pointerdown", 400);
+    await fire(window, "pointermove", 500);
+    expect($("panel-progress").style.height).toBe("189px");
+    await fire(window, "pointermove", 380);
+    expect($("panel-progress").style.height).toBe("169px");
+    await fire(window, "pointerup", 500);
+    expect($("panel-progress").style.height).toBe("189px");
+  });
+
   it("a resize while folded leaves the title bar alone, and unfolding fits again", async () => {
     content = 150;
     await openProgress();
