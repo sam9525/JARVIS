@@ -4456,7 +4456,7 @@ describe("tab limit", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  const two = () => [mainOf("d:/aero"), worktreeOf("d:/aero", "a")];
+  const two = () => [worktreeOf("d:/aero", "a"), worktreeOf("d:/aero", "b")];
 
   it("fresh send at the limit is refused", async () => {
     const { orch, launched } = setup({ sessions: two(), maxTabs: 2 });
@@ -4468,7 +4468,7 @@ describe("tab limit", () => {
       ok: false,
       atLimit: true,
       limit: 2,
-      labels: ["main", "a"],
+      labels: ["a", "b"],
     });
     expect((out as { error: string }).error).toMatch(/^at the tab limit/);
     expect(launched).toEqual([]);
@@ -4477,7 +4477,7 @@ describe("tab limit", () => {
   it("fresh send under the limit opens", async () => {
     const { orch, launched } = setup({
       sessions: [mainOf("d:/aero")],
-      maxTabs: 2,
+      maxTabs: 1,
     });
     const out = orch.send("AeroGraph", "x", { fresh: true, label: "c" });
     await vi.runAllTimersAsync();
@@ -4500,10 +4500,16 @@ describe("tab limit", () => {
       ok: false,
       atLimit: true,
       limit: 2,
-      labels: ["main", "a"],
+      labels: ["a", "b"],
     });
     expect((out as { error: string }).error).toMatch(/^at the tab limit/);
     expect(launched).toEqual([]);
+  });
+
+  it("launches main at the limit", async () => {
+    const { orch, launched } = setup({ sessions: two(), maxTabs: 2 });
+    expect(await orch.launch("AeroGraph", "main")).toMatchObject({ ok: true });
+    expect(launched).toEqual([["d:/aero", "main"]]);
   });
 
   it("resume is never refused", async () => {
@@ -4513,14 +4519,14 @@ describe("tab limit", () => {
       closedSessions: [
         {
           workspaceId: "d:/aero",
-          label: "b",
+          label: "z",
           sessionId: "abc",
         } as ClosedSession,
       ],
     });
-    const out = await orch.launch("AeroGraph", "b", true);
+    const out = await orch.launch("AeroGraph", "z", true);
     expect(out).toMatchObject({ ok: true });
-    expect(launched).toEqual([["d:/aero", "b"]]);
+    expect(launched).toEqual([["d:/aero", "z"]]);
   });
 
   it("never counts or refuses peers", async () => {

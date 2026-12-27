@@ -1614,8 +1614,9 @@ app.whenReady().then(async () => {
           (s) => worktreeMerged(ws.rootPath, s.cwd),
         );
         const { maxTabs } = await loadSettings(settingsPath);
-        // the caller's own tab takes one of the places
-        const freeTabs = Math.max(0, maxTabs - 1 - others.length);
+        // the caller takes no place: it is main, or a side tab that closes
+        // before the groups start
+        const freeTabs = Math.max(0, maxTabs - others.length);
         const result = await todoStore.read((list) => {
           const open = projectOpenTodos(ws.name, list.todos);
           const parsed = parseChartInput(input, open);

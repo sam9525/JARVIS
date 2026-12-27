@@ -14,24 +14,20 @@ const tab = (label: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
 const never = async () => false;
 
 describe("countedTabs", () => {
-  it("counts live tabs", async () => {
+  it("counts live tabs but never main", async () => {
     const list = [tab("main"), tab("a"), tab("b")];
-    expect(await countedTabs(list, () => true, never)).toEqual([
-      "main",
-      "a",
-      "b",
-    ]);
+    expect(await countedTabs(list, () => true, never)).toEqual(["a", "b"]);
   });
 
   it("ignores sessions without a terminal", async () => {
     const list = [tab("main"), tab("a"), tab("b")];
     const result = await countedTabs(list, (k) => !k.endsWith("#b"), never);
-    expect(result).toEqual(["main", "a"]);
+    expect(result).toEqual(["a"]);
   });
 
   it("never counts peers", async () => {
     const list = [tab("main"), tab("a"), tab("p", { peerOf: "a" })];
-    expect(await countedTabs(list, () => true, never)).toEqual(["main", "a"]);
+    expect(await countedTabs(list, () => true, never)).toEqual(["a"]);
   });
 
   it("leaves out merged worktree tabs", async () => {
@@ -42,7 +38,7 @@ describe("countedTabs", () => {
       tab("wt", { worktree: true }),
     ];
     const result = await countedTabs(list, () => true, merged);
-    expect(result).toEqual(["main", "plain"]);
+    expect(result).toEqual(["plain"]);
     expect(merged).toHaveBeenCalledTimes(1);
     expect(merged).toHaveBeenCalledWith(list[2]);
   });

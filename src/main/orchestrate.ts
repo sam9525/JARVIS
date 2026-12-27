@@ -1362,7 +1362,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           error: `${ws.name} already has a live session "${wanted}" — jarvis_send to it`,
         };
       }
-      if (!resume) {
+      if (!resume && wanted !== MAIN_LABEL) {
         const atLimit = await tabLimitRefusal(ws);
         if (atLimit) return atLimit;
       }

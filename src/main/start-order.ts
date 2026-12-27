@@ -45,8 +45,7 @@ export function startOrder(
     }
   }
 
-  // The caller already occupies one tab; freeTabs counts additional parallel tabs.
-  const slots = 1 + Math.max(0, freeTabs);
+  const slots = Math.max(0, freeTabs);
   let started = 0;
   const lines: string[] = [];
 

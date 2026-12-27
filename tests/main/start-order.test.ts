@@ -36,7 +36,7 @@ describe("startOrder", () => {
       { from: "Task B", to: "Task A", kind: "same-code", why: "shared file" },
     ]);
 
-    expect(startOrder(chart, 1, FOUR_OPEN)).toBe(
+    expect(startOrder(chart, 2, FOUR_OPEN)).toBe(
       [
         "1 a: starts now",
         "2 b: waits for a",
@@ -46,12 +46,12 @@ describe("startOrder", () => {
     );
   });
 
-  it("still starts the first group when freeTabs is 0 or negative", () => {
+  it("starts nothing when no tab is free", () => {
     const chart = makeChart([
       { from: "Task A", to: "Task B", kind: "same-code", why: "shared file" },
     ]);
     const expected = [
-      "1 a: starts now",
+      "1 a: waits for a free tab",
       "2 b: waits for a",
       "3 c: waits for a free tab",
       "4 d: waits for a free tab",
@@ -68,7 +68,7 @@ describe("startOrder", () => {
       { from: "Task A", to: "Task C", kind: "waits", why: "needs A" },
     ]);
 
-    expect(startOrder(chart, 1, FOUR_OPEN)).toBe(
+    expect(startOrder(chart, 2, FOUR_OPEN)).toBe(
       [
         "1 a: starts now",
         "2 b: waits for a",
@@ -96,7 +96,7 @@ describe("startOrder", () => {
       ].join("\n"),
     ).todos;
 
-    expect(startOrder(chart, 1, open)).toBe(
+    expect(startOrder(chart, 2, open)).toBe(
       [
         "1 a: starts now",
         "2 b: waits for a",
