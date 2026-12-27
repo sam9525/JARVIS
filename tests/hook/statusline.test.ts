@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, it, expect } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  it,
+  expect,
+} from "vitest";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,20 +24,35 @@ const SCRIPT = path.join(
   "statusline.mjs",
 );
 
+let emptyDir = "";
+beforeAll(() => {
+  emptyDir = mkdtempSync(path.join(tmpdir(), "jarvis-sl-empty-"));
+});
+afterAll(() => {
+  rmSync(emptyDir, { recursive: true, force: true });
+});
+
 function run(
   port: number,
   stdin: string,
   env: Record<string, string> = {},
 ): Promise<{ code: number; stdout: string }> {
   return new Promise((resolve) => {
+    // isolate from the host's ~/.claude/settings.json and repo cwd so tests
+    // without JARVIS_STATUSLINE never run the user's real status line command
     const full: NodeJS.ProcessEnv = {
       ...process.env,
+      HOME: emptyDir,
+      USERPROFILE: emptyDir,
       JARVIS_PORT: String(port),
     };
     delete full.JARVIS_STATUSLINE;
     delete full.JARVIS_SESSION;
     Object.assign(full, env);
-    const child = spawn(process.execPath, [SCRIPT], { env: full });
+    const child = spawn(process.execPath, [SCRIPT], {
+      cwd: emptyDir,
+      env: full,
+    });
     let stdout = "";
     child.stdout.on("data", (c) => (stdout += c));
     child.stdin.end(stdin);
