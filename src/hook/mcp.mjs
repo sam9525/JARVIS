@@ -413,6 +413,33 @@ const TOOLS = [
       "working tasks, or none clearly, ask which.",
     inputSchema: { type: "object", properties: {} },
   },
+  {
+    name: "jarvis_todo_details",
+    description:
+      "Have the app write the details of a project task you just added: it " +
+      "opens a read-only tab in that project, reads the code, replaces the " +
+      "text after the title with what the code does today, the change and " +
+      "the open choices, and sets the task's size and place in the chart. It " +
+      "returns at once and nothing wakes you when it works. Call it once per " +
+      "new @project task of a code workspace, right after jarvis_todos shows " +
+      "no malformed line. Not for a personal task, a task the user wants " +
+      "started now, or a change to an existing task. If it fails, say so in " +
+      "one sentence; the task keeps the user's words.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workspace: {
+          type: "string",
+          description: "Workspace name, as shown by jarvis_list",
+        },
+        task: {
+          type: "string",
+          description: "The task's title or text, as written in the list",
+        },
+      },
+      required: ["workspace", "task"],
+    },
+  },
 ];
 
 const post = (path, body, timeoutMs = 1500) =>
@@ -616,6 +643,19 @@ async function callTool(name, args) {
       return out?.error
         ? textResult(String(out.error), true)
         : textResult(JSON.stringify(out, null, 2));
+    }
+    if (name === "jarvis_todo_details") {
+      const out = await post(
+        "/orchestrate/todo-details",
+        { workspace: args?.workspace, task: args?.task },
+        15000,
+      );
+      if (!out?.ok) return textResult(out?.error ?? "details failed", true);
+      return textResult(
+        out.started
+          ? `details for "${out.text}" are being written in ${args?.workspace}`
+          : `details for "${out.text}" wait behind another task in ${args?.workspace}`,
+      );
     }
     return textResult(`unknown tool: ${name}`, true);
   } catch (err) {

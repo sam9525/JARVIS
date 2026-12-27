@@ -221,16 +221,17 @@ export type CloseResult =
   { ok: true; kept?: string; damaged?: string } | Failure;
 
 /** A peer's tab: its own worktree on `branch` from `startPoint`, on `model`,
- * in its agent's read-only mode (a review) or full bypass (a build). */
+ * in its agent's read-only mode (a review) or full bypass (a build). Without
+ * a branch and start point the worktree is an ordinary tab's. */
 export interface TabOptions {
   model?: string;
   readOnly: boolean;
   dangerous: boolean;
   /** the label of the session that opened the peer */
   peerOf: string;
-  branch: string;
+  branch?: string;
   /** the opener's HEAD commit sha */
-  startPoint: string;
+  startPoint?: string;
 }
 
 export interface SendOptions {
@@ -1426,14 +1427,17 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       return { ...where, ...sent };
     },
 
+    workspaceFor: delegate,
+
     /** Opens a peer's tab and waits for it to settle. A tab left on
      * a trust question or that never settled is closed, since nothing may be
-     * typed into it. */
+     * typed into it. `unique` numbers a taken label instead of reusing it. */
     async openPeer(
       ws: Workspace,
       label: string,
       agent: AgentId,
       tab: TabOptions,
+      unique = false,
     ): Promise<{ ok: true; key: string } | Failure> {
       const agentName = AGENT_LABELS[agentById(agent).id];
       const name = `${ws.name}'s ${agentName} peer "${label}"`;
@@ -1457,7 +1461,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         agent,
         tab,
         undefined,
-        undefined,
+        unique,
         true,
       );
       if (!opened.ok) {

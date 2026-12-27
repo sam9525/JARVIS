@@ -39,15 +39,16 @@ The graph itself is static. It comes from the files on disk, never from search r
 
 Only the main agent gets these tools. Delegate sessions never do, so a delegate cannot send work back up the chain.
 
-| Tool            | What it does                                                                                                                       |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `jarvis_list`   | Lists every live session, and every workspace with none, with status, current tool call, last message, session label and worktree. |
-| `jarvis_send`   | Types a prompt into a session of another workspace and returns at once. With `fresh`, it opens a new session and sends there.      |
-| `jarvis_launch` | Opens a new Claude Code session for a workspace, with an optional label.                                                           |
-| `jarvis_close`  | Closes a session you named. Refused while it is working, asking or blocked.                                                        |
-| `jarvis_watch`  | Waits until another workspace finishes a turn, then returns its last message.                                                      |
-| `jarvis_say`    | Speaks a short summary aloud, up to 500 characters.                                                                                |
-| `jarvis_todos`  | Opens your to-do list on screen and returns the file path to edit.                                                                 |
+| Tool                  | What it does                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `jarvis_list`         | Lists every live session, and every workspace with none, with status, current tool call, last message, session label and worktree.   |
+| `jarvis_send`         | Types a prompt into a session of another workspace and returns at once. With `fresh`, it opens a new session and sends there.        |
+| `jarvis_launch`       | Opens a new Claude Code session for a workspace, with an optional label.                                                             |
+| `jarvis_close`        | Closes a session you named. Refused while it is working, asking or blocked.                                                          |
+| `jarvis_todo_details` | Writes the details of a new project task: a read-only tab reads the code, then the app fills in the task and its place in the chart. |
+| `jarvis_watch`        | Waits until another workspace finishes a turn, then returns its last message.                                                        |
+| `jarvis_say`          | Speaks a short summary aloud, up to 500 characters.                                                                                  |
+| `jarvis_todos`        | Opens your to-do list on screen and returns the file path to edit.                                                                   |
 
 The main agent does not need to poll. When a delegate finishes, JARVIS types a short nudge into the main agent's terminal so it can read the result.
 

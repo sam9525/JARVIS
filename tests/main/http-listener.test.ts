@@ -100,6 +100,11 @@ function stubOrchestrator() {
         malformed: [],
       });
     },
+    detailsCalls: [] as Array<[string, unknown]>,
+    todoDetails(workspace: string, task: unknown): Promise<unknown> {
+      this.detailsCalls.push([workspace, task]);
+      return Promise.resolve({ ok: true, text: "Fix the ring", started: true });
+    },
   };
 }
 
@@ -574,6 +579,7 @@ describe("orchestrate routes", () => {
         say: () => ({ ok: true as const, muted: false }),
         preview: () => Promise.resolve({ ok: true as const }),
         todos: () => Promise.resolve(null),
+        todoDetails: () => Promise.resolve(null),
         launch: () => Promise.resolve({ ok: true as const, session: "1" }),
         trust: () => Promise.resolve({ ok: true as const }),
         close: () => Promise.resolve({ ok: true as const }),
@@ -753,6 +759,47 @@ describe("orchestrate routes added in v0.4.1", () => {
     });
     s.orch.todos = () => Promise.reject(new Error("EBUSY"));
     const res = await call(s.port, "/orchestrate/todos", {});
+    expect(res.status).toBe(500);
+    s.close();
+  });
+
+  it("todo-details passes the workspace and task on and answers the result", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    const res = await call(s.port, "/orchestrate/todo-details", {
+      workspace: "JARVIS",
+      task: "Fix the ring",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      text: "Fix the ring",
+      started: true,
+    });
+    expect(s.orch.detailsCalls).toEqual([["JARVIS", "Fix the ring"]]);
+    s.close();
+  });
+
+  it("todo-details refuses a request without the x-jarvis header", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    const res = await call(s.port, "/orchestrate/todo-details", {}, {});
+    expect(res.status).toBe(403);
+    expect(s.orch.detailsCalls).toEqual([]);
+    s.close();
+  });
+
+  it("todo-details answers 500 when the orchestrator rejects", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    s.orch.todoDetails = () => Promise.reject(new Error("EBUSY"));
+    const res = await call(s.port, "/orchestrate/todo-details", {
+      workspace: "JARVIS",
+      task: "Fix the ring",
+    });
     expect(res.status).toBe(500);
     s.close();
   });

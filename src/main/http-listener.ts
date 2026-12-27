@@ -39,6 +39,7 @@ const ORCHESTRATE = [
   "/orchestrate/say",
   "/orchestrate/preview",
   "/orchestrate/todos",
+  "/orchestrate/todo-details",
 ];
 
 const PEER = ["/peer/open", "/peer/wait", "/peer/close", "/peer/trust"];
@@ -185,6 +186,8 @@ export interface OrchestratorLike {
   close(target: string, session: string): Promise<CloseResult>;
   /** Opens the to-do panel and answers the list file for the agent to edit. */
   todos(): Promise<unknown>;
+  /** Starts writing a task's details and answers at once. */
+  todoDetails(workspace: string, task: unknown): Promise<unknown>;
 }
 
 /** The `/peer/*` routes' handlers, keyed by the calling session. */
@@ -653,6 +656,24 @@ export function startListener(
           } catch (err) {
             fail(err);
           }
+          return;
+        }
+        if (route === "/orchestrate/todo-details") {
+          let target: string;
+          let task: unknown;
+          try {
+            const p = parse();
+            target = String(p.workspace ?? "");
+            task = p.task;
+          } catch (err) {
+            const out = {
+              ok: false,
+              error: `malformed request: ${String(err)}`,
+            };
+            res.writeHead(200).end(JSON.stringify(out));
+            return;
+          }
+          answer(res, orchestrator.todoDetails(target, task));
           return;
         }
         if (route === "/orchestrate/send") {

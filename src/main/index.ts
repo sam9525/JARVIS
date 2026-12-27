@@ -51,6 +51,9 @@ import {
 import { loginShellPath, windowsPath } from "./shell-path";
 import { createOrchestrator, submitPrompt } from "./orchestrate";
 import { createPeerHost } from "./peer-host";
+import { createTaskDetails } from "./task-details";
+import { DETAILS_LABEL, isDetailsTab } from "./details-tab";
+import { confirmSubmit } from "./submit-confirm";
 import { installPipelineRules, pipelineRulesTarget } from "./pipeline-rules";
 import { createTrustAnswers } from "./trust-answers";
 import { readFinishes, writeFinishes } from "./finish-store";
@@ -1026,6 +1029,115 @@ app.whenReady().then(async () => {
       ),
   });
 
+  // Every reason that leaves here is spoken to the user, so raw errors stay in
+  // the log.
+  const taskDetails = createTaskDetails({
+    openTodos: async (ws) => {
+      try {
+        return await todoStore.read((list) =>
+          projectOpenTodos(ws.name, list.todos),
+        );
+      } catch (err) {
+        console.error("reading the to-do list for task details failed:", err);
+        throw new Error("the to-do list could not be read", { cause: err });
+      }
+    },
+    open: async (ws) => {
+      try {
+        const model = await reviewModelFor(
+          "claude",
+          (await readPeerModels(userData)).claude,
+          peerModelList.get,
+        );
+        const opened = await orchestrator.openPeer(
+          ws,
+          DETAILS_LABEL,
+          "claude",
+          { readOnly: true, dangerous: false, peerOf: MAIN_LABEL, model },
+          true,
+        );
+        if (opened.ok) return opened;
+        console.error(`task details tab in ${ws.name}:`, opened.error);
+        return {
+          ok: false,
+          reason: opened.error.includes("trust question")
+            ? "the folder is not trusted"
+            : "its tab did not open",
+        };
+      } catch (err) {
+        console.error(`task details tab in ${ws.name}:`, err);
+        return { ok: false, reason: "its tab did not open" };
+      }
+    },
+    submit: async (key, prompt) => {
+      try {
+        // registered before the write so the submit hook cannot slip past
+        const submitted = submitWaitFor(key);
+        if (!submitPrompt(writePrompt, key, prompt)) return false;
+        if (!submitted) return true;
+        return await confirmSubmit({
+          submitted,
+          canPress: () => canPressEnter(key),
+          pressEnter: () => writePrompt(key, "\r"),
+        });
+      } catch (err) {
+        console.error(`task details prompt for ${key} failed:`, err);
+        return false;
+      }
+    },
+    close: async (key) => {
+      await closeSession(key, true);
+    },
+    save: async (ws, oldText, answer) => {
+      const result = await todoStore
+        .rewriteText(
+          { project: ws.name, oldText, text: answer.text },
+          (list) => {
+            const placed = chartStore.detailTask(
+              ws.name,
+              oldText,
+              answer.text,
+              answer.chart,
+              list.todos,
+            );
+            if (!placed.ok)
+              console.error("adding to the task chart failed:", placed.error);
+          },
+        )
+        .catch((err: unknown) => {
+          console.error("writing task details failed:", err);
+          throw new Error("the to-do list could not be written", {
+            cause: err,
+          });
+        });
+      if (result.status === "gone") return;
+      if (result.status === "refused") throw new Error(result.error);
+      await publishTodos();
+      publishChart();
+    },
+    failed: (ws, key, message) =>
+      orchestrator.publishFinish(
+        key ?? sessionKey(ws.id, DETAILS_LABEL),
+        message,
+        "failed",
+      ),
+    reused: (key) => {
+      const info = sessions.get(key);
+      return info !== undefined && !info.peerOf;
+    },
+    log: (line) => console.error(line),
+  });
+  // The queue learns a tab's key only once it has opened, and never learns the
+  // key of one that failed to open; the status row knows both, and outlives
+  // the registry entry a close removes first.
+  const ownedByTaskDetails = (key: string): boolean =>
+    taskDetails.owns(key) ||
+    status
+      .snapshot()
+      .some((r) =>
+        r.sessions.some((s) => s.key === key && isDetailsTab(s, r.workspaceId)),
+      );
+
   let savedInbox = "";
   const pushStatus = (changed: boolean) => {
     if (!changed) return;
@@ -1203,6 +1315,7 @@ app.whenReady().then(async () => {
         subagentWatch.stop(id);
         orchestrator.resumeMenuEnded(id);
         void peerHost.gone(id);
+        taskDetails.gone(id);
         // read before forget: "starting" means no hook was heard
         const gateState = readyGate.state(id);
         readyGate.forget(id);
@@ -1238,6 +1351,15 @@ app.whenReady().then(async () => {
     message: string,
     ended: TurnEnd | "background",
   ): Promise<void> {
+    if (ownedByTaskDetails(s.sessionKey)) {
+      if (ended !== "background")
+        taskDetails.finished(s.sessionKey, {
+          message,
+          ended,
+          ...(s.error ? { error: s.error } : {}),
+        });
+      return;
+    }
     const ws = workspaces.find((w) => w.id === s.workspaceId);
     const { label } = parseSessionKey(s.sessionKey, [s.workspaceId]);
     const agent = sessions.get(s.sessionKey)?.agent;
@@ -1398,6 +1520,7 @@ app.whenReady().then(async () => {
         orchestrator.mainTurnEnded();
     },
     onAsk: (asked) => {
+      if (ownedByTaskDetails(asked.sessionKey)) return;
       const cwd = sessions.get(asked.sessionKey)?.cwd;
       const ws = workspaces.find((w) => w.id === asked.workspaceId);
       const p = withAskDocs(
@@ -1435,6 +1558,7 @@ app.whenReady().then(async () => {
     },
     // the panel opens once Haiku's summary and rewrite are back
     onTextQuestion: (p, reply) => {
+      if (ownedByTaskDetails(p.sessionKey)) return;
       openAsks.asked(p);
       const asked = p.questions[0];
       askHold.hold(
@@ -1521,6 +1645,10 @@ app.whenReady().then(async () => {
           Date.now(),
         );
         return { path: todosPath, text, malformed: parsed.malformed, stale };
+      },
+      todoDetails: async (workspace, task) => {
+        const ws = orchestrator.workspaceFor(workspace);
+        return "ok" in ws ? ws : taskDetails.request(ws, task);
       },
     },
     listenerSinks.onAsk,
@@ -1965,6 +2093,9 @@ app.whenReady().then(async () => {
     }
     const closed = await dropSessionWorktree(info, target);
     const branchKept = await peerHost.settleClose(key, closed.removed);
+    // last, so the next details tab never opens on a key or folder this close
+    // still holds
+    taskDetails.gone(key);
     return branchKept ? { ...closed.result, kept: branchKept } : closed.result;
   }
 

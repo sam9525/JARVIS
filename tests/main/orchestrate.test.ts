@@ -3863,6 +3863,51 @@ describe("openPeer", () => {
     expect(startWaits).toEqual(["d:/aero#first-review-claude"]);
   });
 
+  describe("a tab without a branch of its own", () => {
+    const detailsTab: TabOptions = {
+      readOnly: true,
+      dangerous: false,
+      peerOf: "main",
+      model: "sonnet",
+    };
+
+    it("takes the next free label when it must be unique", async () => {
+      const { orch, launchedUnique, launchedTabs } = setup({
+        sessions: [worktreeOf("d:/aero", "details")],
+      });
+      const out = await orch.openPeer(
+        aero,
+        "details",
+        "claude",
+        detailsTab,
+        true,
+      );
+      expect(out).toEqual({ ok: true, key: "d:/aero#details-2" });
+      expect(launchedUnique).toEqual([true]);
+      expect(launchedTabs).toEqual([detailsTab]);
+    });
+
+    it("keeps the label as given when unique is not asked for", async () => {
+      const { orch, launchedUnique } = setup();
+      await orch.openPeer(aero, "details", "claude", detailsTab);
+      expect(launchedUnique).toEqual([false]);
+    });
+
+    it("closes an unsettled tab against the usual start point", async () => {
+      const { orch, closed, closedAgainst } = setup({ settles: false });
+      const out = await orch.openPeer(
+        aero,
+        "details",
+        "claude",
+        detailsTab,
+        true,
+      );
+      expect(out.ok).toBe(false);
+      expect(closed).toEqual(["d:/aero#details"]);
+      expect(closedAgainst).toEqual([undefined]);
+    });
+  });
+
   it("closes a tab that did not settle against its start point and refuses", async () => {
     const { orch, closed, closedAgainst } = setup({ settles: false });
     const out = await orch.openPeer(aero, "first-review-claude", "claude", tab);
@@ -4054,6 +4099,15 @@ describe("openPeer", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("workspaceFor", () => {
+  it("answers the named workspace, and refuses an unknown one and the orchestrator", () => {
+    const { orch } = setup();
+    expect(orch.workspaceFor("aerograph")).toMatchObject({ id: "d:/aero" });
+    expect(orch.workspaceFor("nope")).toMatchObject({ ok: false });
+    expect(orch.workspaceFor("JARVIS")).toMatchObject({ ok: false });
   });
 });
 

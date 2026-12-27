@@ -740,7 +740,7 @@ describe("mcp.mjs", () => {
       id: 7,
       method: "tools/list",
     });
-    expect(alive.result.tools).toHaveLength(9);
+    expect(alive.result.tools).toHaveLength(10);
   });
 
   it("tools/call jarvis_launch POSTs the name to /orchestrate/launch", async () => {
@@ -1425,6 +1425,75 @@ describe("mcp.mjs", () => {
     );
     expect(res.result.isError).toBeUndefined();
     listener.close();
+  });
+
+  describe("jarvis_todo_details", () => {
+    const callDetails = async (reply: unknown) => {
+      const listener = await fakeListener(reply);
+      const { request } = startMcp(listener.port);
+      const res = await request({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "jarvis_todo_details",
+          arguments: { workspace: "JARVIS", task: "Fix" },
+        },
+      });
+      listener.close();
+      return { hit: listener.hits[0], result: res.result };
+    };
+
+    it("is listed with workspace and task required", async () => {
+      const { request } = startMcp(1);
+      const res = await request({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+      });
+      const tool = res.result.tools.find(
+        (t: any) => t.name === "jarvis_todo_details",
+      );
+      expect(tool.inputSchema.required).toEqual(["workspace", "task"]);
+    });
+
+    it("POSTs the workspace and task and says the details are being written", async () => {
+      const { hit, result } = await callDetails({
+        ok: true,
+        text: "Fix",
+        started: true,
+      });
+      expect(hit.url).toBe("/orchestrate/todo-details");
+      expect(hit.headers["x-jarvis"]).toBe("1");
+      expect(JSON.parse(hit.body)).toEqual({
+        workspace: "JARVIS",
+        task: "Fix",
+      });
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toBe(
+        'details for "Fix" are being written in JARVIS',
+      );
+    });
+
+    it("says when the details wait behind another task", async () => {
+      const { result } = await callDetails({
+        ok: true,
+        text: "Fix",
+        started: false,
+      });
+      expect(result.content[0].text).toBe(
+        'details for "Fix" wait behind another task in JARVIS',
+      );
+    });
+
+    it("reports a refusal as a tool error with the app's reason", async () => {
+      const { result } = await callDetails({
+        ok: false,
+        error: "its details are already on the way",
+      });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("its details are already on the way");
+    });
   });
 
   it("reports a todos failure as a tool error", async () => {
