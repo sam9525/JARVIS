@@ -96,8 +96,8 @@ export function mapStatusEvent(
       // The turn waits on background work, so it is not over, but what it says
       // still reaches the user. A monitor (an Artifact's comment subscription
       // among them) can run for the rest of the session without starting a
-      // turn, so it is not waited on. Idle teammates stay listed as running
-      // until their next message, so they are not waited on either.
+      // turn, so it is not waited on. An idle teammate is listed as running
+      // too, so its own transcript decides whether the turn waits on it.
       const tasks = Array.isArray(raw.background_tasks)
         ? raw.background_tasks.filter(
             (t) => (t as { type?: unknown } | null)?.type !== "monitor",

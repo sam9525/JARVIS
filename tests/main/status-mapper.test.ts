@@ -267,6 +267,15 @@ describe("mapStatusEvent", () => {
       );
   });
 
+  it("a Stop without a transcript path waits on its helpers", () => {
+    const stop = mapStatusEvent(
+      { ...base, hook_event_name: "Stop", background_tasks: [mate] },
+      workspaces,
+      () => true,
+    );
+    expect(stop?.awaitingBackground).toBe(true);
+  });
+
   it("a helper without a description counts as working", () => {
     expect(
       stopWith([{ type: "teammate" }], () => true)?.awaitingBackground,

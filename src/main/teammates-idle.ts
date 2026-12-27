@@ -21,8 +21,8 @@ function readTailSync(file: string): string {
   }
 }
 
-// Stop payloads still list idle teammates as running, so we inspect their
-// transcripts at Stop; the path comes from the open /event endpoint and must
+// A Stop payload lists an idle teammate as running, so only the teammate's own
+// transcript tells whether it works. The path comes from the open /event endpoint and must
 // stay under Claude's projects folder.
 export function teammatesIdle(
   transcriptPath: string,
