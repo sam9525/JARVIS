@@ -1282,25 +1282,25 @@ app.whenReady().then(async () => {
     map: (payload) =>
       runMappers(payload, listenerSinks, { askPanel: false, offered: false }),
   });
-  // each Claude tab's pipeline step; peers and non-Claude tabs have no row
-  const pipelines = createPipelineStore(
-    (key) =>
+  const isClaudeTab = (key: string) => {
+    const info = sessions.get(key);
+    return (
       ptyManager.has(key) &&
-      sessions.get(key) !== undefined &&
-      !sessions.get(key)?.peerOf &&
-      agentById(sessions.get(key)?.agent).id === "claude",
-    {
-      folders: (key) => {
-        const info = sessions.get(key);
-        if (!info) return [];
-        const root = workspaces.find(
-          (w) => w.id === info.workspaceId,
-        )?.rootPath;
-        return [...new Set([info.cwd, root].filter((f): f is string => !!f))];
-      },
-      onChange: () => send("pipelines", pipelines.snapshot()),
+      info !== undefined &&
+      !info.peerOf &&
+      agentById(info.agent).id === "claude"
+    );
+  };
+  // each Claude tab's pipeline step; peers and non-Claude tabs have no row
+  const pipelines = createPipelineStore(isClaudeTab, {
+    folders: (key) => {
+      const info = sessions.get(key);
+      if (!info) return [];
+      const root = workspaces.find((w) => w.id === info.workspaceId)?.rootPath;
+      return [...new Set([info.cwd, root].filter((f): f is string => !!f))];
     },
-  );
+    onChange: () => send("pipelines", pipelines.snapshot()),
+  });
   const pushPipelines = (changed: boolean) => {
     if (changed) send("pipelines", pipelines.snapshot());
   };
@@ -1315,13 +1315,7 @@ app.whenReady().then(async () => {
       const owner = info.peerOf
         ? sessionKey(info.workspaceId, info.peerOf)
         : key;
-      const ownerInfo = sessions.get(owner);
-      return ownerInfo &&
-        !ownerInfo.peerOf &&
-        ptyManager.has(owner) &&
-        agentById(ownerInfo.agent).id === "claude"
-        ? owner
-        : null;
+      return isClaudeTab(owner) ? owner : null;
     },
     workspaceOf: (id) => workspaces.find((w) => w.id === id),
   });
