@@ -221,6 +221,8 @@ describe("createReviewStore", () => {
     const store = makeStore();
     store.apply(manualCheckSig("Check the new panel opens"));
     expect(store.get("w1#b")?.checks).toBe("Check the new panel opens");
+    store.apply(manualCheckSig("A helper's check", { agent_id: "x" }));
+    expect(store.get("w1#b")?.checks).toBe("Check the new panel opens");
   });
 
   winIt("a peer sets neither checks nor the session id", () => {
@@ -346,6 +348,19 @@ describe("createReviewStore", () => {
     expect([...(store.get("w1#b")?.reads ?? [])]).toEqual(["src/a.ts"]);
 
     store.forget("w1#b");
+    expect(store.get("w1#b")).toBeUndefined();
+  });
+
+  it("drops a restored record when another session starts", () => {
+    const store = makeStore();
+    store.restore("w1#b", "s1", { reads: ["src/a.ts"], checks: "Check X" });
+    store.apply(
+      sig({
+        hook_event_name: "SessionStart",
+        source: "startup",
+        session_id: "s2",
+      }),
+    );
     expect(store.get("w1#b")).toBeUndefined();
   });
 });

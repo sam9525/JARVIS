@@ -97,7 +97,7 @@ function approvedStage(raw: RawHookEvent): Stage | undefined {
   return undefined;
 }
 
-function stageOfSkill(raw: RawHookEvent): Stage | undefined {
+export function stageOfSkill(raw: RawHookEvent): Stage | undefined {
   const skill = raw.tool_input?.skill;
   if (typeof skill !== "string") return undefined;
   const name = skill.split(":").pop() ?? "";

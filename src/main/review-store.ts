@@ -1,7 +1,10 @@
 import { toNode, type RawHookEvent } from "./event-mapper";
-import { gateQuestion, type PipelineSignal } from "./pipeline-mapper";
+import {
+  gateQuestion,
+  stageOfSkill,
+  type PipelineSignal,
+} from "./pipeline-mapper";
 import { MANUAL_CHECK_GATE } from "./pipeline-gates";
-import { STAGE_BY_SKILL } from "./status-mapper";
 import { parseShellCommand } from "./agents/shell-reads";
 import type { Workspace } from "../shared/types";
 
@@ -23,22 +26,14 @@ export interface ReviewStoreDeps {
   platform?: NodeJS.Platform; // default process.platform
 }
 
-interface MutableReviewRecord {
-  sessionId: string;
-  reads: Set<string>;
-  checks: string;
-}
+type MutableReviewRecord = ReviewRecord & { reads: Set<string> };
 
 const GIT_BASH_DRIVE = /^\/([a-z])\//i;
 
-function isNewTaskSkill(raw: RawHookEvent): boolean {
-  if (raw.hook_event_name !== "PreToolUse" || raw.tool_name !== "Skill")
-    return false;
-  const skill = raw.tool_input?.skill;
-  if (typeof skill !== "string") return false;
-  const name = skill.split(":").pop() ?? "";
-  return Object.hasOwn(STAGE_BY_SKILL, name) && STAGE_BY_SKILL[name] === "Spec";
-}
+const isNewTaskSkill = (raw: RawHookEvent) =>
+  raw.hook_event_name === "PreToolUse" &&
+  raw.tool_name === "Skill" &&
+  stageOfSkill(raw) === "Spec";
 
 function readPaths(raw: RawHookEvent): string[] {
   const input = raw.tool_input ?? {};
