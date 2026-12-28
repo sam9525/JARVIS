@@ -78,18 +78,29 @@ describe("TaskText", () => {
     expect(container.querySelector('[data-testid="task-chart"]')).toBeNull();
 
     render({ text: FULL, chart: true });
-    const chart = container.querySelector('[data-testid="task-chart"]');
+    const chart = container.querySelector(
+      '[data-testid="task-chart"]',
+    ) as Element;
     expect(chart).not.toBeNull();
-    if (!chart) return;
     expect(texts('[data-testid="task-label"]', chart)).toEqual([
       "Today",
       "Change",
     ]);
     const decided = [
       ...container.querySelectorAll('[data-testid="task-label"]'),
-    ].find((el) => el.textContent === "Decided");
+    ].find((el) => el.textContent === "Decided") as Element;
     expect(decided).toBeDefined();
-    expect(decided && chart.contains(decided)).toBe(false);
+    expect(chart.contains(decided)).toBe(false);
+  });
+
+  it("marks only the Change box with the accent", () => {
+    render({ text: FULL, chart: true });
+    const boxes = container.querySelectorAll(
+      '[data-testid="task-chart"] > .border',
+    );
+    expect(
+      [...boxes].map((b) => b.classList.contains("border-accent")),
+    ).toEqual([false, true]);
   });
 
   it("draws no chart when another part sits between", () => {
