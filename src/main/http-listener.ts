@@ -343,6 +343,8 @@ export function startListener(
     callerKey: string,
     input: Record<string, unknown>,
   ) => Promise<{ ok: true; text: string } | { ok: false; error: string }>,
+  // the usage limit a session's log shows for the turn that just ended
+  limitAtStop?: (sessionKey: string) => Promise<string | null>,
 ): http.Server {
   const sinks: MapperSinks = {
     onEvent,
@@ -441,6 +443,19 @@ export function startListener(
             body = await enrich(raw);
           } catch {
             /* a failing enrich maps the body as it arrived */
+          }
+          if (
+            agent.id === "antigravity" &&
+            body.hookEventName === "Stop" &&
+            body.terminationReason !== "USER_CANCELED" &&
+            typeof body.jarvis_session === "string"
+          ) {
+            try {
+              const error = await limitAtStop?.(body.jarvis_session);
+              if (typeof error === "string") body = { ...body, error };
+            } catch {
+              /* a failing check maps the Stop as it came */
+            }
           }
           try {
             mapBody(body);

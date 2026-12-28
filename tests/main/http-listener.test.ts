@@ -2055,6 +2055,113 @@ describe("startListener with a real Antigravity Stop", () => {
   });
 });
 
+describe("startListener with a usage limit check at an Antigravity Stop", () => {
+  const demo = buildWorkspaces("D:\\vault", [
+    { name: "demo", path: "D:\\work\\demo" },
+  ]);
+  const key = "d:/work/demo#agy";
+  const realAgentById = agents.agentById;
+  const stop = {
+    hookEventName: "Stop",
+    terminationReason: "NO_TOOL_CALL",
+    error: "",
+    conversationId: "c1",
+    cwd: "D:\\work\\demo",
+    jarvis_session: key,
+    jarvis_agent: "antigravity",
+  };
+
+  async function firstStatusOf(
+    body: Record<string, unknown>,
+    limitAtStop: (sessionKey: string) => Promise<string | null>,
+  ): Promise<StatusEvent> {
+    const adapter = createAntigravityAdapter({
+      locate: () => Promise.resolve(null),
+      enrich: (raw) =>
+        Promise.resolve({ ...raw, lastAssistantMessage: "pong" }),
+    });
+    const spy = vi
+      .spyOn(agents, "agentById")
+      .mockImplementation((id) =>
+        id === "antigravity" ? adapter : realAgentById(id),
+      );
+    const statuses: StatusEvent[] = [];
+    const server = startListener(
+      0,
+      () => undefined,
+      (s) => statuses.push(s),
+      () => demo,
+      stubOrchestrator(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      limitAtStop,
+    );
+    try {
+      await new Promise((r) => server.once("listening", r));
+      const { port } = server.address() as AddressInfo;
+      await post(port, body);
+      await vi.waitFor(() => expect(statuses).toHaveLength(1));
+      return statuses[0];
+    } finally {
+      server.close();
+      spy.mockRestore();
+    }
+  }
+
+  it("turns an Antigravity Stop into the limit found in its log", async () => {
+    const limitAtStop = vi.fn(() => Promise.resolve("usage_limit: 4:32 PM"));
+    expect(await firstStatusOf(stop, limitAtStop)).toMatchObject({
+      sessionKey: key,
+      ended: "failed",
+      error: "usage_limit: 4:32 PM",
+    });
+    expect(limitAtStop).toHaveBeenCalledExactlyOnceWith(key);
+  });
+
+  it("leaves the Stop alone when no limit is found", async () => {
+    const limitAtStop = vi.fn(() => Promise.resolve(null));
+    const status = await firstStatusOf(stop, limitAtStop);
+    expect(limitAtStop).toHaveBeenCalledOnce();
+    expect(status).toMatchObject({ ended: "finished", message: "pong" });
+    expect(status.error).toBeUndefined();
+  });
+
+  it("does not look for a cancelled Stop or another event", async () => {
+    const limitAtStop = vi.fn(() => Promise.resolve("usage_limit"));
+    const cancelled = await firstStatusOf(
+      { ...stop, terminationReason: "USER_CANCELED" },
+      limitAtStop,
+    );
+    expect(cancelled.ended).toBeUndefined();
+    const tool = await firstStatusOf(
+      {
+        ...stop,
+        hookEventName: "PreToolUse",
+        toolCall: { name: "run_command", args: { CommandLine: "npm test" } },
+      },
+      limitAtStop,
+    );
+    expect(tool.kind).toBe("working");
+    expect(limitAtStop).not.toHaveBeenCalled();
+  });
+
+  it("maps the Stop as it came when the check rejects", async () => {
+    const limitAtStop = vi.fn(() => Promise.reject(new Error("no log")));
+    const status = await firstStatusOf(stop, limitAtStop);
+    expect(limitAtStop).toHaveBeenCalledOnce();
+    expect(status).toMatchObject({ ended: "finished", message: "pong" });
+  });
+});
+
 describe("/peer routes", () => {
   const PARENT = "d:/aero#first";
 

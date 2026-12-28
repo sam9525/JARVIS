@@ -69,7 +69,11 @@ import { deliverBriefing } from "./brief-delivery";
 import { isTrusted } from "./folder-trust";
 import { createPtyManager, type SpawnFn } from "./pty-manager";
 import { findCodexRollout, parseCodexLine } from "./agents/codex-transcript";
-import { createTranscriptFeed, newestTranscript } from "./transcript-feed";
+import {
+  createTranscriptFeed,
+  newestTranscript,
+  readFileFrom,
+} from "./transcript-feed";
 import { gitHead, toStatusLineView, userStatusLine } from "./status-line";
 import { feedStatusEvent } from "./feed-follow";
 import { followAntigravity } from "./agents/antigravity-follow";
@@ -230,6 +234,12 @@ import { agentById } from "./agents";
 import { claudeAdapter, isClaudeModel } from "./agents/claude";
 import { createReadyGate } from "./agents/ready-gate";
 import { createAntigravityTerminal } from "./agents/antigravity-terminal";
+import {
+  antigravityLogPath,
+  emptyAntigravityLog,
+} from "./agents/antigravity-log";
+import { createUsageLimitWatch, LIMIT_POLL_MS } from "./usage-limit-watch";
+import { finishMessage } from "./finish-message";
 import { HOOKS_DIR_NAME } from "./agents/antigravity-hooks";
 import { briefThenNudge } from "./brief-then-nudge";
 import { createPipelineStore } from "./pipeline-store";
@@ -1310,6 +1320,33 @@ app.whenReady().then(async () => {
     map: (payload) =>
       runMappers(payload, listenerSinks, { askPanel: false, offered: false }),
   });
+  // Codex and Antigravity can stop at a usage limit without a hook that says so
+  const limitWatch = createUsageLimitWatch({
+    rolloutOf: (sessionId) => findCodexRollout(os.homedir(), sessionId),
+    logOf: (key) => antigravityLogPath(userData, key),
+    size: async (file) => (await fs.stat(file)).size,
+    readFrom: readFileFrom,
+    working: (key) => ptyManager.has(key) && statusKindOf(key) === "working",
+    now: Date.now,
+    report: ({ key, agent, sessionId, error }) => {
+      const cwd = sessions.get(key)?.cwd;
+      if (!cwd) return;
+      runMappers(
+        {
+          hook_event_name: "StopFailure",
+          error,
+          session_id: sessionId,
+          cwd,
+          jarvis_session: key,
+          jarvis_agent: agent,
+        },
+        listenerSinks,
+        { askPanel: false, offered: false },
+      );
+    },
+  });
+  const limitTimer = setInterval(() => void limitWatch.tick(), LIMIT_POLL_MS);
+  app.on("before-quit", () => clearInterval(limitTimer));
   const isClaudeTab = (key: string) => {
     const info = sessions.get(key);
     return (
@@ -1386,6 +1423,7 @@ app.whenReady().then(async () => {
         send("pty-exit", id, code);
         pendingInput.clear(id);
         antigravityTerminal.forget(id);
+        limitWatch.forget(id);
         commandWait.forget(id);
         submitWait.forget(id);
         startWait.forget(id);
@@ -1461,7 +1499,7 @@ app.whenReady().then(async () => {
       return;
     }
     await peerHost.finish(s.sessionKey, {
-      message,
+      message: finishMessage(agentById(agent).id, message, s.error),
       ended,
       ...(s.error ? { error: s.error } : {}),
     });
@@ -1573,6 +1611,13 @@ app.whenReady().then(async () => {
       pushStatus(status.countTool(e));
     },
     onStatus: (s) => {
+      // a late Stop must not overwrite the limit or finish a peer twice
+      if (
+        s.fromApp &&
+        s.ended !== undefined &&
+        !limitWatch.admitEnd(s.sessionKey, s.error)
+      )
+        return;
       // read before the prompt ends it: an answer is not the briefing's prompt
       const mainRestored = openAsks.isRestored(mainAgent.id);
       if (dropsHeldAsk(s)) {
@@ -1593,6 +1638,12 @@ app.whenReady().then(async () => {
       activityClock.statusEvent(s);
       followSubagents(s.sessionKey);
       const agentId = agentById(sessions.get(s.sessionKey)?.agent).id;
+      if (
+        s.fromApp &&
+        s.prompt !== undefined &&
+        (agentId === "codex" || agentId === "antigravity")
+      )
+        limitWatch.prompted(s.sessionKey, agentId, s.sessionId, s.ts);
       if (agentId === "codex")
         followCodex(s.sessionKey, status.sessionId(s.sessionKey));
       if (agentId === "antigravity")
@@ -1899,6 +1950,7 @@ app.whenReady().then(async () => {
         };
       }
     },
+    (key) => limitWatch.check(key),
   );
 
   // Claude Code spawns both of these as its own child processes, so they must
@@ -2042,6 +2094,12 @@ app.whenReady().then(async () => {
     const resume = ws.isSelf
       ? await hasTranscript(transcriptDir(os.homedir(), ws.rootPath))
       : (opts.resumeId ?? false);
+    // relaunching a live key starts nothing, and its agy still writes the log
+    let logFile: string | undefined;
+    if (adapter.id === "antigravity" && !ptyManager.has(key)) {
+      const logPath = antigravityLogPath(userData, key);
+      if (await emptyAntigravityLog(logPath)) logFile = logPath;
+    }
     const cmd = await adapter.command({
       dangerous: opts.dangerous,
       model: opts.model,
@@ -2056,6 +2114,7 @@ app.whenReady().then(async () => {
       forwardPath,
       hooksRoot,
       workspaceRoot: ws.rootPath,
+      logFile,
     });
     if (cmd === null) {
       await dropCreatedWorktree();
@@ -2213,6 +2272,7 @@ app.whenReady().then(async () => {
       readyGate.forget(key);
       startWait.forget(key);
       antigravityTerminal.forget(key);
+      limitWatch.forget(key);
       codexResumes.delete(key);
       stopFeed(key);
       // a parent's peers are judged against its HEAD, so they close before its
