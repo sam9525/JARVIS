@@ -15,8 +15,14 @@ export type HandFrame = {
 
 // Local assets (Task 2): the CSP's default-src 'self' forbids the CDN fetch
 // every MediaPipe example uses, so wasm + model ship in public/hands/.
-const WASM_DIR = "/hands/wasm";
-const MODEL_URL = "/hands/hand_landmarker.task";
+// Resolved relative to the page because a packaged page is file://, where a
+// leading slash means the drive root.
+export function handAssetUrl(
+  name: string,
+  base: string = document.baseURI,
+): string {
+  return new URL(`hands/${name}`, base).href;
+}
 // The SDK batches usage telemetry to this endpoint. The CSP's connect-src
 // blocks it, and each blocked attempt costs a synchronous violation event and
 // a stack-capturing console error on the main thread; the batch is not
@@ -86,11 +92,14 @@ export async function startHandTracker(
 
   let landmarker: HandLandmarker;
   try {
-    const fileset = await FilesetResolver.forVisionTasks(WASM_DIR);
+    const fileset = await FilesetResolver.forVisionTasks(handAssetUrl("wasm"));
     landmarker = await HandLandmarker.createFromOptions(fileset, {
       // GPU, measured: detectForVideo is synchronous on the renderer's main
       // thread and the CPU delegate spends strictly more of it per frame
-      baseOptions: { modelAssetPath: MODEL_URL, delegate: "GPU" },
+      baseOptions: {
+        modelAssetPath: handAssetUrl("hand_landmarker.task"),
+        delegate: "GPU",
+      },
       runningMode: "VIDEO",
       numHands: 2, // the zoom needs both palms; the rest use landmarks[0]
     });
