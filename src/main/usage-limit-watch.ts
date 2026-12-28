@@ -1,4 +1,5 @@
 import { antigravityLogLimit, codexLimit } from "./agents/usage-limit-text";
+import type { StatusKind, TurnEnd } from "../shared/types";
 import { isUsageLimit } from "../shared/usage-limit";
 
 export const LIMIT_POLL_MS = 5000;
@@ -29,12 +30,19 @@ interface Turn {
 
 const EMPTY = Buffer.alloc(0);
 
+// agy's ready code and the staleness rule set a row idle with no turn end, and a limit can still follow
+export function inTurn(
+  row: { kind: StatusKind; ended?: TurnEnd } | undefined,
+): boolean {
+  return row?.kind === "working" || (row?.kind === "idle" && !row.ended);
+}
+
 export function createUsageLimitWatch(deps: {
   rolloutOf(sessionId: string): Promise<string | null>;
   logOf(key: string): string;
   size(path: string): Promise<number>;
   readFrom(path: string, offset: number): Promise<Buffer>;
-  /** live and in a turn */
+  /** live, and its turn has not ended (see `inTurn`) */
   working(key: string): boolean;
   now(): number;
   report(hit: UsageLimitHit): void;
@@ -48,7 +56,7 @@ export function createUsageLimitWatch(deps: {
   ): void;
   /** Reads the turn's new lines now; the turn's limit error, or null. */
   check(key: string): Promise<string | null>;
-  /** Checks every working tab and reports the hits. */
+  /** Checks every tab still in its turn and reports the hits. */
   tick(): Promise<void>;
   /** False for a turn end that must be dropped: the turn already ended on a limit. */
   admitEnd(key: string, error: string | undefined): boolean;
@@ -57,11 +65,11 @@ export function createUsageLimitWatch(deps: {
   const turns = new Map<string, Turn>();
   const chains = new Map<string, Promise<void>>();
 
-  function safeInitialSize(path: string): Promise<number> {
+  async function safeInitialSize(path: string): Promise<number> {
     try {
-      return Promise.resolve(deps.size(path)).catch(() => 0);
+      return await deps.size(path);
     } catch {
-      return Promise.resolve(0);
+      return 0;
     }
   }
 
@@ -257,10 +265,7 @@ export function createUsageLimitWatch(deps: {
     const turn = turns.get(key);
     if (!turn) return true;
     if (turn.admitted) return false;
-    if (isUsageLimit(error)) {
-      turn.admitted = true;
-      return true;
-    }
+    if (isUsageLimit(error)) turn.admitted = true;
     return true;
   }
 

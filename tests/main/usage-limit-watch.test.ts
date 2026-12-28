@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   FIRST_READ_BYTES,
   createUsageLimitWatch,
+  inTurn,
   type UsageLimitHit,
 } from "../../src/main/usage-limit-watch";
 
@@ -93,6 +94,20 @@ function makeHarness(
     defaultReadFrom,
   };
 }
+
+describe("inTurn", () => {
+  it.each([
+    [{ kind: "working" as const }, true],
+    [{ kind: "idle" as const }, true],
+    [{ kind: "idle" as const, ended: "finished" as const }, false],
+    [{ kind: "idle" as const, ended: "failed" as const }, false],
+    [{ kind: "asking" as const }, false],
+    [{ kind: "blocked" as const }, false],
+    [undefined, false],
+  ])("reads %o as %s", (row, expected) => {
+    expect(inTurn(row)).toBe(expected);
+  });
+});
 
 describe("createUsageLimitWatch", () => {
   it("reports a Codex limit written after the prompt", async () => {
@@ -418,6 +433,79 @@ describe("createUsageLimitWatch", () => {
         sessionId: "b",
         error: "usage_limit: 4:32 PM",
       });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("skips no bytes when check overlaps a tick's pending read", async () => {
+    const line = `${antigravityLine()}\n`;
+    const half = Math.floor(line.length / 2);
+    const started = deferred();
+    const gate = deferred();
+    const offsets: number[] = [];
+    let text = "";
+    const { watch, report } = makeHarness({
+      size: async () => 0,
+      readFrom: async (_path, offset) => {
+        offsets.push(offset);
+        const chunk = Buffer.from(text).subarray(offset);
+        if (offsets.length === 1) {
+          started.resolve();
+          await gate.promise;
+        }
+        return chunk;
+      },
+    });
+    watch.prompted("k", "antigravity", "s", NOON);
+    text = line.slice(0, half);
+
+    const ticking = watch.tick();
+    await started.promise;
+    text = line;
+    const checking = watch.check("k");
+    gate.resolve();
+    await ticking;
+
+    expect(await checking).toMatch(/^usage_limit: /);
+    expect(offsets).toEqual([0, half]);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it("finds a limit line split by a second prompt of the same Codex session", async () => {
+    const { watch, rollouts, report, write, append } = makeHarness();
+    const line = `${codexLine(3000)}\n`;
+    rollouts.set("s", "/rollouts/s.jsonl");
+    write("/rollouts/s.jsonl", line.slice(0, 40));
+    watch.prompted("k", "codex", "s", 1000);
+    await watch.tick();
+    expect(report).not.toHaveBeenCalled();
+
+    watch.prompted("k", "codex", "s", 2000);
+    append("/rollouts/s.jsonl", line.slice(40));
+    await watch.tick();
+
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report.mock.calls[0][0].error).toBe("usage_limit: 4:32 PM");
+  });
+
+  it("reports on the next tick after a failed read", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {
+      // suppress expected error log in test output
+    });
+    try {
+      const { watch, rollouts, report, write, defaultReadFrom } = makeHarness();
+      rollouts.set("s", "/rollouts/s.jsonl");
+      write("/rollouts/s.jsonl", `${codexLine(2000)}\n`);
+      defaultReadFrom.mockRejectedValueOnce(new Error("EBUSY"));
+      watch.prompted("k", "codex", "s", 1000);
+
+      await watch.tick();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(report).not.toHaveBeenCalled();
+
+      await watch.tick();
+      expect(report).toHaveBeenCalledTimes(1);
     } finally {
       errorSpy.mockRestore();
     }

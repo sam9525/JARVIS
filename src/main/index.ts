@@ -238,7 +238,11 @@ import {
   antigravityLogPath,
   emptyAntigravityLog,
 } from "./agents/antigravity-log";
-import { createUsageLimitWatch, LIMIT_POLL_MS } from "./usage-limit-watch";
+import {
+  createUsageLimitWatch,
+  inTurn,
+  LIMIT_POLL_MS,
+} from "./usage-limit-watch";
 import { finishMessage } from "./finish-message";
 import { HOOKS_DIR_NAME } from "./agents/antigravity-hooks";
 import { briefThenNudge } from "./brief-then-nudge";
@@ -889,11 +893,12 @@ app.whenReady().then(async () => {
   // sessions whose session screen input holds text; only the renderer sees it
   const drafted = new Set<string>();
   let voiceOn = false;
-  const statusKindOf = (key: string) =>
+  const statusRowOf = (key: string) =>
     status
       .snapshot()
       .flatMap((w) => w.sessions)
-      .find((s) => s.key === key)?.kind;
+      .find((s) => s.key === key);
+  const statusKindOf = (key: string) => statusRowOf(key)?.kind;
   const promptOpen = (key: string): boolean => {
     const kind = statusKindOf(key);
     return kind === "asking" || kind === "blocked";
@@ -1326,7 +1331,7 @@ app.whenReady().then(async () => {
     logOf: (key) => antigravityLogPath(userData, key),
     size: async (file) => (await fs.stat(file)).size,
     readFrom: readFileFrom,
-    working: (key) => ptyManager.has(key) && statusKindOf(key) === "working",
+    working: (key) => ptyManager.has(key) && inTurn(statusRowOf(key)),
     now: Date.now,
     report: ({ key, agent, sessionId, error }) => {
       const cwd = sessions.get(key)?.cwd;
