@@ -164,6 +164,19 @@ describe("peer.mjs", () => {
     }
   });
 
+  it("asks for the same labels in a proposed task", async () => {
+    const request = startPeer(1, "s1");
+    const res = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tool = res.result.tools.find(
+      (t: any) => t.name === "jarvis_todo_add",
+    );
+    const description = tool.inputSchema.properties.text.description;
+    expect(description).toContain("Today:");
+    expect(description).toContain("Change:");
+    expect(description).toContain("Decided:");
+    expect(description).toContain("Open choice:");
+  });
+
   it("posts each tool to its route with the session headers", async () => {
     const { seen, port } = await startStub({ ok: true, peer: "p1" });
     const request = startPeer(port, "sess-7");

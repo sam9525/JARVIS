@@ -140,7 +140,11 @@ const TOOLS = [
           type: "string",
           description:
             "State the problem and the fix, up to 1000 characters, without " +
-            "@project or date.",
+            "@project or date. Start each part with its label, in this " +
+            "order: Today: what happens now. Change: the fix. Decided: what " +
+            "is settled. Open choice: what the user must decide, one label " +
+            "per choice, each in one sentence. End every sentence with a full " +
+            "stop. Leave out Decided and Open choice when there is none.",
         },
         title: {
           type: "string",

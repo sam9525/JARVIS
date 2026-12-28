@@ -30,4 +30,16 @@ describe("detailsPrompt", () => {
     expect(prompt).toContain("Title: (none)");
     expect(prompt).toContain("Other open tasks of this project:\n(none)");
   });
+
+  it("asks for the four labels, one open choice each", () => {
+    const prompt = detailsPrompt({ title: "Fix", text: "Fix bug" }, []);
+
+    expect(prompt).toContain('"Today:"');
+    expect(prompt).toContain('"Change:"');
+    expect(prompt).toContain('"Decided:"');
+    expect(prompt).toContain('"Open choice:"');
+    expect(prompt).toContain("one label per choice, each in one sentence");
+    expect(prompt).toContain("end with a full stop");
+    expect(prompt).toContain("at most 1000 characters");
+  });
 });
