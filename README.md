@@ -6,7 +6,7 @@
 
 <p align="center"><strong>See and check what your coding agents did.</strong></p>
 
-A desktop app that runs Claude Code, Codex and Antigravity side by side. It lights up the files they touch, and shows what a finished build changed but nobody read.
+A desktop app that runs Claude Code, Codex and Antigravity side by side. It lights up the files they touch, and shows what a finished build changed and which affected files it did not read.
 
 **[Download for Windows](https://github.com/sam9525/JARVIS/releases/latest/download/JARVIS-Setup.exe)** · [Install steps](#install) · [What JARVIS changes on your computer](#what-jarvis-changes-on-your-computer)
 
@@ -19,12 +19,14 @@ A desktop app that runs Claude Code, Codex and Antigravity side by side. It ligh
 - **Session replay.** Drag a slider to see the graph at any earlier point of the current session.
 - **Status cards.** The home screen has one card per project, so you can see which agent is working, which one waits for you, and which one is idle.
 
+**Needs:** the graph, the read trail and the replay of a code project need a GitNexus or Graphify index. Without one, the project still has its card, its status and its terminals. A folder of notes needs nothing.
+
 ### Check
 
 When a build is ready for you to check, press **Review** on its row in the Progress panel. The Review panel shows:
 
 - the files the build changed;
-- the files that import them and that the build did not read. Click one to open it;
+- the files that import them and that the build did not read. Click one to open it. When very many files import one changed file, you see a count instead;
 - the checks to do by hand.
 
 **Needs:** a git repo with a `develop` branch, and the superpowers plugin for Claude Code. The list of unread files also needs a GitNexus index. See [To get the Review panel](#to-get-the-review-panel).
@@ -43,10 +45,17 @@ When a build is ready for you to check, press **Review** on its row in the Progr
 You need Windows 10 or 11.
 
 1. Install [Node.js](https://nodejs.org/en/download) 22 or newer, [Git](https://git-scm.com/downloads/win) and [Claude Code](https://code.claude.com/docs/en/setup). Run `claude` once in a terminal and sign in.
-2. Optional: install [Codex](https://github.com/openai/codex#readme) and the [Antigravity CLI](https://antigravity.google/docs/cli/install). Run `codex` or `agy` once and sign in. For Codex, use its PowerShell installer or the desktop app: JARVIS looks for `codex.exe`, which the npm package does not put on your `PATH`.
+2. Optional: install [Codex](https://github.com/openai/codex#readme) and the [Antigravity CLI](https://antigravity.google/docs/cli/install). Run `codex` or `agy` once and sign in. For Codex, use its PowerShell installer: JARVIS looks for `codex.exe`, which the npm package does not put on your `PATH`.
 3. Download [`JARVIS-Setup.exe`](https://github.com/sam9525/JARVIS/releases/latest/download/JARVIS-Setup.exe) and run it. The installer is not signed, so Windows may show "Windows protected your PC". Click **More info**, then **Run anyway** to continue.
 4. When JARVIS asks for a folder, pick a folder of Markdown notes. An empty folder works.
 5. Click **+** on the rail at the left and pick the folder of a project. Open the project and click **Launch Claude**.
+6. To see the project's graph, index it with [GitNexus](https://github.com/abhigyanpatwari/GitNexus). It needs Node.js 22.18 or newer in version 22, or 24.11 or newer.
+
+   ```bash
+   npm install -g gitnexus
+   ```
+
+   Then click **Index with GitNexus** in the project. It runs `gitnexus analyze`, which also writes a section to the project's `AGENTS.md` and `CLAUDE.md` and adds skill files. To skip that, run `gitnexus analyze --index-only` in the project folder yourself.
 
 Read [What JARVIS changes on your computer](#what-jarvis-changes-on-your-computer) before the first start.
 
@@ -66,14 +75,7 @@ The installed app has no voice, spoken replies or 3D head. They run [from source
    git branch develop
    ```
 
-3. For the list of unread files, install [GitNexus](https://github.com/abhigyanpatwari/GitNexus) and index the project. GitNexus needs Node.js 22.18 or newer in version 22, or 24.11 or newer.
-
-   ```bash
-   npm install -g gitnexus
-   gitnexus analyze
-   ```
-
-   `gitnexus analyze` also writes a section to the project's `AGENTS.md` and `CLAUDE.md` and adds skill files. Use `gitnexus analyze --index-only` to skip that.
+3. For the list of unread files, index the project with GitNexus, as in step 6 of the [Windows install](#windows).
 
 Then open a new Claude session in the project and ask for a code change. JARVIS tells the session to write a spec, then a plan, then build. The **Review** button shows when the build reaches its manual check.
 
@@ -101,11 +103,11 @@ The first command downloads the Whisper speech model (about 760 MB) and the file
 
 ## Agents
 
-| Agent       | How a tab opens                                                                  | What lights the graph                                                                        | What it may do without asking                                                                                                                                                         |
-| ----------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code | **Launch Claude**, the `+` tab, the main agent, or a peer                        | Its read, search and edit tools                                                              | What your Claude Code settings allow. It asks for the rest, unless you click **Launch without permission prompts**. A Claude build peer never asks.                                   |
-| Codex       | Ask the main agent for a Codex tab, or a Claude project session opens a peer     | File reads and searches found in its shell commands, and the files its patches change        | Everything: it runs commands and edits files without asking. Set **Codex sandbox** to **Workspace only** in settings to limit new tabs to their folder. Build peers keep full access. |
-| Antigravity | Ask the main agent for an Antigravity tab, or a Claude project session opens one | Its file read, edit and write tools, and file reads and searches found in its shell commands | Everything: it runs commands and edits files without asking. JARVIS has no setting to limit it.                                                                                       |
+| Agent       | How a tab opens                                                                  | What lights the graph                                                                        | What it may do without asking                                                                                                                                                                                      |
+| ----------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude Code | **Launch Claude**, the `+` tab, the main agent, or a peer                        | Its read, search and edit tools                                                              | What your Claude Code settings allow. It asks for the rest, unless you click **Launch without permission prompts**. A Claude build peer never asks.                                                                |
+| Codex       | Ask the main agent for a Codex tab, or a Claude project session opens a peer     | File reads and searches found in its shell commands, and the files its patches change        | Everything: it runs commands and edits files without asking. Set **Codex sandbox** to **Workspace only** in settings to let new tabs write only in their folder and in temp folders. Build peers keep full access. |
+| Antigravity | Ask the main agent for an Antigravity tab, or a Claude project session opens one | Its file read, edit and write tools, and file reads and searches found in its shell commands | Everything: it runs commands and edits files without asking. JARVIS has no setting to limit it.                                                                                                                    |
 
 Reads that Codex and Antigravity make through shell commands are found on a best-effort basis, so some can be missed. A search in their tabs pulses, but the files it matched do not glow.
 
@@ -127,12 +129,12 @@ JARVIS starts agents, so it writes some settings for them. It writes them again 
   - Undo: delete those two lines.
 - **Worktrees and branches.** Extra tabs work in their own git worktree under `.worktrees/`. Peers get a branch that starts with `peer/`.
   - Undo: run `git worktree remove <folder>`, and `git branch -D <branch>` for a branch you do not want.
-- **Worktree clean-up at start.** Every project in the GitNexus list (`~/.gitnexus/registry.json`) appears in JARVIS by itself. At each start, JARVIS removes the worktrees under `.worktrees/` in all its projects that no session uses, that have no uncommitted changes, and whose commits are all in `develop` (or in the current commit when there is no `develop`). This includes worktrees you made there yourself. These ignored items do not keep a worktree and are deleted with it: `node_modules/`, `out/`, `dist/`, `build/`, `.vite/`, `.gitnexus/`, `.claude/` and `.mcp.json`. Any other ignored file keeps the worktree.
+- **Worktree clean-up at start.** Every project in the GitNexus list (`~/.gitnexus/registry.json`) appears in JARVIS by itself. At each start, JARVIS removes the worktrees under `.worktrees/` in all its projects that no session uses, that have no uncommitted work, and whose commits are all in `develop` (or in the current commit when there is no `develop`). This includes worktrees you made there yourself. These do not count as work and are deleted with the worktree: loose files in `.playwright-mcp/`, changes to line endings only, new GitNexus counts in `CLAUDE.md` or `AGENTS.md`, and the ignored items `node_modules/`, `out/`, `dist/`, `build/`, `.vite/`, `.gitnexus/`, `.claude/` and `.mcp.json`. Any other ignored file keeps the worktree.
   - Undo: a removed worktree does not come back, but its commits are in the branch it was merged into. Keep your own worktrees outside `.worktrees/`. To take a project off the GitNexus list, run `gitnexus remove <name>`, which deletes its index.
 
 ### In your home folder
 
-- **Pipeline rules.** At start, JARVIS writes `~/.claude/rules/jarvis-pipeline.md`. The file tells Claude how to run the spec, plan, build and review steps. Claude sessions outside JARVIS are told to ignore it.
+- **Pipeline rules.** At start, JARVIS writes `~/.claude/rules/jarvis-pipeline.md`. It changes how every Claude session in a JARVIS project answers a request to change code: Claude writes a spec and a plan first, opens up to three review peers, builds on its own branch, and asks you at each step. After your OK it commits, merges into `develop` and deletes the branch. The peers use the quota of their own accounts. Claude sessions outside JARVIS are told to ignore the file.
   - Undo: delete the file. JARVIS writes it again at its next start. To keep it off while you use JARVIS, replace its whole text with the line `<!-- jarvis-rules-version: 9999 -->`.
 - **Trusted folders.** When you answer that you trust a repo for Codex, JARVIS adds it to `~/.codex/config.toml`. For Antigravity it adds the repo to `~/.gemini/antigravity-cli/settings.json`. When an Antigravity tab opens in a worktree of a trusted repo, JARVIS adds that worktree too, and removes the entries of that repo's worktrees that no longer exist. JARVIS does not write Claude Code's own trust list.
   - Undo: delete the repo's `[projects.'<path>']` block from the Codex file, and its paths from `trustedWorkspaces` in the Antigravity file.
@@ -145,8 +147,8 @@ JARVIS starts agents, so it writes some settings for them. It writes them again 
   - Undo: for Codex, set **Codex sandbox** to **Workspace only** in settings. Its commands can then write only in the tab's folder and in temp folders, and it asks for the rest. MCP tools are not limited, and build peers keep full access. For Antigravity there is no such setting.
 - **Codex hook check.** Each Codex tab starts with `--dangerously-bypass-hook-trust`, so Codex does not ask you about the JARVIS hooks. It does not ask about your other Codex hooks in that tab either.
   - Undo: nothing is saved. Codex asks as usual outside JARVIS.
-- **Daily MCP updates.** On the first start of each day, JARVIS updates the MCP servers in your Claude, Codex and Antigravity settings that are installed as global npm packages (Windows only) or uv tools. It skips a server that is running. Servers started with `npx` or `uvx` are left alone.
-  - Undo: install the version you want again, for example `npm install -g <package>@<version>`. There is no setting to turn the update off, so the next daily update can replace it.
+- **Daily MCP updates.** On the first start of each day, JARVIS updates the MCP servers in your Claude, Codex and Antigravity settings that are installed as global npm packages (Windows only) or uv tools and whose command is a full path to that install. It skips a server that is running. Servers started with `npx` or `uvx` are left alone.
+  - Undo: install the version you want again, for example `npm install -g <package>@<version>` or `uv tool install <package>==<version>`. There is no setting to turn the update off, so the next daily update can replace it.
 - **Git pull in your notes.** Only with the [daily briefing](#daily-briefing) on: JARVIS runs `git pull --ff-only` in the daily notes folder before a briefing.
   - Undo: click **Clear** under **Daily notes** in settings to turn the briefing off.
 - **Short calls to Claude.** JARVIS runs `claude -p --model haiku` in the background to shorten a question, to sum up the work that led to it, and to give a long to-do task a title. The calls send that question, up to the last 20,000 characters of the agent's text, or the task to Claude, and they use your Claude quota.
@@ -171,7 +173,7 @@ JARVIS starts agents, so it writes some settings for them. It writes them again 
 - **Desktop alerts.** When a tab finishes, asks a question or needs a permission while JARVIS is not in focus, a system notification says so. Click it to open that tab. On macOS this needs a code-signed build.
 - **To-do list.** The main agent keeps your tasks in `TODO.md`, grouped by project. A task in progress is marked `- [/]`. Checks you leave for later are listed under the task, and the task closes when they are all ticked.
 - **Daily briefing (optional).** A summary of your newest daily note. See [Daily briefing](#daily-briefing).
-- **Auto-answer (optional).** The `A` button beside the settings button answers a Claude project session's questions for you: `Approve` for a spec or a plan, the recommended review findings, `Merge, check later` for the manual check, and any other question that has exactly one option marked `(Recommended)`. Trust questions, opening peers, the start order, merge problems and usage limits still wait for you. It is off after each restart.
+- **Auto-answer (optional).** The `A` button beside the settings button answers a Claude project session's questions for you: `Approve` for a spec or a plan, the recommended review findings, `Merge, check later` for the manual check, and any other question that has exactly one option marked `(Recommended)`. Trust questions, opening peers, the start order, merge problems, failed hand-offs and usage limits still wait for you. It is off after each restart.
 - **Floating panels.** You can drag, resize and collapse the panels.
 
 ## How it works
@@ -235,7 +237,7 @@ Each workspace uses the first source that matches:
 | GitNexus | a [GitNexus](https://www.npmjs.com/package/gitnexus) index in the repo | files and `IMPORTS` edges, plus a symbol level |
 | Graphify | `graphify-out/graph.json`                                              | files and symbols by community                 |
 
-A repo with no index shows an **Index with GitNexus** button. It runs `gitnexus analyze`, so install GitNexus first with `npm install -g gitnexus`.
+A repo with no index shows an **Index with GitNexus** button. Install GitNexus first; see step 6 of the [Windows install](#windows).
 
 In a repo with a GitNexus index, JARVIS refuses a Claude session's first edit of an existing code file if the session has not asked GitNexus what the change affects. The second try goes through. Tests and docs are not checked.
 
@@ -294,6 +296,8 @@ If your Claude Code status line command uses [`jq`](https://jqlang.org), install
 | `npm run typecheck`    | Runs `tsc --noEmit`                                                                      |
 | `npm run lint`         | Runs ESLint                                                                              |
 | `npm run voice:assets` | **From source only.** Downloads the voice model and runtime. A package leaves them out.  |
+
+The Windows installer is about 172 MB.
 
 ## Project layout
 
