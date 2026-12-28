@@ -4,6 +4,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  Notification,
   screen,
   session,
   shell,
@@ -80,6 +81,7 @@ import { gitLog, gitShow, gitWorkingDiff } from "./git-history";
 import {
   BRIEF_AFTER_HOUR,
   finishNudge,
+  isFinishNudge,
   LAUNCH_SETTLE_DEADLINE_MS,
   MAIN_AGENT_ENV,
   MAIN_AGENT_MODEL,
@@ -93,6 +95,8 @@ import {
 } from "./main-agent";
 import { createStatusStore, STALE_MS } from "./workspace-status";
 import { inboxRowsToSave } from "./inbox-rows";
+import { tabAlert } from "./tab-alert";
+import { createAlertNotifier } from "./alert-notifier";
 import { ensureScratch, scratchWorkspace } from "./scratch";
 import { createSessionRegistry } from "./sessions";
 import { createActivityClock } from "./activity-clock";
@@ -235,6 +239,7 @@ import type {
   CardLayout,
   LineChanges,
   Settings,
+  SessionStatus,
   StatusEvent,
   TurnEnd,
   StatusLineView,
@@ -247,6 +252,11 @@ import type {
 } from "../shared/types";
 
 if (started) app.quit();
+
+// Windows shows no notification without an app id, and a Squirrel install gets
+// its own from Electron.
+if (process.platform === "win32" && !app.isPackaged)
+  app.setAppUserModelId(process.execPath);
 
 // Chromium blocks a page-initiated play() without user activation, and a
 // spoken status arrives from a hook event — no gesture anywhere. Without this
@@ -702,6 +712,22 @@ app.whenReady().then(async () => {
     if (win.isDestroyed() || win.webContents.isDestroyed()) return;
     win.webContents.send(channel, payload, ...rest);
   };
+
+  const alerts = createAlertNotifier({
+    window: win,
+    isSupported: () => Notification.isSupported(),
+    create: (text) => {
+      const notification = new Notification(text);
+      return {
+        onClick: (cb) => notification.on("click", () => cb()),
+        onFailed: (cb) => notification.on("failed", (_e, reason) => cb(reason)),
+        show: () => notification.show(),
+        close: () => notification.close(),
+      };
+    },
+    openTab: (id, key) => send("open-tab", id, key),
+    logFailure: (reason) => console.error("desktop alert failed:", reason),
+  });
 
   // the questions open now, on disk so a restart can bring them back. The main
   // agent's nudge waits on a restored one, so every change is a chance to go.
@@ -1503,6 +1529,42 @@ app.whenReady().then(async () => {
   // can be confirmed by its UserPromptSubmit
   const hooksHeardFrom = new Set<string>();
 
+  const tabRow = (s: StatusEvent) =>
+    status
+      .snapshot()
+      .find((r) => r.workspaceId === s.workspaceId)
+      ?.sessions.find((x) => x.key === s.sessionKey);
+
+  // a nudge typed during the user's own turn must not silence that turn's end
+  let mainTurnNudged = false;
+
+  // a failing alert must not stop the finish from reaching the main agent
+  const alertTab = (s: StatusEvent, before: SessionStatus | undefined) => {
+    try {
+      const workspace = workspaces.find((w) => w.id === s.workspaceId);
+      if (!workspace) return;
+      const siblings =
+        status.snapshot().find((r) => r.workspaceId === s.workspaceId)
+          ?.sessions ?? [];
+      const ask = openAsks.get(s.sessionKey);
+      const alert = tabAlert({
+        event: s,
+        before,
+        after: siblings.find((x) => x.key === s.sessionKey),
+        workspace,
+        siblings,
+        // a plain-text question ended its turn, so a later permission prompt
+        // is news
+        questionOpen: ask !== undefined && ask.source !== "text",
+        taskDetails: ownedByTaskDetails(s.sessionKey),
+        nudged: s.sessionKey === mainAgent.id && mainTurnNudged,
+      });
+      if (alert) alerts.notify(s.workspaceId, s.sessionKey, alert);
+    } catch (err) {
+      console.error(`alert for ${s.sessionKey} failed:`, err);
+    }
+  };
+
   // the listener's sinks, shared with the notification codes read from a pty
   const listenerSinks: MapperSinks = {
     onEvent: (e) => {
@@ -1520,7 +1582,13 @@ app.whenReady().then(async () => {
       if (s.prompt !== undefined) submitWait.seen(s.sessionKey);
       if (s.prompt !== undefined || s.ended !== undefined)
         commandWait.ran(s.sessionKey);
+      if (s.sessionKey === mainAgent.id && s.prompt !== undefined) {
+        if (!isFinishNudge(s.prompt)) mainTurnNudged = false;
+        else if (tabRow(s)?.kind !== "working") mainTurnNudged = true;
+      }
+      const before = s.kind === "working" ? undefined : tabRow(s);
       pushStatus(status.applyStatus(s));
+      if (s.kind !== "working") alertTab(s, before);
       activityClock.statusEvent(s);
       followSubagents(s.sessionKey);
       const agentId = agentById(sessions.get(s.sessionKey)?.agent).id;
