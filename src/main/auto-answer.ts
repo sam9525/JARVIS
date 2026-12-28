@@ -7,6 +7,7 @@ import {
   REVIEW_FIX_NONE,
 } from "../shared/review-header";
 import { TRUST_HEADER } from "../shared/trust-header";
+import { USAGE_LIMIT_HEADER } from "../shared/usage-limit";
 import {
   GATE_OPTIONS,
   isManualCheckHeader,
@@ -47,7 +48,7 @@ function chooseLabel(q: AskQuestion): string | null {
     );
     return later?.label ?? null;
   }
-  // opening other agents' tabs, the start order, trust, and a failed merge or handoff are the user's call, recommended or not
+  // opening other agents' tabs, the start order, trust, a usage limit, and a failed merge or handoff are the user's call, recommended or not
   if (
     [
       "peers",
@@ -55,6 +56,7 @@ function chooseLabel(q: AskQuestion): string | null {
       "merge",
       "handoff",
       TRUST_HEADER.toLowerCase(),
+      USAGE_LIMIT_HEADER.toLowerCase(),
     ].includes(q.header.trim().toLowerCase())
   )
     return null;

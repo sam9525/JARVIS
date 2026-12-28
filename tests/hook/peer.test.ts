@@ -209,6 +209,27 @@ describe("peer.mjs", () => {
     }
   });
 
+  it("peer_wait returns a failed finish whole", async () => {
+    const finish = {
+      message: "m",
+      ended: "failed",
+      error: "usage_limit",
+      branch: "peer/x",
+      head: "abc",
+    };
+    const { port } = await startStub(finish);
+    const res = await startPeer(port, "s1")(call("peer_wait", { peer: "p1" }));
+    expect(res.result.isError).toBeFalsy();
+    expect(JSON.parse(res.result.content[0].text)).toEqual(finish);
+  });
+
+  it("peer_wait keeps an unknown peer an error", async () => {
+    const { port } = await startStub({ error: "No such peer." });
+    const res = await startPeer(port, "s1")(call("peer_wait", { peer: "p1" }));
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toBe("No such peer.");
+  });
+
   it("peer_wait that outlasts its bound returns a timeout, not 'not reachable'", async () => {
     // the app never answers; peer_wait's own bound is timeout_seconds + 5 s
     const server = http.createServer((req) => req.resume());

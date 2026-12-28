@@ -289,7 +289,8 @@ const post = (route, body, timeoutMs, extraHeaders) =>
 
 async function call(route, body, timeoutMs, failure, { headers, format } = {}) {
   const out = await post(route, body, timeoutMs, headers);
-  if (out?.ok === false || out?.error)
+  // a finish carries `ended`, and its `error` says why the peer failed
+  if (typeof out?.ended !== "string" && (out?.ok === false || out?.error))
     return textResult(String(out?.error ?? failure), true);
   return textResult(format ? format(out) : JSON.stringify(out, null, 2));
 }

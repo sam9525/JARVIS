@@ -199,6 +199,13 @@ describe("autoAnswerOutput", () => {
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 
+  it("never answers a Usage limit question even with a recommended option", () => {
+    const raw = ask([
+      q("Usage limit", ["Continue with Claude (Recommended)", "Stop here"]),
+    ]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
   it("does not approve outside a gate", () => {
     expect(
       autoAnswerOutput(
