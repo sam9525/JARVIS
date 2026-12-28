@@ -307,7 +307,7 @@ async function resolveRootPath(): Promise<string> {
   if (saved && (await isDirectory(saved))) return saved;
 
   const picked = dialog.showOpenDialogSync({
-    title: "Pick your vault folder",
+    title: "Pick a folder of Markdown notes (an empty folder works)",
     properties: ["openDirectory"],
   });
   if (!picked?.length) {
@@ -620,14 +620,18 @@ app.whenReady().then(async () => {
   for (const company of peerCompanies) void peerModelList.refresh(company);
 
   const tts = createTts({ fetch: globalThis.fetch });
-  const edge = createEdgeTts({
-    Client: MsEdgeTTS,
-    log: (line) =>
-      void appendCapped(
-        path.join(app.getPath("userData"), "edge-tts.log"),
-        line,
-      ),
-  });
+  // Edge's TTS endpoint is undocumented and not for a copy given to others, so
+  // leave it off in a packaged build.
+  const edge = app.isPackaged
+    ? null
+    : createEdgeTts({
+        Client: MsEdgeTTS,
+        log: (line) =>
+          void appendCapped(
+            path.join(app.getPath("userData"), "edge-tts.log"),
+            line,
+          ),
+      });
   ipcMain.handle("tts-speak", async (_e, text: string) => {
     const cfg = {
       apiKey: ttsKey(),
@@ -636,14 +640,19 @@ app.whenReady().then(async () => {
     };
     const line = String(text ?? "");
     const eleven = await tts.speak(cfg, line);
-    const bytes = eleven ?? (await edge.speak(line));
+    const bytes = eleven ?? (edge ? await edge.speak(line) : null);
     // the renderer answers null by speaking through speechSynthesis, which
     // sounds nothing like the chosen voice. Say which half was missing and
     // which tier answered instead, or the fallback looks like the setting
     // being ignored.
     if (!eleven) {
+      const tier = bytes
+        ? "edge"
+        : edge
+          ? "edge failed, OS voice"
+          : "edge off in a package, OS voice";
       console.warn(
-        `[tts] elevenlabs no audio — key:${cfg.apiKey ? "set" : "MISSING"} voice:${cfg.voiceId || "MISSING"} model:${cfg.modelId} → ${bytes ? "edge" : "edge failed, OS voice"}`,
+        `[tts] elevenlabs no audio — key:${cfg.apiKey ? "set" : "MISSING"} voice:${cfg.voiceId || "MISSING"} model:${cfg.modelId} → ${tier}`,
       );
     }
     return bytes;

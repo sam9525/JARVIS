@@ -6,9 +6,7 @@ import { MakerRpm } from "@electron-forge/maker-rpm";
 import { VitePlugin } from "@electron-forge/plugin-vite";
 import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
-
-// Dependencies Vite leaves external, so the packager must copy them whole.
-const KEEP_DEPS = ["/node_modules/node-pty"];
+import { packagerIgnore } from "./scripts/packager-ignore";
 
 const config: ForgeConfig = {
   packagerConfig: {
@@ -26,25 +24,16 @@ const config: ForgeConfig = {
       NSMicrophoneUsageDescription: "JARVIS listens for voice commands.",
       NSCameraUsageDescription: "JARVIS tracks your hands to steer the graph.",
     },
-    // Left unset, the Vite plugin ignores everything outside `.vite`, which
-    // drops node-pty — the one dependency Vite leaves external and so the one
-    // that must ship as a real package. An ancestor of a kept path stays
-    // walkable, or the copy never descends far enough to reach it.
-    ignore: (file: string) => {
-      if (!file) return false;
-      if (file.startsWith("/.vite")) return false;
-      if (file.endsWith(".pdb")) return true; // 53 MB of debug symbols
-      return !KEEP_DEPS.some(
-        (d) =>
-          file === d || file.startsWith(`${d}/`) || d.startsWith(`${file}/`),
-      );
-    },
+    ignore: packagerIgnore,
   },
   // node-pty (the only native dep) is N-API with shipped prebuilds — rebuild
   // nothing; node-gyp would need a Windows SDK this machine doesn't have.
   rebuildConfig: { onlyModules: [] },
   makers: [
-    new MakerSquirrel({ setupIcon: "assets/icon.ico" }),
+    new MakerSquirrel({
+      setupIcon: "assets/icon.ico",
+      setupExe: "JARVIS-Setup.exe",
+    }),
     new MakerZIP({}, ["darwin"]),
     new MakerRpm({}),
     new MakerDeb({}),
