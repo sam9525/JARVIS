@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import type { Todo, TodoOp, TodoOpResult } from "../../shared/types";
+import TaskText from "./TaskText";
 
 const NO_HUE = "#5a7a8a";
 
@@ -27,7 +28,7 @@ export default function TodoView({
 }) {
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const textRef = useRef<HTMLParagraphElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
   const reportRef = useRef(onContentHeight);
   reportRef.current = onContentHeight;
 
@@ -76,7 +77,7 @@ export default function TodoView({
     <div
       ref={rootRef}
       data-testid="todo-view"
-      className="flex h-full flex-col gap-2 px-2.5 pt-2 pb-2.5 text-[12px]"
+      className="@container flex h-full flex-col gap-2 px-2.5 pt-2 pb-2.5 text-[12px]"
     >
       {title && (
         <div
@@ -86,12 +87,12 @@ export default function TodoView({
           {title}
         </div>
       )}
-      <p
+      <div
         ref={textRef}
         className={`min-h-0 flex-1 overflow-y-auto text-[13px] leading-normal break-words whitespace-pre-wrap ${todo.done ? "text-ink-dim line-through" : "text-ink"}`}
       >
-        {todo.text}
-      </p>
+        <TaskText text={todo.text} done={todo.done} chart />
+      </div>
       {todo.checks.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-[12px]">
           {todo.checks.map((c) => (

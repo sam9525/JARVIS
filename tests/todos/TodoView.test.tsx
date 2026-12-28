@@ -106,6 +106,38 @@ describe("TodoView", () => {
     );
   });
 
+  it("shows a labelled task as points with the chart", () => {
+    render(
+      undefined,
+      parseTodos("- [ ] Today it waits. Change: go.\n").todos[0],
+    );
+    expect(
+      container.querySelector('[data-testid="task-chart"]'),
+    ).not.toBeNull();
+    expect(
+      container
+        .querySelector('[data-testid="todo-view"]')
+        ?.classList.contains("@container"),
+    ).toBe(true);
+  });
+
+  it("dims a done task's labels", () => {
+    render(
+      undefined,
+      parseTodos("- [x] Today it waits. Change: go.\n").todos[0],
+    );
+    const labels = [
+      ...container.querySelectorAll('[data-testid="task-label"]'),
+    ];
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      expect(label.classList.contains("text-ink-dim")).toBe(true);
+    }
+    const chart = container.querySelector('[data-testid="task-chart"]');
+    expect(chart).not.toBeNull();
+    expect(chart?.closest(".line-through")).not.toBeNull();
+  });
+
   describe("content height", () => {
     let observers: { cb: () => void; disconnect: ReturnType<typeof vi.fn> }[];
     let textHeight: number;

@@ -109,4 +109,15 @@ describe("ProposedSection", () => {
     act(() => (container.querySelector("button") as HTMLElement).click());
     expect(onFold).toHaveBeenCalledTimes(1);
   });
+
+  it("shows a labelled proposal as points without the chart", () => {
+    render({
+      proposals: [{ ...PROPOSAL, text: "Today it waits. Change: go." }],
+    });
+    const points = [
+      ...container.querySelectorAll('[data-testid="task-point"]'),
+    ];
+    expect(points.map((el) => el.textContent)).toEqual(["it waits.", "go."]);
+    expect(container.querySelector('[data-testid="task-chart"]')).toBeNull();
+  });
 });

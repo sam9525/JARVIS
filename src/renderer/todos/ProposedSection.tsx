@@ -1,5 +1,6 @@
 import React from "react";
 import type { TodoProposal } from "../../shared/types";
+import TaskText from "./TaskText";
 
 const ANSWER_BTN =
   "cursor-pointer border px-2.5 py-0.5 text-[11px] disabled:cursor-default disabled:opacity-40";
@@ -57,7 +58,7 @@ export default function ProposedSection({
               <div
                 className={`mt-0.5 mb-1.5 break-words ${p.title ? "text-ink-muted" : "text-ink"}`}
               >
-                {p.text}
+                <TaskText text={p.text} />
               </div>
               <div className="flex gap-1.5">
                 <button
