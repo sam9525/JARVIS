@@ -23,6 +23,7 @@ export function handAssetUrl(
 ): string {
   return new URL(`hands/${name}`, base).href;
 }
+
 // The SDK batches usage telemetry to this endpoint. The CSP's connect-src
 // blocks it, and each blocked attempt costs a synchronous violation event and
 // a stack-capturing console error on the main thread; the batch is not
