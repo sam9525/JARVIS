@@ -122,7 +122,7 @@ JARVIS starts agents, so it writes some settings for them. It writes them again 
 ### In each project
 
 - **Hooks and status line.** When a Claude session starts, JARVIS adds its hooks to `.claude/settings.local.json` in that session's folder. It also adds a status line there if that file has none; it still prints your own status line from `settings.json`. In your notes folder it also adds a rule that lets Claude run `session-tail.mjs`, a JARVIS script that prints the last messages of a session, without asking.
-  - Undo: delete the hook entries that run `forward.mjs`, the `statusLine` entry that runs `statusline.mjs`, and the permission rule with `session-tail.mjs`. If JARVIS made the file, delete the file.
+  - Undo: delete the hook entries that run `forward.mjs`, the `statusLine` entry that runs `statusline.mjs`, and the permission rule with `session-tail.mjs`. If JARVIS made the file, delete the file. Do this before you uninstall JARVIS: the entries point into its install folder, so without it Claude can show hook errors in those projects. An update moves that folder too. Start a Claude session in the project from JARVIS once, and the entries are right again.
 - **Old JARVIS entries.** JARVIS removes the hooks an early version left in `.claude/settings.json`. It also removes a server named `jarvis`, and its own old `peer` server, from the project's `.mcp.json`.
   - Undo: restore the file from git. If you have your own MCP server named `jarvis`, give it another name.
 - **Git exclude list.** When JARVIS makes a worktree, it adds `.worktrees/` and `.claude/settings.local.json` to the repo's `.git/info/exclude`.
