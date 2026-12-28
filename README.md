@@ -25,7 +25,7 @@ A desktop app that runs Claude Code, Codex and Antigravity side by side. It ligh
 
 When a build is ready for you to check, press **Review** on its row in the Progress panel. The Review panel shows:
 
-- the files the build changed;
+- the files the build changed, with a count of the changed test files;
 - the files that import them and that the build did not read. Click one to open it. When very many files import one changed file, you see a count instead;
 - the checks to do by hand.
 
@@ -134,7 +134,7 @@ JARVIS starts agents, so it writes some settings for them. It writes them again 
 
 ### In your home folder
 
-- **Pipeline rules.** At start, JARVIS writes `~/.claude/rules/jarvis-pipeline.md`. It changes how every Claude session in a JARVIS project answers a request to change code: Claude writes a spec and a plan first, opens up to three review peers, builds on its own branch, and asks you at each step. After your OK it commits, merges into `develop` and deletes the branch. The peers use the quota of their own accounts. Claude sessions outside JARVIS are told to ignore the file.
+- **Pipeline rules.** At start, JARVIS writes `~/.claude/rules/jarvis-pipeline.md`. It changes how every Claude session in a JARVIS project answers a request to change code: Claude writes a spec and a plan first, builds and commits on its own branch, and asks you at each step. After your OK it merges into `develop` and deletes the branch. It opens up to three review peers for the spec and again for the plan, and may open more to check findings or to build tasks. The peers use the quota of their own accounts. Claude sessions outside JARVIS are told to ignore the file.
   - Undo: delete the file. JARVIS writes it again at its next start. To keep it off while you use JARVIS, replace its whole text with the line `<!-- jarvis-rules-version: 9999 -->`.
 - **Trusted folders.** When you answer that you trust a repo for Codex, JARVIS adds it to `~/.codex/config.toml`. For Antigravity it adds the repo to `~/.gemini/antigravity-cli/settings.json`. When an Antigravity tab opens in a worktree of a trusted repo, JARVIS adds that worktree too, and removes the entries of that repo's worktrees that no longer exist. JARVIS does not write Claude Code's own trust list.
   - Undo: delete the repo's `[projects.'<path>']` block from the Codex file, and its paths from `trustedWorkspaces` in the Antigravity file.
@@ -148,7 +148,7 @@ JARVIS starts agents, so it writes some settings for them. It writes them again 
 - **Codex hook check.** Each Codex tab starts with `--dangerously-bypass-hook-trust`, so Codex does not ask you about the JARVIS hooks. It does not ask about your other Codex hooks in that tab either.
   - Undo: nothing is saved. Codex asks as usual outside JARVIS.
 - **Daily MCP updates.** On the first start of each day, JARVIS updates the MCP servers in your Claude, Codex and Antigravity settings that are installed as global npm packages (Windows only) or uv tools and whose command is a full path to that install. It skips a server that is running. Servers started with `npx` or `uvx` are left alone.
-  - Undo: install the version you want again, for example `npm install -g <package>@<version>` or `uv tool install <package>==<version>`. There is no setting to turn the update off, so the next daily update can replace it.
+  - Undo: install the version you want again, for example `npm install -g <package>@<version>` or `uv tool install <package>==<version>`. A uv tool installed from git needs its old commit instead. There is no setting to turn the update off, so the next daily update can replace it.
 - **Git pull in your notes.** Only with the [daily briefing](#daily-briefing) on: JARVIS runs `git pull --ff-only` in the daily notes folder before a briefing.
   - Undo: click **Clear** under **Daily notes** in settings to turn the briefing off.
 - **Short calls to Claude.** JARVIS runs `claude -p --model haiku` in the background to shorten a question, to sum up the work that led to it, and to give a long to-do task a title. The calls send that question, up to the last 20,000 characters of the agent's text, or the task to Claude, and they use your Claude quota.
