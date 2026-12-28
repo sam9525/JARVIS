@@ -14,6 +14,33 @@ describe("taskPoints", () => {
     );
   });
 
+  it("keeps a list number with its own step", () => {
+    expect(
+      taskPoints("Do three things: 1. Fix the ring. 2. Fix the head. 3. Ship."),
+    ).toEqual(
+      plain(
+        "Do three things: 1. Fix the ring.",
+        "2. Fix the head.",
+        "3. Ship.",
+      ),
+    );
+    expect(taskPoints("1. Fix the ring; 2. Fix the head.")).toEqual(
+      plain("1. Fix the ring", "2. Fix the head."),
+    );
+  });
+
+  it("cuts after a number that ends a sentence", () => {
+    expect(taskPoints("Cap it at 3. Then go.")).toEqual(
+      plain("Cap it at 3.", "Then go."),
+    );
+  });
+
+  it("shows no empty point for a stray semicolon", () => {
+    expect(taskPoints("Change: a; ; b")).toEqual([
+      { label: "Change", points: ["a", "b"] },
+    ]);
+  });
+
   it("does not cut before a lowercase letter", () => {
     expect(taskPoints("Read it. then go")).toEqual(plain("Read it. then go"));
   });

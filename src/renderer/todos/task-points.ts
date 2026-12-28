@@ -8,7 +8,9 @@ export interface PointGroup {
 const LABEL = /^(Today|Change|Decided|Open choice)(:\s*(?=\S)|,?\s+(?=\S))/;
 const CHANGE = /^Change:\s*\S/;
 const ABBREVIATION = /\b(e\.g|i\.e|vs)\.$/i;
-const SENTENCE_NEXT = /^\s+[A-Z"`]/;
+// "1." opens a step after a break; in "Cap it at 3." it ends the sentence.
+const LIST_NUMBER = /(^|[.!?:;]\s+)\d+\.$/;
+const SENTENCE_NEXT = /^\s+(?:[A-Z"`]|\d+\.\s)/;
 
 // Cuts only outside (), "" and `code`, so an unclosed one means fewer cuts.
 function cut(text: string, endsAt: (index: number) => boolean): string[] {
@@ -36,10 +38,12 @@ function cut(text: string, endsAt: (index: number) => boolean): string[] {
 function splitSentences(text: string): string[] {
   return cut(text, (i) => {
     const c = text[i];
+    if (c !== "." && c !== "!" && c !== "?") return false;
+    const before = text.slice(0, i + 1);
     return (
-      (c === "." || c === "!" || c === "?") &&
       SENTENCE_NEXT.test(text.slice(i + 1)) &&
-      !ABBREVIATION.test(text.slice(0, i + 1))
+      !ABBREVIATION.test(before) &&
+      !LIST_NUMBER.test(before)
     );
   });
 }
@@ -49,9 +53,11 @@ function splitClauses(sentence: string): string[] {
     sentence,
     (i) => sentence[i] === ";" && sentence[i + 1] === " ",
   );
-  return parts.map((part, index) =>
-    index < parts.length - 1 ? part.replace(/;$/, "") : part,
-  );
+  return parts
+    .map((part, index) =>
+      index < parts.length - 1 ? part.replace(/;$/, "") : part,
+    )
+    .filter(Boolean);
 }
 
 function extractLabel(
