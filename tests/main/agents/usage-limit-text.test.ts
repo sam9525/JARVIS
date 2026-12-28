@@ -17,7 +17,7 @@ const codexLine = (message: string, info: unknown = "usage_limit_exceeded") =>
   });
 const AT = Date.parse("2026-12-28T05:01:44.399Z");
 const HIT =
-  "Youve hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again at ";
+  "You’ve hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again at ";
 
 describe("codexLimit", () => {
   it("reads both date forms and a missing reset", () => {
@@ -29,7 +29,7 @@ describe("codexLimit", () => {
       at: AT,
       error: "usage_limit: Dec 28th, 2026 4:32 PM",
     });
-    expect(codexLimit(codexLine("Youve hit your usage limit."))).toEqual({
+    expect(codexLimit(codexLine("You’ve hit your usage limit."))).toEqual({
       at: AT,
       error: "usage_limit",
     });
@@ -95,5 +95,21 @@ describe("antigravityLimit", () => {
     expect(
       antigravityLogLimit(`I1223 02:22:07.1 1 tool.go:9] output: ${LOG}`, NOON),
     ).toBeNull();
+    expect(
+      antigravityLogLimit(LOG.replace("errorreport.go:271", "tool.go:9"), NOON),
+    ).toBeNull();
+    expect(
+      antigravityLogLimit(LOG.replace("agent executor error: ", ""), NOON),
+    ).toBeNull();
   });
+});
+
+it("needs the exhausted code and the quota words on one line", () => {
+  expect(antigravityLimit("Individual quota reached.", NOON)).toBeNull();
+  expect(
+    antigravityLimit("RESOURCE_EXHAUSTED: boom\nquota reached", NOON),
+  ).toBeNull();
+  expect(
+    antigravityLimit("boom\nRESOURCE_EXHAUSTED: Team quota reached.", NOON),
+  ).toBe("usage_limit");
 });

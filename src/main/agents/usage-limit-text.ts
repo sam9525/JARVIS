@@ -8,10 +8,13 @@ const asRecord = (value: unknown): Json | null =>
     : null;
 
 const CODEX_RESET = /try again at ([^\r\n]+)/i;
-const ANTIGRAVITY_QUOTA = /individual quota reached/i;
+const ANTIGRAVITY_QUOTA =
+  /^(?=.*(?:RESOURCE_EXHAUSTED|ResourceExhausted)).*quota reached.*$/m;
 const ANTIGRAVITY_RESET = /Resets in ((?:\d+[dhms])+)/;
+// The marker sits right after agy's own log prefix, so a line that only quotes
+// a quota error never matches.
 const ANTIGRAVITY_LOG_ERROR =
-  /^E\d{4} \d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\d+\s+\S+:\d+\]\s+/;
+  /^E\d{4} [\d:.]+\s+\d+ errorreport\.go:\d+\] agent executor error: /;
 
 const UNIT_MS: Record<string, number> = {
   d: 86_400_000,
@@ -75,8 +78,9 @@ export function codexLimit(line: string): { at: number; error: string } | null {
 
 /** The error text of an Antigravity Stop. */
 export function antigravityLimit(text: string, now: Date): string | null {
-  if (!ANTIGRAVITY_QUOTA.test(text)) return null;
-  const durationMs = parseDurationMs(text);
+  const line = ANTIGRAVITY_QUOTA.exec(text)?.[0];
+  if (line === undefined) return null;
+  const durationMs = parseDurationMs(line);
   if (durationMs === null) return usageLimitError();
   return usageLimitError(
     formatReset(new Date(now.getTime() + durationMs), now),
