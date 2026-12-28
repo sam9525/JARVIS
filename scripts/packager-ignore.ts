@@ -1,8 +1,8 @@
 // Dependencies Vite leaves external, so the packager must copy them whole.
 const KEEP_DEPS = ["/node_modules/node-pty"];
 
-// Voice models, WASM, and landmarker assets live under
-// `/.vite/renderer/<window>/voice` and are left out of the installer.
+// The installed app hides voice, so its models would only add about 780 MB.
+// Vite copies them from public/ into the built renderer, inside `/.vite`.
 const VOICE_ASSETS = /^\/\.vite\/renderer\/[^/]+\/voice(?:\/|$)/;
 
 // Left unset, the Vite plugin ignores everything outside `.vite`, which
