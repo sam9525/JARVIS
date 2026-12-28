@@ -80,6 +80,7 @@ import ProgressProjectPicker from "./progress/ProgressProjectPicker";
 import useProgressProject from "./progress/use-progress-project";
 import { progressTabs } from "./progress/progress-rows";
 import ReviewPanel from "./review/ReviewPanel";
+import { isReviewGate } from "./review/is-review-gate";
 import { gitProjectOf } from "./git/git-project";
 import type { GitTarget } from "./session-screen/git-target";
 import { nextViewState } from "./todos/view-geometry";
@@ -212,6 +213,18 @@ const todoBoxOf = (mode: TodoMode): "todos" | "todo-chart" =>
 
 // a fresh seq per line open, so clicking the same line again scrolls again
 let docLineSeq = 0;
+
+// a session that asks again gets a new ts, so this names one question
+const askIdOf = (p: AskPrompt): string => `${p.sessionKey}:${p.ts}`;
+
+/** what the review panel draws; `gate` and `badge` only when a gate opened it */
+type ShownReview = {
+  id: string;
+  key: string;
+  label: string;
+  gate?: AskPrompt;
+  badge?: string;
+};
 
 const fold = (m: PanelMap): PanelMap =>
   m.terminal ? { ...m, terminal: { ...m.terminal, collapsed: true } } : m;
@@ -882,9 +895,14 @@ export default function App() {
     label: string;
   } | null>(null);
   const openReview = (key: string, label: string) => {
-    setReviewTab({ key, label });
+    if (holdsGate(key)) {
+      bringForward(key);
+      setShowReview(false);
+    } else {
+      setReviewTab({ key, label });
+      setShowReview(true);
+    }
     unfoldPanel("review");
-    setShowReview(true);
   };
   // main forgets what a session read when it ends, so its review ends with it
   useEffect(() => {
@@ -1370,6 +1388,16 @@ export default function App() {
     return "sent";
   };
 
+  // A review stays on screen while it plays its exit, and by then its terminal
+  // may show something else that must not get the keys.
+  const answerGate = async (
+    p: AskPrompt,
+    writes: string[],
+  ): Promise<boolean | ReplyResult> =>
+    asks.get(p.sessionKey)?.ts === p.ts
+      ? answerPrompt(p.sessionKey, writes)
+      : false;
+
   // Skip ends the question for good: the app drops its copy and main ends the
   // session's "question" status. Closing the panel does neither.
   const skipAsk = (p: AskPrompt) => {
@@ -1577,17 +1605,47 @@ export default function App() {
   // oldest question opens. A non-Claude session answers in its terminal, and a
   // removed workspace's question would never be decided, so neither queues.
   const [shownKey, setShownKey] = useState<string | null>(null);
-  const queueHead = useMemo(() => {
+  // Gates closed with the X, by askIdOf. Their builds still wait, so the
+  // Review button and the tab's alert can bring them back.
+  const [putOff, setPutOff] = useState<ReadonlySet<string>>(new Set());
+  const queue = useMemo(() => {
     const eligible = new Map(
       [...asks].filter(
         ([key, p]) =>
           !isOtherAgentSession(key) &&
-          workspaces.some((w) => w.id === p.workspaceId),
+          workspaces.some((w) => w.id === p.workspaceId) &&
+          !putOff.has(askIdOf(p)) &&
+          // the review the user opened keeps the panel until it is closed
+          !(showReview && key !== reviewTab?.key && isReviewGate(p)),
       ),
     );
-    return pickAsk(eligible, shownKey);
+    return {
+      head: pickAsk(eligible, shownKey),
+      waiting: Math.max(0, eligible.size - 1),
+    };
     // statuses: isOtherAgentSession reads it
-  }, [asks, statuses, workspaces, shownKey]);
+  }, [asks, statuses, workspaces, shownKey, putOff, showReview, reviewTab]);
+  const queueHead = queue.head;
+  const holdsGate = (key: string): boolean => {
+    const held = asks.get(key);
+    return (
+      held !== undefined && !isOtherAgentSession(key) && isReviewGate(held)
+    );
+  };
+  const tabNameOf = (p: AskPrompt): string => {
+    const ws = workspaces.find((w) => w.id === p.workspaceId);
+    return ws ? askTabName(ws, statuses, p.sessionKey) : "";
+  };
+  const bringForward = (key: string) => {
+    const held = asks.get(key);
+    if (held)
+      setPutOff((prev) => {
+        const next = new Set(prev);
+        next.delete(askIdOf(held));
+        return next;
+      });
+    setShownKey(key);
+  };
   const queueHeadKey = queueHead?.sessionKey ?? null;
   useEffect(() => setShownKey(queueHeadKey), [queueHeadKey]);
 
@@ -1613,7 +1671,8 @@ export default function App() {
     // brings the clicked tab's question to the front of the floating panel
     // The kind counts too: the status that raises the alert arrives before a
     // summarised question does.
-    if (asks.has(key) || target?.kind === "asking") setShownKey(key);
+    if (asks.has(key) || target?.kind === "asking") bringForward(key);
+    if (holdsGate(key)) setShowReview(false);
     setOpenTabSeq((n) => n + 1);
   };
   const openTabRef = useRef(openTab);
@@ -1829,6 +1888,17 @@ export default function App() {
     panelState("preview").z,
   );
 
+  // the main agent's question at the head waits for its spoken line, and
+  // nothing behind it opens meanwhile
+  const floatingAsk =
+    micOn &&
+    selfAskHead &&
+    `${selfAskHead.sessionId}:${selfAskHead.ts}` !== releasedAskId
+      ? undefined
+      : queueHead;
+  const gate =
+    floatingAsk && isReviewGate(floatingAsk) ? floatingAsk : undefined;
+
   // Only panels the workspace view is actually rendering may be grabbed. The
   // persisted geometry map (`panels`) also carries panels that are closed or
   // deck-cleared; hit-testing against it latches a dead title bar, silently
@@ -1850,7 +1920,8 @@ export default function App() {
     if (viewShown) live.view = panelState("view");
     if (showGit) live.git = panelState("git");
     if (showProgress && progressProject) live.progress = panelState("progress");
-    if (showReview && reviewTab) live.review = panelState("review");
+    if (gate) live.review = { ...panelState("review"), z: ASK_Z };
+    else if (showReview && reviewTab) live.review = panelState("review");
     return live;
   }, [
     deckCleared,
@@ -1867,35 +1938,64 @@ export default function App() {
     showGit,
     showProgress,
     progressProject,
+    gate,
     showReview,
     reviewTab,
     panels,
   ]);
 
-  // the main agent's question at the head waits for its spoken line, and
-  // nothing behind it opens meanwhile
-  const floatingAsk =
-    micOn &&
-    selfAskHead &&
-    `${selfAskHead.sessionId}:${selfAskHead.ts}` !== releasedAskId
-      ? undefined
-      : queueHead;
-  const floatingAskId = floatingAsk
-    ? `${floatingAsk.sessionKey}:${floatingAsk.ts}`
-    : null;
+  const floatingAskId = floatingAsk ? askIdOf(floatingAsk) : null;
   // main announces a workspace question only once it is reported shown
   const lastShownRef = useRef<string | null>(null);
+  const [gateSeq, setGateSeq] = useState(0);
   // a new question takes focus from a pinned preview so it is not buried
   useEffect(() => {
     if (!floatingAsk) {
       lastShownRef.current = null;
       return;
     }
-    setFocusedPanel((f) => (f === "preview" ? "ask" : f));
+    if (gate) {
+      setReviewTab({
+        key: gate.sessionKey,
+        label: tabNameOf(gate),
+      });
+      // the gate takes over its own tab's review opened by hand
+      setShowReview(false);
+      setGateSeq((n) => n + 1);
+    }
+    setFocusedPanel((f) => (f === "preview" ? (gate ? "review" : "ask") : f));
     if (lastShownRef.current === floatingAskId) return;
     lastShownRef.current = floatingAskId;
     window.jarvis.askShown?.(floatingAsk.sessionKey, floatingAsk.ts);
   }, [floatingAskId]);
+  // One render after the gate shows: unfoldPanel writes every panel's layout,
+  // and the older one would undo the terminal that openTab unfolds in the
+  // same commit.
+  useEffect(() => {
+    if (gateSeq > 0) unfoldPanel("review");
+  }, [gateSeq]);
+
+  const shownReview: ShownReview | null = gate
+    ? {
+        id: askIdOf(gate),
+        key: gate.sessionKey,
+        label: tabNameOf(gate),
+        gate,
+        badge: [
+          workspaces.find((w) => w.id === gate.workspaceId)?.name,
+          ...(queue.waiting > 0 ? [`${queue.waiting} more waiting`] : []),
+        ].join(" · "),
+      }
+    : showReview && reviewTab
+      ? { id: `hand:${reviewTab.key}`, ...reviewTab }
+      : null;
+  // the closed review stays as it was while the panel plays its exit
+  const lastReviewRef = useRef<ShownReview | null>(null);
+  useEffect(() => {
+    if (shownReview) lastReviewRef.current = shownReview;
+  });
+  const drawnReview = shownReview ?? lastReviewRef.current;
+  const drawnGate = drawnReview?.gate;
 
   const onHandDrag = useCallback(
     (dx: number, dy: number, fallback: (dx: number, dy: number) => void) => {
@@ -2693,23 +2793,52 @@ export default function App() {
       </Panel>
 
       <Panel
+        // a new review is a new panel, so an X still counting down on the last
+        // one cannot close it
+        key={`review:${drawnReview?.id ?? ""}`}
         id="review"
-        title={`REVIEW · ${(reviewTab?.label ?? "").toUpperCase()}`}
-        open={showReview}
-        state={panelState("review")}
+        title={`REVIEW · ${(drawnReview?.label ?? "").toUpperCase()}`}
+        badge={
+          drawnReview?.badge !== undefined && (
+            <span
+              className="truncate text-[10px] text-ink-dim"
+              title={drawnReview.badge}
+            >
+              {drawnReview.badge}
+            </span>
+          )
+        }
+        open={shownReview !== null}
+        state={
+          drawnGate
+            ? { ...panelState("review"), z: ASK_Z }
+            : panelState("review")
+        }
         focused={focusedPanel === "review"}
         hidden={deckCleared}
-        onChange={(next) => setPanel("review", next)}
+        onChange={(next) =>
+          // the lifted layer is drawn, never saved
+          setPanel("review", { ...next, z: panelState("review").z })
+        }
         onFocus={() => focusPanel("review")}
-        onClose={() => setShowReview(false)}
+        onClose={() => {
+          if (gate) setPutOff((prev) => new Set(prev).add(askIdOf(gate)));
+          else setShowReview(false);
+        }}
       >
-        {reviewTab && (
+        {drawnReview && (
           <ReviewPanel
-            key={reviewTab.key}
-            sessionKey={reviewTab.key}
+            sessionKey={drawnReview.key}
+            gate={
+              drawnGate && {
+                prompt: drawnGate,
+                onAnswer: (writes) => answerGate(drawnGate, writes),
+              }
+            }
+            waiting={holdsGate(drawnReview.key)}
             onOpenFile={(path) => {
               setDeckCleared(false);
-              showPreview({ path });
+              showPreview(drawnGate ? { path, pinned: true } : { path });
             }}
           />
         )}
@@ -2826,7 +2955,7 @@ export default function App() {
       </Panel>
 
       {(() => {
-        const prompt = floatingAsk;
+        const prompt = gate ? undefined : floatingAsk;
         const ws =
           prompt && workspaces.find((w) => w.id === prompt.workspaceId);
         if (!ws || !prompt) return null;
