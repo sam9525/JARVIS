@@ -896,8 +896,9 @@ export default function App() {
   } | null>(null);
   const openReview = (key: string, label: string) => {
     if (holdsGate(key)) {
-      bringForward(key);
-      setShowReview(false);
+      const front = bringForward(key);
+      if (!front) setReviewTab({ key, label });
+      setShowReview(!front);
     } else {
       setReviewTab({ key, label });
       setShowReview(true);
@@ -1636,7 +1637,11 @@ export default function App() {
     const ws = workspaces.find((w) => w.id === p.workspaceId);
     return ws ? askTabName(ws, statuses, p.sessionKey) : "";
   };
-  const bringForward = (key: string) => {
+  // The question with several pages that the QUESTION panel has begun to
+  // answer. The panel alone knows its page, and the terminal is on that page.
+  const begunAskRef = useRef<string | null>(null);
+  /** false when a half-answered question keeps the panel */
+  const bringForward = (key: string): boolean => {
     const held = asks.get(key);
     if (held)
       setPutOff((prev) => {
@@ -1644,7 +1649,14 @@ export default function App() {
         next.delete(askIdOf(held));
         return next;
       });
+    if (
+      floatingAsk &&
+      floatingAsk.sessionKey !== key &&
+      askIdOf(floatingAsk) === begunAskRef.current
+    )
+      return false;
     setShownKey(key);
+    return true;
   };
   const queueHeadKey = queueHead?.sessionKey ?? null;
   useEffect(() => setShownKey(queueHeadKey), [queueHeadKey]);
@@ -2996,7 +3008,11 @@ export default function App() {
               key={`${prompt.sessionKey}:${prompt.ts}`}
               prompt={prompt}
               workspaceName={ws.name}
-              onAnswer={(writes) => answerPrompt(prompt.sessionKey, writes)}
+              onAnswer={(writes) => {
+                if (prompt.questions.length > 1)
+                  begunAskRef.current = askIdOf(prompt);
+                return answerPrompt(prompt.sessionKey, writes);
+              }}
               onSkip={() => skipAsk(prompt)}
               onOpenDoc={(id, kind, line) =>
                 openDoc(prompt.workspaceId, id, kind, line)

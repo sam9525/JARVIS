@@ -503,6 +503,33 @@ describe("App: review gate", () => {
     expect($("panel-review")).toBeNull();
   });
 
+  it.each([
+    ["Review", () => pressReview(0)],
+    ["the alert", () => act(async () => openTab(REPO.id, KEY))],
+  ])(
+    "keeps a half-answered question on its page when %s asks for a gate",
+    async (_, bring) => {
+      const two: AskPrompt = {
+        ...specOf(OTHER, 1),
+        questions: [
+          ...specOf(OTHER, 1).questions,
+          ...question(OTHER, 1, "Plan", ["Approve", "Revise"]).questions,
+        ],
+      };
+      await ask(two);
+      await ask(gateOf(KEY, 2));
+      await click($("panel-ask")!.querySelector('[data-testid^="ask-option"]'));
+      // the answer's own Enter comes in a later write
+      await exitPlayed();
+      expect($("panel-ask")!.textContent).toContain("Question 2 of 2");
+      await bring();
+      expect($("panel-ask")!.textContent).toContain("Question 2 of 2");
+      expect($("review-option-0")).toBeNull();
+      await clear(two);
+      expect($("review-option-0")).not.toBeNull();
+    },
+  );
+
   it("writes nothing from a gate that is on its way out", async () => {
     await ask(gateOf(KEY, 1));
     await act(async () => terminal.typed(KEY));
