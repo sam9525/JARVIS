@@ -8,6 +8,8 @@
 
 A desktop app that runs Claude Code, Codex and Antigravity side by side. It lights up the files they touch, and shows what a finished build changed and which affected files it did not read.
 
+[![Watch the 45-second demo: agents at work, a review of the plan, and the file a build did not read](assets/demo-poster.png)](assets/demo.mp4)
+
 **[Download for Windows](https://github.com/sam9525/JARVIS/releases/latest/download/JARVIS-Setup.exe)** · [Install steps](#install) · [What JARVIS changes on your computer](#what-jarvis-changes-on-your-computer)
 
 ## See, check, review
