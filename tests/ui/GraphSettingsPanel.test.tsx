@@ -222,9 +222,9 @@ describe("GraphSettingsPanel", () => {
     senses();
     await flush();
     // [header, hand control, voice control, terminal key, terminal key buttons, to-do key, to-do key buttons, max tabs, microphone, no-devices hint,
-    //  head model, head upload, daily notes, daily notes actions, review peers (heading, hint, 3 selects),
+    //  head model, head upload, daily notes, daily notes actions, review peers (heading, hint, 3 selects), codex sandbox (row, hint),
     //  colour head, mouth moves, pick mouth, cloud voice]
-    expect(container.firstElementChild!.children).toHaveLength(23);
+    expect(container.firstElementChild!.children).toHaveLength(25);
     expect(
       container.querySelector('[data-testid="voice-control-setting"]'),
     ).not.toBeNull();
@@ -402,6 +402,42 @@ describe("GraphSettingsPanel", () => {
     expect(Array.from(modelSelect.options).map((o) => o.textContent)).toEqual([
       "Eleven Turbo v2.5",
     ]);
+  });
+
+  const sandboxButton = (label: string) =>
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="codex-sandbox-setting"] button',
+      ),
+    ).find((b) => b.textContent === label)!;
+
+  it("shows and changes the Codex sandbox", async () => {
+    const { calls } = render();
+    senses();
+    await flush();
+    expect(sandboxButton("Full access").dataset.on).toBe("1");
+    act(() => sandboxButton("Workspace only").click());
+    expect(calls.settings.at(-1)?.codexSandbox).toBe("workspace");
+  });
+
+  it("shows a saved workspace-only sandbox and clears it on Full access", async () => {
+    const { calls } = render({ codexSandbox: "workspace" });
+    senses();
+    await flush();
+    expect(sandboxButton("Workspace only").dataset.on).toBe("1");
+    act(() => sandboxButton("Full access").click());
+    expect(calls.settings).toHaveLength(1);
+    expect(calls.settings[0].codexSandbox).toBeUndefined();
+  });
+
+  it("keeps the Codex sandbox on Restore defaults", () => {
+    const { calls } = render({ codexSandbox: "workspace" });
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('button[title="Restore defaults"]')!
+        .click(),
+    );
+    expect(calls.settings.at(-1)?.codexSandbox).toBe("workspace");
   });
 });
 

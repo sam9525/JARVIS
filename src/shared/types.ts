@@ -484,6 +484,8 @@ export interface Settings {
   terminalToggleKey?: string;
   /** The key combo that opens and closes the to-do list, as `comboFromEvent` writes it. Absent = `DEFAULT_TODO_TOGGLE`. */
   todoToggleKey?: string;
+  /** "workspace" limits Codex tabs to their own folder. Absent = full access. */
+  codexSandbox?: "workspace";
   /** How many spec tabs may run at once in one project, 1 to 10. */
   maxTabs: number;
 }

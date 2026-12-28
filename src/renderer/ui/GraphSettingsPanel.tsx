@@ -35,6 +35,13 @@ const SECTION_OPTIONS: { value: SectionFilter; label: string }[] = [
   { value: "both", label: "Both" },
 ];
 
+type CodexSandboxOption = "full" | "workspace";
+
+const CODEX_SANDBOX_OPTIONS: { value: CodexSandboxOption; label: string }[] = [
+  { value: "full", label: "Full access" },
+  { value: "workspace", label: "Workspace only" },
+];
+
 type SliderSpec<K> = {
   key: K;
   label: string;
@@ -264,6 +271,7 @@ export default function GraphSettingsPanel({
               headMouths: settings.headMouths,
               terminalToggleKey: settings.terminalToggleKey,
               todoToggleKey: settings.todoToggleKey,
+              codexSandbox: settings.codexSandbox,
             });
             onSearchChange("");
             onResetHighlights();
@@ -569,6 +577,28 @@ export default function GraphSettingsPanel({
           </div>
 
           <ReviewPeersSettings />
+
+          <div
+            data-testid="codex-sandbox-setting"
+            className="flex items-center justify-between gap-2 py-2 text-ink-muted"
+          >
+            Codex sandbox
+            <Segmented
+              options={CODEX_SANDBOX_OPTIONS}
+              value={settings.codexSandbox ?? "full"}
+              onChange={(v) =>
+                set({
+                  codexSandbox: v === "workspace" ? "workspace" : undefined,
+                })
+              }
+            />
+          </div>
+          <div className="pb-2 text-[11.5px] text-ink-dim">
+            Workspace only: Codex's own commands and edits can write only in its
+            folder and temp folders. Commits and network commands need your
+            approval. MCP tools are not limited. Applies to tabs opened from now
+            on. Build peers keep full access.
+          </div>
 
           <label className="flex items-center justify-between gap-2 py-2 text-ink-muted">
             Colour head

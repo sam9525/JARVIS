@@ -653,6 +653,15 @@ describe("settings", () => {
     expect(s.headColor).toBeUndefined();
     expect(Object.keys(s.headMouths ?? {})).toEqual(["ok"]);
   });
+
+  it("keeps a workspace-only Codex sandbox and drops any other value", async () => {
+    const load = async (codexSandbox: unknown) =>
+      (await loadSettings(await writeSettings({ codexSandbox }))).codexSandbox;
+    expect(await load("workspace")).toBe("workspace");
+    expect(await load("full")).toBeUndefined();
+    expect(await load(true)).toBeUndefined();
+    expect(defaultSettings().codexSandbox).toBeUndefined();
+  });
 });
 
 describe("maxTabs", () => {

@@ -53,6 +53,7 @@ export async function loadSettings(file: string): Promise<Settings> {
       p.maxTabs <= 10
     )
       s.maxTabs = p.maxTabs;
+    if (p.codexSandbox === "workspace") s.codexSandbox = "workspace";
     if (typeof p.showTags === "boolean") s.showTags = p.showTags;
     if (typeof p.showOrphans === "boolean") s.showOrphans = p.showOrphans;
     if (typeof p.handControl === "boolean") s.handControl = p.handControl;
