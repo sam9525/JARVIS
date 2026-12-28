@@ -121,7 +121,9 @@ import { setViewMode } from "../src/renderer/session-screen/view-mode";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 let settingsOnDisk: Settings;
-const setSettings = vi.fn(() => Promise.resolve());
+const setSettings = vi.fn<(s: Settings) => Promise<void>>(() =>
+  Promise.resolve(),
+);
 let statusListener: ((s: WorkspaceStatus[]) => void) | null = null;
 const setVoiceOn = vi.fn();
 let sayListener: ((text: string) => void) | null = null;
@@ -246,8 +248,12 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
+  try {
+    act(() => root.unmount());
+    container.remove();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 const flush = async () => {
@@ -263,6 +269,26 @@ const mount = async () => {
   });
   await flush();
 };
+
+describe("App: installed app hides voice", () => {
+  it("starts no microphone in an installed app, and keeps the saved setting", async () => {
+    vi.stubEnv("DEV", false);
+    captured.heard = null;
+    settingsOnDisk = { ...defaultSettings(), voiceControl: true };
+    await mount();
+    await act(async () => {
+      resolveWorkspaces!([ORCHESTRATOR]);
+    });
+    await flush();
+
+    expect(captured.heard).toBeNull();
+    expect(container.querySelector('[data-testid="voice-toggle"]')).toBeNull();
+    expect(setVoiceOn).not.toHaveBeenCalledWith(true);
+    expect(setSettings.mock.calls.some(([s]) => s.voiceControl === false)).toBe(
+      false,
+    );
+  });
+});
 
 describe("App: voice restored-message race", () => {
   // settings resolve (micOn -> true) before the orchestrator is known — the

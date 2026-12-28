@@ -17,6 +17,7 @@ import {
   pickHue,
 } from "../graph/workspace-color";
 import { useMicDevices } from "../voice/use-mic-devices";
+import { voiceAvailable } from "../voice/voice-available";
 import { DEFAULT_TERMINAL_TOGGLE, DEFAULT_TODO_TOGGLE } from "./key-combo";
 import ReviewPeersSettings from "./ReviewPeersSettings";
 import Segmented from "./Segmented";
@@ -156,7 +157,9 @@ export default function GraphSettingsPanel({
 
   const [page, setPage] = React.useState<Page>("graph");
 
-  const mics = useMicDevices();
+  const voiceOn = voiceAvailable();
+
+  const mics = useMicDevices(voiceOn);
   // deviceId is "" and label is blank until permission has been granted once
   const named = mics.filter((d) => d.deviceId && d.label);
   const savedMic = settings.micDeviceId ?? "";
@@ -173,6 +176,7 @@ export default function GraphSettingsPanel({
   // answers with empty lists — a rejected fetch does the same, there is no
   // error surface here.
   React.useEffect(() => {
+    if (!voiceAvailable()) return;
     void window.jarvis
       .ttsVoices()
       .then(setVoices)
@@ -194,7 +198,10 @@ export default function GraphSettingsPanel({
         .catch(() => setHeads([])),
     [],
   );
-  React.useEffect(refreshHeads, [refreshHeads]);
+  React.useEffect(() => {
+    if (!voiceAvailable()) return;
+    refreshHeads();
+  }, [refreshHeads]);
   const headValue = settings.headModel ?? "";
   // The list arrives a tick after the first render, so the saved name is kept
   // selectable meanwhile — otherwise the dropdown reads "Built-in" for a frame
@@ -435,16 +442,18 @@ export default function GraphSettingsPanel({
             />
           </label>
 
-          <label className="flex items-center justify-between gap-2 py-2 text-ink-muted">
-            Voice control
-            <input
-              type="checkbox"
-              data-testid="voice-control-setting"
-              className="gs-switch"
-              checked={settings.voiceControl}
-              onChange={(e) => onVoiceControl(e.target.checked)}
-            />
-          </label>
+          {voiceOn && (
+            <label className="flex items-center justify-between gap-2 py-2 text-ink-muted">
+              Voice control
+              <input
+                type="checkbox"
+                data-testid="voice-control-setting"
+                className="gs-switch"
+                checked={settings.voiceControl}
+                onChange={(e) => onVoiceControl(e.target.checked)}
+              />
+            </label>
+          )}
 
           <ShortcutRow
             label="Terminal key"
@@ -486,61 +495,65 @@ export default function GraphSettingsPanel({
             />
           </label>
 
-          <label className="flex items-center justify-between gap-2 py-1 text-ink-muted">
-            Microphone
-            <select
-              data-testid="mic-device-setting"
-              className="max-w-[60%] cursor-pointer truncate rounded-md border border-edge bg-abyss py-1 pl-2 pr-6 text-ink focus:border-accent focus:outline-none"
-              value={micValue}
-              onChange={(e) =>
-                set({ micDeviceId: e.target.value || undefined })
-              }
-            >
-              <option value="">Default microphone</option>
-              {named.map((d) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {named.length === 0 && (
-            <div className="pb-2 text-[11.5px] text-ink-dim">
-              Device names appear after you allow the microphone once.
-            </div>
-          )}
+          {voiceOn && (
+            <>
+              <label className="flex items-center justify-between gap-2 py-1 text-ink-muted">
+                Microphone
+                <select
+                  data-testid="mic-device-setting"
+                  className="max-w-[60%] cursor-pointer truncate rounded-md border border-edge bg-abyss py-1 pl-2 pr-6 text-ink focus:border-accent focus:outline-none"
+                  value={micValue}
+                  onChange={(e) =>
+                    set({ micDeviceId: e.target.value || undefined })
+                  }
+                >
+                  <option value="">Default microphone</option>
+                  {named.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {named.length === 0 && (
+                <div className="pb-2 text-[11.5px] text-ink-dim">
+                  Device names appear after you allow the microphone once.
+                </div>
+              )}
 
-          <label className="flex items-center justify-between gap-2 py-1 text-ink-muted">
-            Head
-            <select
-              data-testid="head-model-setting"
-              className="max-w-[60%] cursor-pointer truncate rounded-md border border-edge bg-abyss py-1 pl-2 pr-6 text-ink focus:border-accent focus:outline-none"
-              value={headValue}
-              onChange={(e) => setHead(e.target.value || undefined)}
-            >
-              <option value="">Built-in helmet</option>
-              {headOptions.map((h) => (
-                <option key={h} value={h}>
-                  {h.replace(/\.glb$/i, "")}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            data-testid="head-model-upload"
-            className="mb-1 w-full cursor-pointer rounded-md bg-edge py-1.5 text-ink transition-colors hover:bg-edge/80"
-            title="Add a .glb head model"
-            onClick={uploadHead}
-          >
-            Upload a .glb head
-          </button>
-          {(uploadError ?? headError) && (
-            <div
-              data-testid="head-model-error"
-              className="pb-2 text-[11.5px] text-ink-dim"
-            >
-              {uploadError ?? headError}
-            </div>
+              <label className="flex items-center justify-between gap-2 py-1 text-ink-muted">
+                Head
+                <select
+                  data-testid="head-model-setting"
+                  className="max-w-[60%] cursor-pointer truncate rounded-md border border-edge bg-abyss py-1 pl-2 pr-6 text-ink focus:border-accent focus:outline-none"
+                  value={headValue}
+                  onChange={(e) => setHead(e.target.value || undefined)}
+                >
+                  <option value="">Built-in helmet</option>
+                  {headOptions.map((h) => (
+                    <option key={h} value={h}>
+                      {h.replace(/\.glb$/i, "")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                data-testid="head-model-upload"
+                className="mb-1 w-full cursor-pointer rounded-md bg-edge py-1.5 text-ink transition-colors hover:bg-edge/80"
+                title="Add a .glb head model"
+                onClick={uploadHead}
+              >
+                Upload a .glb head
+              </button>
+              {(uploadError ?? headError) && (
+                <div
+                  data-testid="head-model-error"
+                  className="pb-2 text-[11.5px] text-ink-dim"
+                >
+                  {uploadError ?? headError}
+                </div>
+              )}
+            </>
           )}
 
           <div className="flex items-center justify-between gap-2 border-t border-edge py-2 text-ink-muted">
@@ -600,108 +613,114 @@ export default function GraphSettingsPanel({
             on. Build peers keep full access.
           </div>
 
-          <label className="flex items-center justify-between gap-2 py-2 text-ink-muted">
-            Colour head
-            <input
-              type="checkbox"
-              data-testid="head-colour-setting"
-              className="gs-switch"
-              disabled={headColoured === false}
-              checked={(settings.headColor ?? false) && headColoured !== false}
-              onChange={(e) =>
-                set({ headColor: e.target.checked || undefined })
-              }
-            />
-          </label>
-          {headColoured === false && (
-            <div className="pb-2 text-[11.5px] text-ink-dim">
-              This model carries no colours of its own. Only the wireframe can
-              draw it.
-            </div>
-          )}
+          {voiceOn && (
+            <>
+              <label className="flex items-center justify-between gap-2 py-2 text-ink-muted">
+                Colour head
+                <input
+                  type="checkbox"
+                  data-testid="head-colour-setting"
+                  className="gs-switch"
+                  disabled={headColoured === false}
+                  checked={
+                    (settings.headColor ?? false) && headColoured !== false
+                  }
+                  onChange={(e) =>
+                    set({ headColor: e.target.checked || undefined })
+                  }
+                />
+              </label>
+              {headColoured === false && (
+                <div className="pb-2 text-[11.5px] text-ink-dim">
+                  This model carries no colours of its own. Only the wireframe
+                  can draw it.
+                </div>
+              )}
 
-          <label className="flex items-center justify-between gap-2 py-2 text-ink-muted">
-            Mouth moves
-            <input
-              type="checkbox"
-              data-testid="head-mouth-setting"
-              className="gs-switch"
-              disabled={rigKind === "none"}
-              checked={(mouthOn ?? false) && rigKind !== "none"}
-              onChange={(e) => set({ headMouth: e.target.checked })}
-            />
-          </label>
-          {rigKind === "none" && (
-            <div className="pb-2 text-[11.5px] text-ink-dim">
-              This model has no mouth. Pick one to give it a region to open.
-            </div>
-          )}
-          <button
-            data-testid="mouth-pick-open"
-            className="mb-1 w-full cursor-pointer rounded-md bg-edge py-1.5 text-ink transition-colors hover:bg-edge/80"
-            title="Mark where this model's mouth is"
-            onClick={onPickMouth}
-          >
-            Pick the mouth…
-          </button>
-
-          <details className="border-t border-edge py-2">
-            <summary className="mb-1.5 cursor-pointer font-semibold">
-              Cloud voice
-            </summary>
-            {voices.length === 0 && models.length === 0 && (
-              <div className="pb-1.5 text-[11.5px] text-ink-dim">
-                Empty — set ELEVENLABS_API_KEY in .env. The key also needs the
-                voices_read and models_read permissions.
-              </div>
-            )}
-            <label className="flex items-center justify-between gap-2 py-1 text-ink-muted">
-              Voice
-              <select
-                data-testid="tts-voice-setting"
-                className="max-w-[60%] cursor-pointer truncate rounded-md border border-edge bg-abyss py-1 pl-2 pr-6 text-ink focus:border-accent focus:outline-none"
-                value={settings.ttsVoiceId ?? ""}
-                onChange={(e) =>
-                  set({ ttsVoiceId: e.target.value || undefined })
-                }
+              <label className="flex items-center justify-between gap-2 py-2 text-ink-muted">
+                Mouth moves
+                <input
+                  type="checkbox"
+                  data-testid="head-mouth-setting"
+                  className="gs-switch"
+                  disabled={rigKind === "none"}
+                  checked={(mouthOn ?? false) && rigKind !== "none"}
+                  onChange={(e) => set({ headMouth: e.target.checked })}
+                />
+              </label>
+              {rigKind === "none" && (
+                <div className="pb-2 text-[11.5px] text-ink-dim">
+                  This model has no mouth. Pick one to give it a region to open.
+                </div>
+              )}
+              <button
+                data-testid="mouth-pick-open"
+                className="mb-1 w-full cursor-pointer rounded-md bg-edge py-1.5 text-ink transition-colors hover:bg-edge/80"
+                title="Mark where this model's mouth is"
+                onClick={onPickMouth}
               >
-                <option value="">None — use the local voice</option>
-                {mine.length > 0 && (
-                  <optgroup label="My voices">
-                    {mine.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
+                Pick the mouth…
+              </button>
+
+              <details className="border-t border-edge py-2">
+                <summary className="mb-1.5 cursor-pointer font-semibold">
+                  Cloud voice
+                </summary>
+                {voices.length === 0 && models.length === 0 && (
+                  <div className="pb-1.5 text-[11.5px] text-ink-dim">
+                    Empty — set ELEVENLABS_API_KEY in .env. The key also needs
+                    the voices_read and models_read permissions.
+                  </div>
+                )}
+                <label className="flex items-center justify-between gap-2 py-1 text-ink-muted">
+                  Voice
+                  <select
+                    data-testid="tts-voice-setting"
+                    className="max-w-[60%] cursor-pointer truncate rounded-md border border-edge bg-abyss py-1 pl-2 pr-6 text-ink focus:border-accent focus:outline-none"
+                    value={settings.ttsVoiceId ?? ""}
+                    onChange={(e) =>
+                      set({ ttsVoiceId: e.target.value || undefined })
+                    }
+                  >
+                    <option value="">None — use the local voice</option>
+                    {mine.length > 0 && (
+                      <optgroup label="My voices">
+                        {mine.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {premade.length > 0 && (
+                      <optgroup label="ElevenLabs & library">
+                        {premade.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </label>
+                <label className="flex items-center justify-between gap-2 py-1 text-ink-muted">
+                  Model
+                  <select
+                    data-testid="tts-model-setting"
+                    className="max-w-[60%] cursor-pointer truncate rounded-md border border-edge bg-abyss py-1 pl-2 pr-6 text-ink focus:border-accent focus:outline-none"
+                    value={settings.ttsModelId ?? ""}
+                    onChange={(e) => set({ ttsModelId: e.target.value })}
+                  >
+                    {models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
                       </option>
                     ))}
-                  </optgroup>
-                )}
-                {premade.length > 0 && (
-                  <optgroup label="ElevenLabs & library">
-                    {premade.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </label>
-            <label className="flex items-center justify-between gap-2 py-1 text-ink-muted">
-              Model
-              <select
-                data-testid="tts-model-setting"
-                className="max-w-[60%] cursor-pointer truncate rounded-md border border-edge bg-abyss py-1 pl-2 pr-6 text-ink focus:border-accent focus:outline-none"
-                value={settings.ttsModelId ?? ""}
-                onChange={(e) => set({ ttsModelId: e.target.value })}
-              >
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </details>
+                  </select>
+                </label>
+              </details>
+            </>
+          )}
         </>
       )}
     </div>
