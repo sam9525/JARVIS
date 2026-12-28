@@ -29,6 +29,14 @@ const config: ForgeConfig = {
   // node-pty (the only native dep) is N-API with shipped prebuilds — rebuild
   // nothing; node-gyp would need a Windows SDK this machine doesn't have.
   rebuildConfig: { onlyModules: [] },
+  hooks: {
+    // A terminal inside a JARVIS started with `npm start` passes on
+    // NODE_ENV=development, and Vite then builds a development renderer.
+    // Forge runs this hook before the Vite plugin's own.
+    prePackage: async () => {
+      process.env.NODE_ENV = "production";
+    },
+  },
   makers: [
     new MakerSquirrel({
       setupIcon: "assets/icon.ico",
