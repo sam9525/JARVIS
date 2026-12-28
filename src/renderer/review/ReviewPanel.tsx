@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
+import type { AskPrompt } from "../../main/ask-mapper";
 import type { ReviewResult, UnreadFile } from "../../shared/review";
 import { renderNote } from "../preview/markdown";
+import type { ReplyResult } from "../ui/AskPanel";
 import { LBL_DIM } from "../ui/hud";
+import { inlineHtml } from "../ui/inline-html";
+import ReviewAnswer from "./ReviewAnswer";
 import ReviewGraph from "./ReviewGraph";
 import { reviewHeadline, reviewSubline } from "./review-text";
 
@@ -32,9 +36,16 @@ function hubLine(h: { id: string; unread: number }): string {
 export default function ReviewPanel({
   sessionKey,
   onOpenFile,
+  gate,
+  waiting,
 }: {
   sessionKey: string;
   onOpenFile(path: string): void;
+  gate?: {
+    prompt: AskPrompt;
+    onAnswer(writes: string[]): Promise<boolean | ReplyResult>;
+  };
+  waiting?: boolean;
 }): React.ReactElement {
   const [loaded, setLoaded] = useState<{
     key: string;
@@ -92,9 +103,10 @@ export default function ReviewPanel({
   const result = loaded?.key === sessionKey ? loaded.result : null;
   const review = result?.ok ? result.review : null;
   const checks = review?.checks ?? "";
+  const gateQuestion = gate?.prompt.questions[0]?.question ?? "";
 
   useEffect(() => {
-    if (!checks.trim()) return;
+    if (gate || !checks.trim()) return;
     let cancelled = false;
     renderNote(checks, NOTE_DEPS)
       .then((html) => {
@@ -104,7 +116,12 @@ export default function ReviewPanel({
     return () => {
       cancelled = true;
     };
-  }, [checks]);
+  }, [gate, checks]);
+
+  const gateChecksHtml = useMemo(
+    () => (gate && gateQuestion.trim() ? inlineHtml(gateQuestion) : ""),
+    [gate, gateQuestion],
+  );
 
   const deleted = useMemo(
     () =>
@@ -118,18 +135,67 @@ export default function ReviewPanel({
     [review],
   );
 
+  const checksHtml = gate
+    ? gateChecksHtml
+    : rendered.checks === checks
+      ? rendered.html
+      : "";
+  const hasChecks = gate
+    ? Boolean(gateQuestion.trim())
+    : Boolean(checks.trim());
+
+  const checksSection = (
+    <section className="px-3 py-3">
+      <h3 className={`${LBL_DIM} mb-2`}>Check by hand</h3>
+      {hasChecks ? (
+        <div
+          className="preview-body text-[12.5px] leading-relaxed text-ink"
+          dangerouslySetInnerHTML={{ __html: checksHtml }}
+        />
+      ) : (
+        <p className="text-[12px] text-ink-muted">No checks were listed.</p>
+      )}
+    </section>
+  );
+
+  const footer = gate ? (
+    <ReviewAnswer
+      key={`${gate.prompt.sessionKey}:${gate.prompt.ts}`}
+      prompt={gate.prompt}
+      onAnswer={gate.onAnswer}
+    />
+  ) : (
+    <div className="border-t border-edge px-4 py-3 text-[12px] text-ink-muted">
+      {waiting ? "Waits for the open question" : "Answer in the terminal"}
+    </div>
+  );
+
   if (!result) {
     return (
-      <div className="flex h-full items-center justify-center bg-panel p-4 text-[12.5px] text-ink-muted">
-        Loading…
+      <div className="flex h-full min-h-0 flex-col bg-panel text-ink">
+        {gate ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="p-4 text-[12.5px] text-ink-muted">Loading…</div>
+            {checksSection}
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 items-center justify-center p-4 text-[12.5px] text-ink-muted">
+            Loading…
+          </div>
+        )}
+        {footer}
       </div>
     );
   }
 
   if (!result.ok) {
     return (
-      <div className="h-full overflow-y-auto bg-panel p-4 text-[12.5px] text-ink-muted">
-        {result.error}
+      <div className="flex h-full min-h-0 flex-col bg-panel text-ink">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="p-4 text-[12.5px] text-ink-muted">{result.error}</div>
+          {gate && checksSection}
+        </div>
+        {footer}
       </div>
     );
   }
@@ -200,23 +266,11 @@ export default function ReviewPanel({
             </section>
           )}
 
-          <section className="px-3 py-3">
-            <h3 className={`${LBL_DIM} mb-2`}>Check by hand</h3>
-            {r.checks.trim() ? (
-              <div
-                className="preview-body text-[12.5px] leading-relaxed text-ink"
-                dangerouslySetInnerHTML={{
-                  __html: rendered.checks === checks ? rendered.html : "",
-                }}
-              />
-            ) : (
-              <p className="text-[12px] text-ink-muted">
-                No checks were listed.
-              </p>
-            )}
-          </section>
+          {checksSection}
         </div>
       </div>
+
+      {footer}
     </div>
   );
 }

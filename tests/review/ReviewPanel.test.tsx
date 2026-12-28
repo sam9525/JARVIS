@@ -3,6 +3,8 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AskPrompt } from "../../src/main/ask-mapper";
+import type { ReplyResult } from "../../src/renderer/ui/AskPanel";
 import type { Review, ReviewResult } from "../../src/shared/review";
 import type { Pipeline } from "../../src/shared/types";
 
@@ -72,6 +74,36 @@ const makePipeline = (over: Partial<Pipeline> = {}): Pipeline => ({
   ts: 100,
   ...over,
 });
+
+const makeGatePrompt = (over: Partial<AskPrompt> = {}): AskPrompt => ({
+  workspaceId: "repo",
+  sessionKey: "repo#1",
+  sessionId: "s1",
+  ts: 100,
+  questions: [
+    {
+      question: "Open <Panel>\nPress Review",
+      header: "Manual check",
+      multiSelect: false,
+      options: [
+        { label: "Checked, merge", description: "" },
+        { label: "Merge, check later", description: "" },
+      ],
+    },
+  ],
+  ...over,
+});
+
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set;
+  act(() => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
 
 let root: Root;
 let container: HTMLDivElement;
@@ -392,5 +424,167 @@ describe("ReviewPanel", () => {
     });
     await renderPanel();
     expect(container.querySelector('[data-testid="mock-graph"]')).toBeNull();
+  });
+
+  it("shows the gate checks and answer bar while loading, on error, and when loaded", async () => {
+    const onAnswer = vi.fn(async (): Promise<boolean | ReplyResult> => true);
+    const gate = { prompt: makeGatePrompt(), onAnswer };
+
+    // Loading state
+    const pending = deferred<ReviewResult>();
+    jarvis.getReview.mockReturnValueOnce(pending.promise);
+    await act(async () => {
+      root.render(
+        <ReviewPanel sessionKey="repo#1" onOpenFile={vi.fn()} gate={gate} />,
+      );
+    });
+    expect(container.textContent).toContain("Open <Panel>");
+    expect(container.textContent).toContain("Press Review");
+    expect(
+      container.querySelector('[data-testid="review-option-0"]'),
+    ).not.toBeNull();
+
+    // Error state
+    pending.resolve({ ok: false, error: "git failed" });
+    await flush();
+    expect(container.textContent).toContain("git failed");
+    expect(container.textContent).toContain("Open <Panel>");
+    expect(container.textContent).toContain("Press Review");
+    expect(
+      container.querySelector('[data-testid="review-option-0"]'),
+    ).not.toBeNull();
+
+    // Loaded state
+    jarvis.getReview.mockResolvedValueOnce({
+      ok: true,
+      review: makeReview({ checks: "- Fallback check from review" }),
+    });
+    await act(async () => {
+      root.render(
+        <ReviewPanel sessionKey="repo#2" onOpenFile={vi.fn()} gate={gate} />,
+      );
+    });
+    await flush();
+    expect(container.textContent).toContain("Open <Panel>");
+    expect(container.textContent).toContain("Press Review");
+    expect(
+      container.querySelector('[data-testid="review-option-0"]'),
+    ).not.toBeNull();
+  });
+
+  it("renders gate checks with escaped HTML and line breaks instead of review.checks", async () => {
+    const onAnswer = vi.fn(async (): Promise<boolean | ReplyResult> => true);
+    const gate = { prompt: makeGatePrompt(), onAnswer };
+    jarvis.getReview.mockResolvedValueOnce({
+      ok: true,
+      review: makeReview({ checks: "- Old check from getReview" }),
+    });
+
+    await act(async () => {
+      root.render(
+        <ReviewPanel sessionKey="repo#1" onOpenFile={vi.fn()} gate={gate} />,
+      );
+    });
+    await flush();
+
+    const body = container.querySelector(".preview-body");
+    expect(body).not.toBeNull();
+    expect(body?.textContent).toContain("<Panel>");
+    expect(body?.querySelectorAll("br")).toHaveLength(1);
+    expect(container.textContent).not.toContain("Old check from getReview");
+  });
+
+  it("resets the answer bar when the same session gets a gate with a new ts", async () => {
+    const onAnswer = vi.fn(async (): Promise<boolean | ReplyResult> => true);
+    const firstGate = { prompt: makeGatePrompt({ ts: 100 }), onAnswer };
+
+    await act(async () => {
+      root.render(
+        <ReviewPanel
+          sessionKey="repo#1"
+          onOpenFile={vi.fn()}
+          gate={firstGate}
+        />,
+      );
+    });
+    await flush();
+
+    const note = container.querySelector(
+      '[data-testid="review-note"]',
+    ) as HTMLInputElement;
+    setInputValue(note, "needs work");
+    await act(async () => {
+      (
+        container.querySelector(
+          '[data-testid="review-send-back"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    await flush();
+    expect(
+      (
+        container.querySelector(
+          '[data-testid="review-option-0"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+
+    const nextGate = { prompt: makeGatePrompt({ ts: 200 }), onAnswer };
+    await act(async () => {
+      root.render(
+        <ReviewPanel
+          sessionKey="repo#1"
+          onOpenFile={vi.fn()}
+          gate={nextGate}
+        />,
+      );
+    });
+    await flush();
+
+    expect(
+      (
+        container.querySelector(
+          '[data-testid="review-option-0"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+    expect(
+      (
+        container.querySelector(
+          '[data-testid="review-note"]',
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("");
+  });
+
+  it("shows fallback footer and review.checks when no gate is passed", async () => {
+    jarvis.getReview.mockResolvedValueOnce({
+      ok: true,
+      review: makeReview({ checks: "- Check from review" }),
+    });
+    await act(async () => {
+      root.render(<ReviewPanel sessionKey="repo#1" onOpenFile={vi.fn()} />);
+    });
+    await flush();
+
+    expect(
+      container.querySelector('[data-testid="review-option-0"]'),
+    ).toBeNull();
+    expect(container.textContent).toContain("Answer in the terminal");
+    expect(container.textContent).toContain("Check from review");
+
+    await act(async () => {
+      root.render(
+        <ReviewPanel sessionKey="repo#1" onOpenFile={vi.fn()} waiting />,
+      );
+    });
+    await flush();
+
+    expect(
+      container.querySelector('[data-testid="review-option-0"]'),
+    ).toBeNull();
+    expect(container.textContent).toContain("Waits for the open question");
+    expect(container.textContent).not.toContain("Answer in the terminal");
+    expect(container.textContent).toContain("Check from review");
   });
 });
