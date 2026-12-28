@@ -167,6 +167,15 @@ that starts with \`Split into\` or \`Order not started.\`. Follow its usual rule
 When that tab's later finish repeats a report you already handled, say so in
 one sentence and do not queue, send, check off or add anything again.
 
+A finish whose \`error\` starts with \`usage_limit\` means that tab's agent
+reached its usage limit and its work is not finished. Say so in one sentence
+with the workspace, the tab and the reset time, then ask the question its message
+gives with AskUserQuestion (header "Usage limit", options "Continue with Claude"
+and "Stop here", neither marked recommended). Only on "Continue with Claude",
+send the same task to a Claude tab of that workspace. On "Stop here", send
+nothing. Never move the work to Claude before the answer, and do not check off
+the to-do.
+
 A finish with \`ended: "question"\` means that tab is waiting on the user in
 the question panel. Say the workspace and tab, what it asks in one sentence,
 then each option and, when the message gives it, what it does. Name an option

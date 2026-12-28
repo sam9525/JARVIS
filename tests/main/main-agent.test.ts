@@ -568,6 +568,13 @@ describe("AGENT_GUIDE Finish summary", () => {
     expect(AGENT_GUIDE).toContain("Follow Finish summary below.");
   });
 
+  it("tells the agent to ask before Claude takes over at a usage limit", () => {
+    const flat = AGENT_GUIDE.replace(/\s+/g, " ");
+    expect(flat).toContain("starts with `usage_limit`");
+    expect(flat).toContain("Continue with Claude");
+    expect(flat).toContain("Stop here");
+  });
+
   it("tells the agent how to treat a still-running finish", () => {
     const flat = AGENT_GUIDE.replace(/\s+/g, " ");
     expect(flat).toContain(

@@ -179,13 +179,24 @@ describe("pipeline rules file text", () => {
       expect(step).toContain(text);
   });
 
+  it("asks before Claude takes over at a usage limit", () => {
+    for (const text of [
+      'header "Usage limit"',
+      '"Continue with Claude"',
+      '"Stop here"',
+      "ask one question that names both",
+      "never on a usage limit",
+    ])
+      expect(rules).toContain(text);
+  });
+
   // A reminder, not a guarantee: when this hash changes, raise the version line
   // in src/hook/pipeline-rules.md too, or installed copies keep the old rules.
   it("pins the rules version to the rules text", () => {
     const hash = createHash("sha256").update(raw).digest("hex");
     expect({ version: rulesVersion(raw), hash }).toEqual({
-      version: 12,
-      hash: "0d6ef9fa4bad56e6185595f8b12d5042a91d6224ff7045770960efec62117109",
+      version: 13,
+      hash: "e8338ff62fded2db4a1fe496447f6297a18f1e45871a1ff4541442aafadf394c",
     });
   });
 });

@@ -1,4 +1,4 @@
-<!-- jarvis-rules-version: 12 -->
+<!-- jarvis-rules-version: 13 -->
 
 # JARVIS pipeline
 
@@ -99,16 +99,17 @@ line. The specs are built in other tabs, so your plan ends here.
    task's full text copied verbatim from the plan, told to follow its steps
    in order; peer_wait with timeout_seconds 1800 (wait once more on a
    timeout). If the build peer ends failed or still times out after the
-   second wait, peer_close it and give the task to a Claude implementer. Run
-   the task review on git diff HEAD...<branch> exactly as for a Claude
-   implementer. Fix a small finding yourself on your branch after merging the
-   peer's branch with git merge --ff-only <branch>, else git merge --no-ff
-   <branch>. For a larger fix, first merge the first peer's branch and
-   peer_close it, then open a new build peer (it then starts from your HEAD,
-   which includes that work). peer_close the peer once it is merged. If
-   peer_open is refused (missing CLI), say so in one line and give the task
-   to a Claude implementer instead. If it is refused for trust, follow its
-   refusal, and give the task to a Claude implementer only on "Don't trust".
+   second wait, peer_close it and give the task to a Claude implementer, but
+   never on a usage limit: follow Usage limit below. Run the task review on
+   git diff HEAD...<branch> exactly as for a Claude implementer. Fix a small
+   finding yourself on your branch after merging the peer's branch with git
+   merge --ff-only <branch>, else git merge --no-ff <branch>. For a larger
+   fix, first merge the first peer's branch and peer_close it, then open a
+   new build peer (it then starts from your HEAD, which includes that work).
+   peer_close the peer once it is merged. If peer_open is refused (missing
+   CLI), say so in one line and give the task to a Claude implementer
+   instead. If it is refused for trust, follow its refusal, and give the task
+   to a Claude implementer only on "Don't trust".
    Unmarked tasks go to Claude implementers as usual.
    Dispatch the final whole-branch review with model opus, even though the
    skill asks for the most capable available model.
@@ -187,6 +188,27 @@ line. The specs are built in other tabs, so your plan ends here.
    uncommitted edits in the main folder touch the same files, then git's
    reason in one line.
 
+## Usage limit
+
+When a peer_wait result has an error that starts with usage_limit, peer_close
+that peer, do not wait on it again, and ask me before anything else:
+AskUserQuestion, header "Usage limit", the question from the result's message,
+options "Continue with Claude" and "Stop here", neither marked recommended.
+When the waits of one step return limits for both agents, ask one question that
+names both, with both reset times. Never give the work to Claude before I
+answer.
+
+- "Continue with Claude": a review goes on with the other reviewers' answers. A
+  build task goes to a Claude implementer; first review the commits on the
+  peer's branch, if any, and merge them when they pass.
+- "Stop here": peer_close every open peer and end your turn with the step you
+  stopped at, what is done, and when the limit resets.
+- Typed feedback is followed as written.
+
+My answer holds for that agent until its reset time, or for the rest of this
+session when the time is unknown: do not open that agent again and do not ask
+again until then.
+
 ## Review
 
 For the spec, and again for the plan:
@@ -217,12 +239,12 @@ With no findings, answer only: No findings.
    in that order (no "Open both" question is needed), each sent the Reviewer
    prompt with the absolute path. Call every peer_wait in the same turn with
    timeout_seconds 600; if one times out, wait once more, then peer_close it
-   and report it timed out. peer_close every peer that opened. If a peer is
-   refused (missing CLI), say so in one line. If a peer is refused for trust,
-   ask me its Trust question right away, before any peer_wait (once for all
-   such peers); on "Trust" call peer_trust and open it again, on "Don't trust"
-   go on without it. Skip the review and go on to the gate only if no peer
-   opened.
+   and report it timed out. On a usage limit, follow Usage limit above.
+   peer_close every peer that opened. If a peer is refused (missing CLI), say
+   so in one line. If a peer is refused for trust, ask me its Trust question
+   right away, before any peer_wait (once for all such peers); on "Trust" call
+   peer_trust and open it again, on "Don't trust" go on without it. Skip the
+   review and go on to the gate only if no peer opened.
 2. Check: open the code each finding points at and decide whether it holds.
    Drop the wrong ones and list them in your message, one line each with the
    reason. Start from each finding's Evidence lines; check a finding with
@@ -243,8 +265,9 @@ With no findings, answer only: No findings.
    line per finding: Finding <n>: Fix | Optional | Skip - <reason>. Evidence:
    "<quoted line>" (<file>:<line>), or: none (missing from <file>). peer_wait
    both with timeout_seconds 600 (once more on a timeout), then peer_close
-   both. A helper that is refused or times out leaves your own verdict; say so
-   in one line. When nothing is unsure, skip this step.
+   both. On a usage limit, follow Usage limit above. A helper that is refused
+   or times out leaves your own verdict; say so in one line. When nothing is
+   unsure, skip this step.
 5. Verdicts: give every finding left Fix, Optional or Skip, one plain-words
    reason, and who checked it (checked: session, or claude: Fix /
    antigravity: Skip when the helpers disagree; then show both and let me
