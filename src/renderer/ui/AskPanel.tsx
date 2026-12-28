@@ -1,5 +1,4 @@
 ﻿import React, { useRef, useState } from "react";
-import { Marked } from "marked";
 import type { AskPrompt } from "../../main/ask-mapper";
 import { LBL_CY, LBL_DIM } from "./hud";
 import { docKindOf, type DocKind } from "./ask-doc";
@@ -12,6 +11,7 @@ import {
   isReviewHeader,
 } from "../../shared/review-header";
 import { restoredReply } from "./restored-reply";
+import { inlineHtml } from "./inline-html";
 
 /** What became of a plain-text reply: written, refused for a draft in the
  *  composer, nowhere to write it, or written without a confirmed Enter. */
@@ -121,27 +121,6 @@ export function pickAsk(
     if (shown) return shown;
   }
   return [...asks.values()].sort((a, b) => a.ts - b.ts)[0];
-}
-
-// raw HTML in a question is shown as text, never parsed into the panel
-const inlineMarked = new Marked({
-  async: false,
-  renderer: {
-    html: ({ text }) =>
-      text
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;"),
-  },
-});
-
-// inline markdown only (bold, code, links); a newline becomes a line break
-function inlineHtml(text: string): string {
-  return text
-    .split("\n")
-    .map((line) => inlineMarked.parseInline(line) as string)
-    .join("<br>");
 }
 
 // Claude Code appends this itself, and it needs typed prose rather than a
