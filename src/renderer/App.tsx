@@ -175,6 +175,7 @@ import {
   type Spoken,
 } from "./voice/speak";
 import VoiceToggle from "./voice/VoiceToggle";
+import { voiceAvailable } from "./voice/voice-available";
 import { whenQuiet } from "./voice/when-quiet";
 import { askLine } from "./voice/ask-line";
 import type { Graph3DHandle } from "./graph/Graph3D";
@@ -1583,7 +1584,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (settingsReady && settings.voiceControl) setMicOn(true);
+    if (settingsReady && settings.voiceControl && voiceAvailable())
+      setMicOn(true);
   }, [settingsReady]);
 
   // A new head answers all three of these itself, but only once it loads.
@@ -2233,12 +2235,14 @@ export default function App() {
         onToggle={() => setHandControl(!cameraOn)}
         onRearm={hands.rearm}
       />
-      <VoiceToggle
-        micOn={micOn}
-        capturing={voice.capturing}
-        error={voice.error}
-        onToggle={() => setVoiceControl(!micOn)}
-      />
+      {voiceAvailable() && (
+        <VoiceToggle
+          micOn={micOn}
+          capturing={voice.capturing}
+          error={voice.error}
+          onToggle={() => setVoiceControl(!micOn)}
+        />
+      )}
       <TodoToggle
         open={showTodos}
         waiting={proposals.length}

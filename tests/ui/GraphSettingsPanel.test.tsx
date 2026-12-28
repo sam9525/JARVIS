@@ -12,8 +12,9 @@ import type { Settings } from "../../src/shared/types";
 // calls that only run inside React's render loop, so a bare function call
 // (no fiber, no dispatcher) throws. useMicDevices still needs a mock — jsdom
 // has no navigator.mediaDevices for it to call.
+const useMicDevices = vi.hoisted(() => vi.fn(() => []));
 vi.mock("../../src/renderer/voice/use-mic-devices", () => ({
-  useMicDevices: () => [],
+  useMicDevices,
 }));
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,6 +44,7 @@ const clearNotesDir = vi.fn();
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
+  useMicDevices.mockClear();
   ttsVoices.mockReset().mockResolvedValue([]);
   ttsModels.mockReset().mockResolvedValue([]);
   listHeadModels.mockReset().mockResolvedValue([]);
@@ -57,9 +59,13 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
-  await flush();
-  act(() => root.unmount());
-  container.remove();
+  try {
+    await flush();
+    act(() => root.unmount());
+    container.remove();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 // lets pending .then()/.catch() microtasks from the panel's effects settle
@@ -927,5 +933,61 @@ describe("GraphSettingsPanel max tabs", () => {
     changeRange(field(), 11);
     changeRange(field(), 0);
     expect(calls.settings).toHaveLength(0);
+  });
+});
+
+describe("GraphSettingsPanel: installed app hides voice", () => {
+  it("hides the voice and head settings in an installed app", async () => {
+    vi.stubEnv("DEV", false);
+    render({}, "none", "bad", false);
+    senses();
+    await flush();
+
+    for (const id of [
+      "voice-control-setting",
+      "mic-device-setting",
+      "head-model-setting",
+      "head-model-upload",
+      "head-colour-setting",
+      "head-mouth-setting",
+      "mouth-pick-open",
+      "tts-voice-setting",
+      "tts-model-setting",
+      "head-model-error",
+    ]) {
+      expect(container.querySelector(`[data-testid="${id}"]`)).toBeNull();
+    }
+
+    for (const text of [
+      "Cloud voice",
+      "Device names appear",
+      "carries no colours",
+      "has no mouth",
+    ]) {
+      expect(container.textContent).not.toContain(text);
+    }
+
+    for (const id of [
+      "hand-control-setting",
+      "terminal-key-chip",
+      "todo-key-chip",
+      "max-tabs-setting",
+      "notes-dir-path",
+      "codex-sandbox-setting",
+    ]) {
+      expect(container.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
+    }
+  });
+
+  it("loads no voice data in an installed app", async () => {
+    vi.stubEnv("DEV", false);
+    render();
+    senses();
+    await flush();
+
+    expect(ttsVoices).not.toHaveBeenCalled();
+    expect(ttsModels).not.toHaveBeenCalled();
+    expect(listHeadModels).not.toHaveBeenCalled();
+    expect(useMicDevices).toHaveBeenCalledWith(false);
   });
 });
