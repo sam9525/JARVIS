@@ -57,6 +57,19 @@ describe("antigravityArgs", () => {
     ]);
   });
 
+  it("passes the log file", () => {
+    const args = antigravityArgs({
+      resume: false,
+      hooksRoot: "R",
+      logFile: "L",
+    });
+    const at = args.indexOf("--log-file");
+    expect(args.slice(at, at + 3)).toEqual(["--log-file", "L", "--settings"]);
+    expect(antigravityArgs({ resume: false, hooksRoot: "R" })).not.toContain(
+      "--log-file",
+    );
+  });
+
   it("a read-only launch runs in plan mode", () => {
     const args = antigravityArgs({
       resume: false,

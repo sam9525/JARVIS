@@ -53,8 +53,9 @@ export function antigravityArgs(opts: {
   readOnly?: boolean;
   model?: string;
   workspaceRoot?: string;
+  logFile?: string;
 }): string[] {
-  const { resume, hooksRoot, readOnly, model, workspaceRoot } = opts;
+  const { resume, hooksRoot, readOnly, model, workspaceRoot, logFile } = opts;
   return [
     ...(readOnly ? ["--mode", "plan"] : ["--dangerously-skip-permissions"]),
     // only a review peer carries a chosen model; every other launch arrives
@@ -65,6 +66,7 @@ export function antigravityArgs(opts: {
     // plan mode asks before reading outside the workspace, and a review peer
     // sits in a worktree while its prompt names files in the main folder
     ...(readOnly && workspaceRoot ? ["--add-dir", workspaceRoot] : []),
+    ...(logFile ? ["--log-file", logFile] : []),
     "--settings",
     JSON.stringify({ notifications: true }),
     ...(typeof resume === "string" && isSessionId(resume)

@@ -7,6 +7,7 @@ import {
 } from "./antigravity-hooks";
 import { filePathOf } from "./hook-path";
 import { parseShellCommand } from "./shell-reads";
+import { antigravityLimit } from "./usage-limit-text";
 
 const PASSED_FIELDS = [
   "cwd",
@@ -63,7 +64,7 @@ function normalizeStop(
     return [
       payload({
         hook_event_name: "StopFailure",
-        error: error || String(reason),
+        error: antigravityLimit(error, new Date()) ?? (error || String(reason)),
       }),
     ];
   const message = raw.lastAssistantMessage;
@@ -165,7 +166,9 @@ export function createAntigravityAdapter(deps: {
       resume: true,
     },
     // agy.exe is a real program, spawned directly so no shell parses the --settings JSON.
-    command: async ({ resume, hooksRoot, readOnly, model, workspaceRoot }) => {
+    command: async (opts) => {
+      const { resume, hooksRoot, readOnly, model, workspaceRoot, logFile } =
+        opts;
       const file = await deps.locate();
       if (file === null) return null;
       return {
@@ -176,6 +179,7 @@ export function createAntigravityAdapter(deps: {
           readOnly,
           model,
           workspaceRoot,
+          logFile,
         }),
       };
     },
