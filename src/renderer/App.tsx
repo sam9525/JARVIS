@@ -1603,13 +1603,17 @@ export default function App() {
       setShowHome(true);
     } else {
       setShowHome(false);
-      openWorkspace(ws);
+      // reopening the project on screen would close its preview
+      if (showHome || active?.id !== ws.id) openWorkspace(ws);
     }
-    if (shownTabs(owner, home).tabs.some((t) => t.key === key)) {
+    const target = shownTabs(owner, home).tabs.find((t) => t.key === key);
+    if (target) {
       setSelectedTabs((m) => new Map(m).set(owner.id, { key, seen: true }));
     }
     // brings the clicked tab's question to the front of the floating panel
-    if (asks.has(key)) setShownKey(key);
+    // The kind counts too: the status that raises the alert arrives before a
+    // summarised question does.
+    if (asks.has(key) || target?.kind === "asking") setShownKey(key);
     setOpenTabSeq((n) => n + 1);
   };
   const openTabRef = useRef(openTab);

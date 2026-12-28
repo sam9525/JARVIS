@@ -13,7 +13,7 @@ import type {
 
 const nullComponent = vi.hoisted(() => ({ default: () => null }));
 const captured = vi.hoisted(() => ({
-  typed: null as ((key: string) => void) | null,
+  previewPath: null as ((path: string) => void) | null,
 }));
 vi.mock("../src/renderer/graph/Graph", () => ({
   default: () => null,
@@ -35,10 +35,7 @@ vi.mock("../src/renderer/terminal/TerminalPanel", () => ({
     <div data-testid="terminal-key">{sessionKey}</div>
   ),
   onTerminalExit: () => () => undefined,
-  onTerminalTyped: (cb: (key: string) => void) => {
-    captured.typed = cb;
-    return () => undefined;
-  },
+  onTerminalTyped: () => () => undefined,
 }));
 vi.mock("../src/renderer/preview/Preview", () => ({
   default: ({ path }: { path?: string }) =>
@@ -148,7 +145,7 @@ beforeEach(async () => {
   statusListener = null;
   openTabListener = null;
   setSettings = vi.fn(() => Promise.resolve());
-  captured.typed = null;
+  captured.previewPath = null;
   (window as any).jarvis = {
     getWorkspaces: () =>
       new Promise<Workspace[]>((resolve) => {
@@ -197,7 +194,12 @@ beforeEach(async () => {
     getTodoProposals: () => Promise.resolve([]),
     onTodoProposals: () => () => undefined,
     onShowTodos: () => () => undefined,
-    onPreviewPath: () => () => undefined,
+    onPreviewPath: (cb: (path: string) => void) => {
+      captured.previewPath = cb;
+      return () => {
+        captured.previewPath = null;
+      };
+    },
     onOpenTab: (cb: (workspaceId: string, sessionKey: string) => void) => {
       openTabListener = cb;
       return () => {
@@ -326,6 +328,57 @@ describe("App: open-tab", () => {
     await openTab("ws-a", "ws-a#two");
     expect(shown("Second?")).toBe(true);
     expect(shown("First?")).toBe(false);
+  });
+
+  it("keeps the preview when the project is already on screen", async () => {
+    await openTab("ws-a", "ws-a#one");
+    await act(async () => captured.previewPath!("C:/x/a.md"));
+    await openTab("ws-a", "ws-a#two");
+    expect(terminalKey()).toBe("ws-a#two");
+    expect(
+      container.querySelector('[data-testid="preview-path"]')?.textContent,
+    ).toBe("C:/x/a.md");
+  });
+
+  const tabTwoBecomes = (change: Partial<SessionStatus>) =>
+    act(async () => {
+      statusListener!(
+        initialStatuses().map((row) => ({
+          ...row,
+          sessions: row.sessions.map((s) =>
+            s.key === "ws-a#two" ? { ...s, ...change } : s,
+          ),
+        })),
+      );
+    });
+
+  it("shows an asking tab's question that arrives after the click", async () => {
+    await act(async () => askListener!(ask("First?", "ws-a#one", 1)));
+    await tabTwoBecomes({ kind: "asking" });
+    await openTab("ws-a", "ws-a#two");
+    await act(async () => askListener!(ask("Second?", "ws-a#two", 2)));
+    expect(shown("Second?")).toBe(true);
+    expect(shown("First?")).toBe(false);
+  });
+
+  it("keeps the question being answered after a click on a finished tab", async () => {
+    await act(async () => askListener!(ask("First?", "ws-a#one", 1)));
+    await tabTwoBecomes({ ended: "finished" });
+    await openTab("ws-a", "ws-a#two");
+    await act(async () => askListener!(ask("Second?", "ws-a#two", 2)));
+    expect(shown("First?")).toBe(true);
+    expect(shown("Second?")).toBe(false);
+  });
+
+  it("unfolds the terminal of a project with no live session", async () => {
+    await act(async () => {
+      statusListener!(
+        initialStatuses().filter((row) => row.workspaceId !== "ws-a"),
+      );
+    });
+    await openTab("ws-a", "ws-a");
+    expect(terminalKey()).toBe("ws-a");
+    expect((await savedPanels()).workspace.terminal.collapsed).toBe(false);
   });
 
   it("ignores an unknown workspace", async () => {
