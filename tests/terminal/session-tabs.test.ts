@@ -255,6 +255,29 @@ describe("projectTabs", () => {
   });
 });
 
+describe("a peer's error", () => {
+  it("carries a failed peer's error", () => {
+    const error = "usage_limit: 4:32 PM";
+    const tabs = projectTabs(REPO, [
+      row("repo", [
+        session("repo", "main"),
+        session("repo#a", "a"),
+        session("repo#a-p1", "a-p1", {
+          peerOf: "repo#a",
+          ended: "failed",
+          error,
+        }),
+        session("repo#a-p2", "a-p2", {
+          peerOf: "repo#a",
+          ended: "finished",
+        }),
+      ]),
+    ]);
+    expect(tabs[2].error).toBe(error);
+    expect(tabs[3]).not.toHaveProperty("error");
+  });
+});
+
 describe("peerName", () => {
   it("drops the parent's label", () =>
     expect(peerName("second-review-codex", "second")).toBe("review-codex"));

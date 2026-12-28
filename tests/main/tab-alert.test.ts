@@ -362,6 +362,34 @@ describe("tabAlert", () => {
     ).toBeNull();
   });
 
+  it("alerts for a peer that reached its usage limit", () => {
+    const peerOf = sessionKey(WS.id, MAIN_LABEL);
+    const error = "usage_limit: 4:32 PM";
+    expect(
+      tabAlert(
+        input({
+          after: row({ kind: "idle", ended: "failed", error, peerOf }),
+          event: event({ kind: "idle", ended: "failed", error }),
+        }),
+      ),
+    ).toEqual({
+      title: "JARVIS · alerts",
+      body: "Usage limit reached · resets 4:32 PM",
+    });
+  });
+
+  it("stays silent for a peer that failed otherwise", () => {
+    const peerOf = sessionKey(WS.id, MAIN_LABEL);
+    expect(
+      tabAlert(
+        input({
+          after: row({ kind: "idle", ended: "failed", error: "boom", peerOf }),
+          event: event({ kind: "idle", ended: "failed", error: "boom" }),
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it("alerts for a peer when it is asking or blocked", () => {
     const peerOf = sessionKey(WS.id, MAIN_LABEL);
     expect(

@@ -2,6 +2,7 @@ import { MAIN_LABEL, shownName } from "../shared/session-key";
 import { parseTextQuestion } from "../shared/text-question";
 import { errorLabel } from "../shared/turn-end";
 import type { SessionStatus, StatusEvent, Workspace } from "../shared/types";
+import { isUsageLimit } from "../shared/usage-limit";
 
 export interface TabAlert {
   title: string;
@@ -83,8 +84,14 @@ export function tabAlert(input: TabAlertInput): TabAlert | null {
   // open; a permission prompt on that question is noise, while a new asking
   // event is a fresh question.
   if (questionOpen && after.kind === "blocked") return null;
-  // Peers report turn endings to their parent tab rather than the user.
-  if (after.peerOf && after.kind !== "asking" && after.kind !== "blocked")
+  // Peers report turn endings to their parent tab rather than the user. A usage
+  // limit still alerts, because only the user can wait it out or add credit.
+  if (
+    after.peerOf &&
+    after.kind !== "asking" &&
+    after.kind !== "blocked" &&
+    !(next === "failed" && isUsageLimit(after.error))
+  )
     return null;
   // The project tab whose finish sent the nudge has already alerted.
   if (workspace.isSelf && nudged && next === "finished") return null;

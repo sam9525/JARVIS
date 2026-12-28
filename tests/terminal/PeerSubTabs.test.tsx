@@ -101,6 +101,32 @@ describe("PeerSubTabs", () => {
     );
   });
 
+  it("says usage limit and shows the reset on hover", () => {
+    render({
+      peers: [
+        peer("w#a-p1", "x", {
+          kind: "crashed",
+          error: "usage_limit: 4:32 PM",
+        }),
+      ],
+    });
+    expect(text("w#a-p1")).toContain("· usage limit");
+    expect(sub("w#a-p1").querySelector("[title]")!.getAttribute("title")).toBe(
+      "Usage limit reached · resets 4:32 PM",
+    );
+  });
+
+  it("updates when only the error changes", () => {
+    render({
+      peers: [peer("w#a-p1", "x", { kind: "crashed", error: "boom" })],
+    });
+    expect(text("w#a-p1")).toContain("· failed");
+    render({
+      peers: [peer("w#a-p1", "x", { kind: "crashed", error: "usage_limit" })],
+    });
+    expect(text("w#a-p1")).toContain("· usage limit");
+  });
+
   it("fills the selected peer and none while the parent is selected", () => {
     const peers = [peer("w#a-p1", "x"), peer("w#a-p2", "y")];
     render({ peers, value: "w#a-p2" });
