@@ -63,7 +63,7 @@ function extractLabel(
   if (!match) return null;
   const label = match[1] as TaskLabel;
   const separator = match[2];
-  if (label === "Today" ? index >= lastChange : !separator?.startsWith(":")) {
+  if (label === "Today" ? index >= lastChange : !separator.startsWith(":")) {
     return null;
   }
   return { label, body: sentence.slice(match[0].length) };
@@ -71,19 +71,11 @@ function extractLabel(
 
 export function taskPoints(text: string): PointGroup[] {
   const sentences = splitSentences(text);
-  let lastChange = -1;
-  for (let i = sentences.length - 1; i >= 0; i--) {
-    const sentence = sentences[i];
-    if (sentence !== undefined && CHANGE.test(sentence)) {
-      lastChange = i;
-      break;
-    }
-  }
+  const lastChange = sentences.findLastIndex((s) => CHANGE.test(s));
 
   const groups: PointGroup[] = [];
   for (let i = 0; i < sentences.length; i++) {
     const sentence = sentences[i];
-    if (sentence === undefined) continue;
     const matched = extractLabel(sentence, i, lastChange);
     const last = groups.at(-1);
     const label: TaskLabel | null = matched

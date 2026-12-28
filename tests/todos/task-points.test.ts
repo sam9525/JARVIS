@@ -14,6 +14,14 @@ describe("taskPoints", () => {
     );
   });
 
+  it("does not cut before a lowercase letter", () => {
+    expect(taskPoints("Read it. then go")).toEqual(plain("Read it. then go"));
+  });
+
+  it("keeps a label word without its colon as text", () => {
+    expect(taskPoints("Decided we wait.")).toEqual(plain("Decided we wait."));
+  });
+
   it("does not cut inside parentheses, quotes or code", () => {
     for (const text of [
       "Read it (a; b. Then c) now",
