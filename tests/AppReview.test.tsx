@@ -493,6 +493,16 @@ describe("App: review gate", () => {
     expect($("review-option-0")).not.toBeNull();
   });
 
+  it("puts the closed gate off when another tab's question comes up mid-exit", async () => {
+    await ask(gateOf(KEY, 1));
+    await ask(specOf(OTHER, 2));
+    await click($("panel-close-review"));
+    await act(async () => openTab(REPO.id, OTHER));
+    await exitPlayed();
+    await clear(specOf(OTHER, 2));
+    expect($("panel-review")).toBeNull();
+  });
+
   it("writes nothing from a gate that is on its way out", async () => {
     await ask(gateOf(KEY, 1));
     await act(async () => terminal.typed(KEY));

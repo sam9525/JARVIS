@@ -2822,7 +2822,9 @@ export default function App() {
         }
         onFocus={() => focusPanel("review")}
         onClose={() => {
-          if (gate) setPutOff((prev) => new Set(prev).add(askIdOf(gate)));
+          // the panel that was closed, not the gate at the head by now
+          if (drawnGate)
+            setPutOff((prev) => new Set(prev).add(askIdOf(drawnGate)));
           else setShowReview(false);
         }}
       >
