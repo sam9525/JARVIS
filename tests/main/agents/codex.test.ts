@@ -284,6 +284,43 @@ describe("codex command", () => {
     }
   });
 
+  it("limits a workspace-only launch to its folder, never with the bypass", async () => {
+    for (const dangerous of [false, true]) {
+      for (const resume of [false, UUID]) {
+        const cmd = await adapter.command({
+          ...opts,
+          dangerous,
+          resume,
+          workspaceOnly: true,
+        });
+        expect(cmd?.args).toEqual([
+          "--sandbox",
+          "workspace-write",
+          "--ask-for-approval",
+          "on-request",
+          HOOK_TRUST_FLAG,
+          ...codexHookFlags(opts.forwardPath, true),
+          ...(resume ? ["resume", UUID] : []),
+        ]);
+      }
+    }
+  });
+
+  it("a read-only launch stays read-only when workspace-only is set", async () => {
+    const cmd = await adapter.command({
+      ...opts,
+      readOnly: true,
+      workspaceOnly: true,
+    });
+    expect(cmd?.args.slice(0, 4)).toEqual([
+      "--sandbox",
+      "read-only",
+      "--ask-for-approval",
+      "never",
+    ]);
+    expect(cmd?.args).not.toContain("workspace-write");
+  });
+
   it("a read-only launch passes -m before any resume, and only a safe model", async () => {
     const args =
       (

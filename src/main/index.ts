@@ -965,8 +965,9 @@ app.whenReady().then(async () => {
     hasPendingInput: (key) => pendingInput.has(key),
     hasDraft: (key) => drafted.has(key),
     write: (key, data) => writePrompt(key, data),
-    // the terminal's own defaults — Opus, Claude with permissions on; Codex and
-    // Antigravity with their bypass unless read-only — at placeholder
+    // the terminal's own defaults — Opus, Claude with permissions on;
+    // Antigravity with its bypass unless read-only, and Codex with its bypass
+    // unless read-only or limited by the Codex sandbox setting — at placeholder
     // geometry the panel resizes when it attaches, as with the main agent.
     // The orchestrator waits for the new TUI to go quiet itself. A peer's
     // tab brings its own branch, model and permission mode.
@@ -2046,6 +2047,9 @@ app.whenReady().then(async () => {
       model: opts.model,
       resume,
       readOnly: opts.readOnly,
+      // every peer is exempt: a review peer is read-only, and a build peer commits
+      // with nobody there to approve it
+      workspaceOnly: settings.codexSandbox === "workspace" && !opts.peerOf,
       peerConfigPath: usesPeerServer(ws, opts.peerOf)
         ? peerConfigPath
         : undefined,
@@ -2762,8 +2766,9 @@ app.whenReady().then(async () => {
     writeSavedSessions(userData, live, Date.now());
   };
   const heartbeat = setInterval(saveSessions, HEARTBEAT_MS);
-  // the terminal's defaults (Opus, Claude with permissions on; Codex and
-  // Antigravity with their bypass unless read-only), as jarvis_launch uses.
+  // the terminal's defaults (Opus, Claude with permissions on; Antigravity with
+  // its bypass unless read-only, and Codex with its bypass unless read-only or
+  // limited by the Codex sandbox setting), as jarvis_launch uses.
   // A session with no id, or whose transcript is gone, is left for a manual
   // launch rather than started fresh. Scratch comes back by the same rule: only
   // when it was live at the last close.

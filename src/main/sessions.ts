@@ -12,7 +12,7 @@ export interface SessionInfo {
   model?: string;
   /** A read-only review peer: the label of the session that opened it. */
   peerOf?: string;
-  /** Launched with Claude's permission bypass; Codex and Antigravity get theirs whenever they are not read-only. */
+  /** Launched with Claude's permission bypass; Antigravity gets its bypass unless read-only, and Codex gets it unless read-only or limited by the Codex sandbox setting. */
   dangerous?: boolean;
   /** Launched in the agent's read-only mode. */
   readOnly?: boolean;

@@ -30,6 +30,8 @@ export interface AgentCommandOpts {
   resume: boolean | string;
   /** a review peer: the agent's own plan mode, where it has one */
   readOnly?: boolean;
+  /** Codex only: writes stay in the session's folder and Codex asks for the rest */
+  workspaceOnly?: boolean;
   /** the file that holds the peer MCP server; set for project sessions only */
   peerConfigPath?: string;
   forwardPath: string;
