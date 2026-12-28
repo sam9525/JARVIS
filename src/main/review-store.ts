@@ -4,7 +4,7 @@ import {
   stageOfSkill,
   type PipelineSignal,
 } from "./pipeline-mapper";
-import { MANUAL_CHECK_GATE } from "./pipeline-gates";
+import { MANUAL_CHECK_GATE } from "../shared/pipeline-gates";
 import { parseShellCommand } from "./agents/shell-reads";
 import type { Workspace } from "../shared/types";
 

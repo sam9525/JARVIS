@@ -11,7 +11,7 @@ import {
   GATE_OPTIONS,
   MANUAL_CHECK_GATE,
   PLAN_GATE,
-} from "../../src/main/pipeline-gates";
+} from "../../src/shared/pipeline-gates";
 import type { PipelineSignal } from "../../src/main/pipeline-mapper";
 import type { Pipeline } from "../../src/shared/types";
 

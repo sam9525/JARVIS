@@ -11,7 +11,7 @@ import {
   GATE_OPTIONS,
   isManualCheckHeader,
   MANUAL_CHECK_GATE,
-} from "./pipeline-gates";
+} from "../shared/pipeline-gates";
 import { resolveWorkspace } from "./workspaces";
 
 export interface AutoAnswerOutput {

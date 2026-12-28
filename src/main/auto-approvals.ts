@@ -4,7 +4,7 @@ import { docKindOf, type DocKind } from "../shared/doc-kind";
 import { isReviewHeader } from "../shared/review-header";
 import { toQuestions } from "./ask-mapper";
 import type { RawHookEvent } from "./event-mapper";
-import { isManualCheckHeader } from "./pipeline-gates";
+import { isManualCheckHeader } from "../shared/pipeline-gates";
 
 /** A gate kind auto mode answers: a doc gate, the review findings question, or the manual check gate. */
 export type ApprovedGate = DocKind | "review" | "checks";

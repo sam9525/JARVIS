@@ -8,7 +8,7 @@ import {
   MANUAL_CHECK_GATE,
   PLAN_GATE,
   SPEC_GATE,
-} from "./pipeline-gates";
+} from "../shared/pipeline-gates";
 import {
   PIPELINE_STEPS,
   type Pipeline,
