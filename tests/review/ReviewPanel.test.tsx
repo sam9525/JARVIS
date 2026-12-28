@@ -557,6 +557,33 @@ describe("ReviewPanel", () => {
     ).toBe("");
   });
 
+  it("keeps a sent answer locked when the review finishes loading", async () => {
+    const pending = deferred<ReviewResult>();
+    jarvis.getReview.mockReturnValueOnce(pending.promise);
+    const onAnswer = vi.fn(async (): Promise<boolean | ReplyResult> => true);
+    const option = () =>
+      container.querySelector(
+        '[data-testid="review-option-0"]',
+      ) as HTMLButtonElement;
+
+    await act(async () => {
+      root.render(
+        <ReviewPanel
+          sessionKey="repo#1"
+          onOpenFile={vi.fn()}
+          gate={{ prompt: makeGatePrompt(), onAnswer }}
+        />,
+      );
+    });
+    await act(async () => option().click());
+    expect(container.textContent).toContain("Loading");
+
+    pending.resolve({ ok: true, review: makeReview() });
+    await flush();
+    expect(container.textContent).not.toContain("Loading");
+    expect(option().disabled).toBe(true);
+  });
+
   it("shows fallback footer and review.checks when no gate is passed", async () => {
     jarvis.getReview.mockResolvedValueOnce({
       ok: true,
