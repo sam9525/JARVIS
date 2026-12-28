@@ -48,8 +48,9 @@ You need Windows 10 or 11.
 2. Optional: install [Codex](https://github.com/openai/codex#readme) and the [Antigravity CLI](https://antigravity.google/docs/cli/install). Run `codex` or `agy` once and sign in. For Codex, use its PowerShell installer: JARVIS looks for `codex.exe`, which the npm package does not put on your `PATH`.
 3. Download [`JARVIS-Setup.exe`](https://github.com/sam9525/JARVIS/releases/latest/download/JARVIS-Setup.exe) and run it. The installer is not signed, so Windows may show "Windows protected your PC". Click **More info**, then **Run anyway** to continue.
 4. When JARVIS asks for a folder, pick a folder of Markdown notes. An empty folder works.
-5. Click **+** on the rail at the left and pick the folder of a project. Open the project and click **Launch Claude**.
-6. To see the project's graph, index it with [GitNexus](https://github.com/abhigyanpatwari/GitNexus). It needs Node.js 22.18 or newer in version 22, or 24.11 or newer.
+5. Open the **Orchestrator** panel at the top right and click **Raw terminal**. Claude asks there if you trust the folder of the main agent, which JARVIS made in its app data. Choose **Yes, I trust this folder**. A project that Claude has not seen before asks the same in its own terminal.
+6. Click **+** on the rail at the left and pick the folder of a project. Open the project and click **Launch Claude**.
+7. To see the project's graph, index it with [GitNexus](https://github.com/abhigyanpatwari/GitNexus). It needs Node.js 22.18 or newer in version 22, or 24.11 or newer.
 
    ```bash
    npm install -g gitnexus
@@ -75,7 +76,7 @@ The installed app has no voice, spoken replies or 3D head. They run [from source
    git branch develop
    ```
 
-3. For the list of unread files, index the project with GitNexus, as in step 6 of the [Windows install](#windows).
+3. For the list of unread files, index the project with GitNexus, as in step 7 of the [Windows install](#windows).
 
 Then open a new Claude session in the project and ask for a code change. JARVIS tells the session to write a spec, then a plan, then build. The **Review** button shows when the build reaches its manual check.
 
@@ -111,7 +112,7 @@ The first command downloads the Whisper speech model (about 760 MB) and the file
 
 Reads that Codex and Antigravity make through shell commands are found on a best-effort basis, so some can be missed. A search in their tabs pulses, but the files it matched do not glow.
 
-Review peers are read-only for all three agents: Claude and Antigravity run in plan mode, and Codex runs in its read-only sandbox. You pick the model of each review peer in settings.
+Review peers are read-only for all three agents: Claude and Antigravity run in plan mode, and Codex runs in its read-only sandbox. You pick the model of each review peer in settings. If a Codex peer says that your account does not support its model, pick another one there.
 
 The question panel, permission cards and status line work in Claude tabs only. When Codex or Antigravity asks something, its tab shows the terminal and you answer there.
 
@@ -237,7 +238,7 @@ Each workspace uses the first source that matches:
 | GitNexus | a [GitNexus](https://www.npmjs.com/package/gitnexus) index in the repo | files and `IMPORTS` edges, plus a symbol level |
 | Graphify | `graphify-out/graph.json`                                              | files and symbols by community                 |
 
-A repo with no index shows an **Index with GitNexus** button. Install GitNexus first; see step 6 of the [Windows install](#windows).
+A repo with no index shows an **Index with GitNexus** button. Install GitNexus first; see step 7 of the [Windows install](#windows).
 
 In a repo with a GitNexus index, JARVIS refuses a Claude session's first edit of an existing code file if the session has not asked GitNexus what the change affects. The second try goes through. Tests and docs are not checked.
 
