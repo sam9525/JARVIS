@@ -172,9 +172,10 @@ reached its usage limit and its work is not finished. Say so in one sentence
 with the workspace, the tab and the reset time, then ask the question its message
 gives with AskUserQuestion (header "Usage limit", options "Continue with Claude"
 and "Stop here", neither marked recommended). Only on "Continue with Claude",
-send the same task to a Claude tab of that workspace. On "Stop here", send
-nothing. Never move the work to Claude before the answer, and do not check off
-the to-do.
+send the same task to a new Claude tab of that workspace: \`jarvis_send\` with
+\`fresh: true\`, a one-word \`label\` and no \`agent\`, never to the limited tab.
+On "Stop here", send nothing. Never move the work to Claude before the answer,
+and do not check off the to-do.
 
 A finish with \`ended: "question"\` means that tab is waiting on the user in
 the question panel. Say the workspace and tab, what it asks in one sentence,

@@ -571,6 +571,9 @@ describe("AGENT_GUIDE Finish summary", () => {
   it("tells the agent to ask before Claude takes over at a usage limit", () => {
     const flat = AGENT_GUIDE.replace(/\s+/g, " ");
     expect(flat).toContain("starts with `usage_limit`");
+    expect(flat).toContain(
+      "send the same task to a new Claude tab of that workspace: `jarvis_send` with `fresh: true`, a one-word `label` and no `agent`, never to the limited tab.",
+    );
     expect(flat).toContain("Continue with Claude");
     expect(flat).toContain("Stop here");
   });
