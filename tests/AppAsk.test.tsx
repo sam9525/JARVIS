@@ -34,9 +34,38 @@ vi.mock("../src/renderer/terminal/TerminalPanel", () => ({
     return () => undefined;
   },
 }));
+// counts mounts, so a test can tell a fresh preview from a reused one
+const previewMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock("../src/renderer/preview/Preview", () => ({
-  default: ({ path }: { path?: string }) =>
-    path ? <div data-testid="preview-path">{path}</div> : null,
+  default: function PreviewStub({
+    path,
+    nodeId,
+    line,
+    pinned,
+    onNavigate,
+  }: {
+    path?: string;
+    nodeId?: string;
+    line?: number;
+    pinned?: boolean;
+    onNavigate?: (nodeId: string) => void;
+  }) {
+    const [mount] = React.useState(() => ++previewMounts.count);
+    return (
+      <div
+        data-testid="preview"
+        data-pinned={String(pinned)}
+        data-mount={mount}
+        data-node={nodeId}
+        data-line={line}
+      >
+        {path && <div data-testid="preview-path">{path}</div>}
+        {nodeId && (
+          <button data-testid="follow" onClick={() => onNavigate?.("other")} />
+        )}
+      </div>
+    );
+  },
 }));
 vi.mock("../src/renderer/session/Timeline", () => nullComponent);
 vi.mock("../src/renderer/graph/GraphSlot", () => ({
@@ -683,6 +712,26 @@ describe("App: the release note gate", () => {
     expect(previewed()).toBe(NOTE);
   });
 
+  it("each click opens a fresh pinned preview", async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    const open = async () => {
+      await act(async () => {
+        (
+          container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+        ).click();
+      });
+      const el = container.querySelector(
+        '[data-testid="preview"]',
+      ) as HTMLElement;
+      return { ...el.dataset };
+    };
+    const first = await open();
+    const second = await open();
+    expect(first.pinned).toBe("true");
+    expect(second.pinned).toBe("true");
+    expect(second.mount).not.toBe(first.mount);
+  });
+
   it("closes the preview when the gate is cleared with Approve", async () => {
     await send(gate(`Note at ${NOTE}. Approve?`));
     await act(async () => {
@@ -772,6 +821,55 @@ describe("App: the release note gate", () => {
     await advance(400);
     const saved = (setSettings.mock.calls.at(-1) as any[])[0];
     expect(saved.panels.home.preview.z).toBeLessThan(SETTINGS_Z);
+  });
+});
+
+describe("App: a review finding's preview", () => {
+  const SPEC = "docs/superpowers/specs/x-design";
+  const review = () => ({
+    ...ask("Findings?"),
+    namedDocs: { spec: SPEC },
+    questions: [
+      {
+        question: "Findings?",
+        header: "Review findings",
+        multiSelect: true,
+        options: [{ label: "F1", description: "Now: x. See spec line 5." }],
+      },
+    ],
+  });
+  const click = (testId: string) =>
+    act(async () => {
+      (
+        container.querySelector(`[data-testid="${testId}"]`) as HTMLElement
+      ).click();
+    });
+  const preview = () => ({
+    ...(container.querySelector('[data-testid="preview"]') as HTMLElement)
+      .dataset,
+  });
+
+  it("passes the finding's line to a fresh pinned preview", async () => {
+    await send(review());
+    await click("ask-line-0");
+    const first = preview();
+    await click("ask-line-0");
+    const second = preview();
+    for (const opened of [first, second]) {
+      expect(opened).toMatchObject({ node: SPEC, line: "5", pinned: "true" });
+    }
+    expect(second.mount).not.toBe(first.mount);
+  });
+
+  it("following a link keeps the preview and drops the line", async () => {
+    await send(review());
+    await click("ask-line-0");
+    const before = preview();
+    await click("follow");
+    const after = preview();
+    expect(after).toMatchObject({ node: "other", pinned: "true" });
+    expect(after.line).toBeUndefined();
+    expect(after.mount).toBe(before.mount);
   });
 });
 

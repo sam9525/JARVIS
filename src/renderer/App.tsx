@@ -212,8 +212,8 @@ const SHARED_PANELS = new Set<PanelId>([
 const todoBoxOf = (mode: TodoMode): "todos" | "todo-chart" =>
   mode === "chart" ? "todo-chart" : "todos";
 
-// a fresh seq per line open, so clicking the same line again scrolls again
-let docLineSeq = 0;
+// keys the pinned preview, so every click mounts a fresh one
+let previewOpenSeq = 0;
 
 // a session that asks again gets a new ts, so this names one question
 const askIdOf = (p: AskPrompt): string => `${p.sessionKey}:${p.ts}`;
@@ -943,7 +943,9 @@ export default function App() {
 
   const showPreview = (target: PreviewTarget) => {
     onPreviewEvent.cancel();
-    setPreview(target);
+    setPreview(
+      target.pinned ? { ...target, openSeq: ++previewOpenSeq } : target,
+    );
     unfoldPanel("preview");
   };
 
@@ -958,14 +960,7 @@ export default function App() {
     showPreview(
       kind === "release"
         ? { path: id, pinned: true }
-        : {
-            workspaceId,
-            nodeId: id,
-            pinned: true,
-            ...(line !== undefined && {
-              line: { n: line, seq: ++docLineSeq },
-            }),
-          },
+        : { workspaceId, nodeId: id, pinned: true, line },
     );
   };
   // (end of openDoc)
@@ -2555,13 +2550,17 @@ export default function App() {
         >
           {isPathTarget(preview) ? (
             <Preview
+              key={preview.openSeq}
               path={preview.path}
+              pinned={preview.pinned}
               revision={previewRev}
               onClose={() => setPreview(null)}
             />
           ) : (
             <Preview
+              key={preview.openSeq}
               nodeId={preview.nodeId}
+              pinned={preview.pinned}
               revision={previewRev}
               line={preview.line}
               workspace={previewWs!}
@@ -2570,7 +2569,8 @@ export default function App() {
                 setPreview({
                   workspaceId: preview.workspaceId,
                   nodeId,
-                  ...(preview.pinned && { pinned: true as const }),
+                  pinned: preview.pinned,
+                  openSeq: preview.openSeq,
                 })
               }
               onClose={() => setPreview(null)}

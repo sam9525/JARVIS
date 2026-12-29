@@ -11,8 +11,13 @@ import type { Workspace } from "../../src/shared/types";
 
 vi.mock("../../src/renderer/preview/code-highlight", async (orig) => ({
   ...(await orig<typeof import("../../src/renderer/preview/code-highlight")>()),
-  highlightCode: async (code: string, path: string, changes: any) =>
-    `<pre data-path="${path}" data-added="${changes.added.join(",")}">${code}</pre>`,
+  highlightCode: async (code: string, path: string, changes: any) => {
+    const lines = code
+      .split("\n")
+      .map((l) => `<span class="line">${l}</span>`)
+      .join("\n");
+    return `<pre data-path="${path}" data-added="${changes.added.join(",")}">${lines}</pre>`;
+  },
 }));
 
 vi.mock("../../src/renderer/preview/mermaid-blocks", () => ({
@@ -331,91 +336,207 @@ describe("Preview of a path", () => {
   });
 });
 
-describe("Preview at a line", () => {
-  const vault: Workspace = { ...ws, kind: "vault", sourceId: "vault" };
-  const scrollIntoView = vi.fn();
-  const lines =
-    '<span class="line">one</span><span class="line">two</span><span class="line">three</span>';
+const vaultWs: Workspace = { ...ws, kind: "vault", sourceId: "vault" };
 
-  const showAt = (line: { n: number; seq: number } | undefined, revision = 0) =>
-    act(() => {
-      root.render(
-        <Preview
-          nodeId="notes/spec"
-          revision={revision}
-          workspace={vault}
-          resolveLink={resolveLink}
-          onNavigate={noop}
-          onClose={noop}
-          line={line}
-        />,
-      );
-    });
-  const clickView = (label: string) => {
-    const button = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === label,
+const clickView = (label: string) => {
+  const button = [...container.querySelectorAll("button")].find(
+    (b) => b.textContent === label,
+  );
+  act(() => button?.click());
+};
+
+const remount = () => {
+  act(() => root.unmount());
+  root = createRoot(container);
+};
+
+const showSpec = (props: { pinned?: boolean; line?: number }, revision = 0) =>
+  act(() => {
+    root.render(
+      <Preview
+        nodeId="notes/spec"
+        revision={revision}
+        workspace={vaultWs}
+        resolveLink={resolveLink}
+        onNavigate={noop}
+        onClose={noop}
+        {...props}
+      />,
     );
-    act(() => button?.click());
+  });
+
+describe("Preview at a line", () => {
+  const scrollIntoView = vi.fn();
+  const showAt = (line: number, revision = 0) =>
+    showSpec({ pinned: true, line }, revision);
+  const paragraph = (text: string) =>
+    [...container.querySelectorAll(".preview-body p")].find(
+      (el) => el.textContent === text,
+    );
+  const sourceLine = (n: number) =>
+    container.querySelectorAll(".code-preview .line")[n - 1];
+  const marked = () => [...container.querySelectorAll(".line-target")];
+  const pendingDiagrams = () => {
+    let resolve: () => void = noop;
+    const promise = new Promise<void>((r) => (resolve = r));
+    vi.mocked(renderMermaidBlocks).mockImplementation(() => promise);
+    return () => resolve();
   };
-  const lineEls = () => [...container.querySelectorAll(".code-preview .line")];
 
   beforeEach(() => {
-    files["notes/spec"] = lines;
+    files["notes/spec"] = "# One\n\ntwo\n\nthree";
     Element.prototype.scrollIntoView = scrollIntoView as any;
     scrollIntoView.mockClear();
   });
 
-  it("shows the source, scrolls to the line and marks it", async () => {
-    showAt({ n: 3, seq: 1 });
+  it("opens rendered, scrolls to the block and marks it", async () => {
+    showAt(5);
     await flush();
-    expect(container.querySelector(".code-preview")).not.toBeNull();
-    const third = lineEls()[2];
+    expect(container.querySelector(".preview-body")).not.toBeNull();
+    const three = paragraph("three");
+    expect(three?.classList.contains("line-target")).toBe(true);
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView.mock.contexts[0]).toBe(third);
-    expect(third.classList.contains("line-target")).toBe(true);
+    expect(scrollIntoView.mock.contexts[0]).toBe(three);
     expect(scrollTo).not.toHaveBeenCalled();
-
-    showAt({ n: 2, seq: 2 });
-    await flush();
-    expect(scrollIntoView).toHaveBeenCalledTimes(2);
-    expect(scrollIntoView.mock.contexts[1]).toBe(lineEls()[1]);
-    expect(lineEls()[1].classList.contains("line-target")).toBe(true);
-    expect(lineEls()[2].classList.contains("line-target")).toBe(false);
   });
 
-  it("keeps the mark across a parent re-render and does not scroll on a re-read", async () => {
-    showAt({ n: 3, seq: 5 });
+  it("Source marks the exact line, and Rendered marks the block again", async () => {
+    showAt(5);
     await flush();
-    showAt({ n: 3, seq: 5 });
+
+    clickView("Source");
     await flush();
-    expect(lineEls()[2].classList.contains("line-target")).toBe(true);
-    showAt({ n: 3, seq: 5 }, 1);
+    expect(marked()).toEqual([sourceLine(5)]);
+    expect(scrollIntoView.mock.contexts[1]).toBe(sourceLine(5));
+
+    clickView("Rendered");
     await flush();
+    expect(marked()).toEqual([paragraph("three")]);
+    expect(scrollIntoView).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the mark and the scroll place on a re-read", async () => {
+    showAt(5);
+    await flush();
+    files["notes/spec"] = "# Changed\n\ntwo\n\nthree";
+    showAt(5, 1);
+    await flush();
+    expect(container.querySelector("h1")?.textContent).toBe("Changed");
+    expect(marked()).toEqual([paragraph("three")]);
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
   it("ignores a line past the end", async () => {
-    showAt({ n: 9, seq: 7 });
+    files["notes/spec"] += "\n";
+    showAt(6);
     await flush();
+    expect(marked()).toEqual([]);
+    clickView("Source");
+    await flush();
+    expect(marked()).toEqual([]);
     expect(scrollIntoView).not.toHaveBeenCalled();
-    expect(container.querySelector(".line-target")).toBeNull();
   });
 
-  it("Rendered drops the line, and a line preview leaves the session default alone", async () => {
-    showAt({ n: 1, seq: 8 });
+  it("scrolls after the diagrams are drawn", async () => {
+    const draw = pendingDiagrams();
+    showAt(5);
+    await flush();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    draw();
+    await flush();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("a view switch drops a late diagram pass", async () => {
+    const draw = pendingDiagrams();
+    showAt(5);
+    await flush();
+    clickView("Source");
+    await flush();
+    draw();
+    await flush();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(sourceLine(5));
+  });
+
+  it("scrolls a block taller than the panel to its top", async () => {
+    const size = (name: string, value: number) =>
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get: () => value,
+      });
+    try {
+      size("clientHeight", 400);
+      size("offsetHeight", 900);
+      showAt(5);
+      await flush();
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "start" });
+
+      remount();
+      size("offsetHeight", 100);
+      showAt(5);
+      await flush();
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "center" });
+    } finally {
+      delete (HTMLElement.prototype as any).clientHeight;
+      delete (HTMLElement.prototype as any).offsetHeight;
+    }
+  });
+});
+
+describe("Preview of a pinned document", () => {
+  const showPath = (pinned?: boolean) =>
+    act(() => {
+      root.render(
+        <Preview
+          path="C:/x/spec.md"
+          revision={0}
+          onClose={noop}
+          pinned={pinned}
+        />,
+      );
+    });
+  const rendered = () => container.querySelector(".preview-body");
+
+  beforeEach(() => {
+    files["notes/spec"] = "# Spec";
+    files["C:/x/spec.md"] = "# Spec";
+  });
+
+  it("opens rendered after Source was chosen on a graph note", async () => {
+    showSpec({});
+    await flush();
+    clickView("Source");
+    await flush();
+
+    remount();
+    showSpec({ pinned: true });
+    await flush();
+    expect(rendered()).not.toBeNull();
+
+    remount();
+    showPath(true);
+    await flush();
+    expect(rendered()).not.toBeNull();
+
+    // leaves the session default at Rendered for any later test
+    remount();
+    showSpec({});
     await flush();
     clickView("Rendered");
     await flush();
-    expect(container.querySelector(".code-preview")).toBeNull();
+  });
 
-    act(() => root.unmount());
-    root = createRoot(container);
-    showAt({ n: 1, seq: 9 });
+  it("its toggle does not change what a graph note opens in", async () => {
+    showSpec({ pinned: true });
     await flush();
-    act(() => root.unmount());
-    root = createRoot(container);
-    showAt(undefined);
+    clickView("Source");
     await flush();
-    expect(container.querySelector(".code-preview")).toBeNull();
+    expect(rendered()).toBeNull();
+
+    remount();
+    showSpec({});
+    await flush();
+    expect(rendered()).not.toBeNull();
   });
 });

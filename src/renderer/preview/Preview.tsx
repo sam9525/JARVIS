@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { renderNote } from "./markdown";
 import { renderMermaidBlocks } from "./mermaid-blocks";
 import { highlightCode, previewsAsCode } from "./code-highlight";
+import { markRenderedLine } from "./line-mark";
 import Segmented from "../ui/Segmented";
 import type { Workspace } from "../../shared/types";
 
@@ -19,8 +20,10 @@ type PreviewProps = {
   /** Bumped each time Claude edits this file; a change re-reads it in place. */
   revision: number;
   onClose: () => void;
-  /** Opens the source at line `n`; a new `seq` scrolls there again. */
-  line?: { n: number; seq: number };
+  /** Opens rendered whatever was last chosen, and leaves that choice alone. */
+  pinned?: boolean;
+  /** Source line to scroll to and mark, 1-based. */
+  line?: number;
 } & (
   | {
       nodeId: string;
@@ -32,7 +35,7 @@ type PreviewProps = {
 );
 
 export default function Preview(props: PreviewProps) {
-  const { revision, onClose, line } = props;
+  const { revision, onClose, pinned, line } = props;
   // a path is read straight off disk; a node goes through its workspace
   const path = "path" in props ? props.path : null;
   const nodeId = "nodeId" in props ? props.nodeId : null;
@@ -45,22 +48,23 @@ export default function Preview(props: PreviewProps) {
   const shownRef = useRef<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   // a note can also show its markdown source, coloured and numbered like code
-  const [noteView, setNoteView] = useState<NoteView>(lastNoteView);
-  // choosing Rendered drops the line it was opened at, until a new one comes
-  const [droppedSeq, setDroppedSeq] = useState<number | null>(null);
-  const activeLine = line && line.seq !== droppedSeq ? line : undefined;
-  const lineRef = useRef(activeLine);
-  lineRef.current = activeLine;
+  const [noteView, setNoteView] = useState<NoteView>(
+    pinned ? "rendered" : lastNoteView,
+  );
+  const lineRef = useRef(line);
+  lineRef.current = line;
   const codeRef = useRef<HTMLDivElement>(null);
-  const handledSeq = useRef<number | null>(null);
+  // the file and view already scrolled for, so a re-read keeps your place
+  const scrolledKey = useRef<string | null>(null);
   const isCode = previewsAsCode(
     path !== null || workspace?.kind === "code",
     shownId ?? "",
   );
-  const asSource = isCode || noteView === "source" || activeLine !== undefined;
+  const asSource = isCode || noteView === "source";
   // which file and view `html` holds, so a line is looked for only in its own
   // file's source
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [lineCount, setLineCount] = useState(0);
   const currentKey = `${shownId}|${asSource}`;
   // React 19 rewrites innerHTML whenever this object changes identity, which
   // would wipe the diagrams drawn into the body and the line mark
@@ -102,13 +106,23 @@ export default function Preview(props: PreviewProps) {
                 resolveLink: node.resolveLink,
                 loadNote: (id: string) =>
                   window.jarvis.readNote(node.workspace.id, id),
+                sourceLines: true,
               }
-            : { resolveLink: () => null, loadNote: async () => null },
+            : {
+                resolveLink: () => null,
+                loadNote: async () => null,
+                sourceLines: true,
+              },
         );
       }
       if (stale) return;
       setHtml(rendered);
       setLoadedKey(`${shownId}|${asSource}`);
+      setLineCount(
+        md === null
+          ? 0
+          : md.replace(/(\r\n|\r|\n)$/, "").split(/\r\n|\r|\n/).length,
+      );
       // a new file (wikilink nav) starts at the top; a re-read after an edit
       // keeps your place in the same file; a line scrolls on its own
       if (shownRef.current !== shownId && !lineRef.current)
@@ -120,31 +134,35 @@ export default function Preview(props: PreviewProps) {
     };
   }, [path, nodeId, shownId, revision, workspace, resolveLink, asSource]);
 
+  // diagrams change the page height, so a line is marked after they are drawn
   useEffect(() => {
-    if (asSource || !html || !bodyRef.current) return;
+    const body = asSource ? codeRef.current : bodyRef.current;
+    if (loadedKey !== currentKey || !body) return;
     let stale = false;
-    renderMermaidBlocks(bodyRef.current, () => stale);
+    const drawAndMark = async () => {
+      if (!asSource) await renderMermaidBlocks(body, () => stale);
+      if (stale || line === undefined || line < 1 || line > lineCount) return;
+      let target: HTMLElement | null | undefined;
+      if (asSource) {
+        body
+          .querySelectorAll(".line-target")
+          .forEach((el) => el.classList.remove("line-target"));
+        target = body.querySelectorAll<HTMLElement>(".line")[line - 1];
+        target?.classList.add("line-target");
+      } else {
+        target = markRenderedLine(body, line);
+      }
+      if (!target || scrolledKey.current === currentKey) return;
+      scrolledKey.current = currentKey;
+      const tall =
+        target.offsetHeight > (panelRef.current?.clientHeight ?? Infinity);
+      target.scrollIntoView({ block: tall ? "start" : "center" });
+    };
+    void drawAndMark();
     return () => {
       stale = true;
     };
-  }, [html, asSource]);
-
-  // the mark is put back after every re-read, but only a new seq scrolls
-  const lineN = activeLine?.n;
-  const lineSeq = activeLine?.seq;
-  useEffect(() => {
-    if (lineN === undefined || loadedKey !== currentKey || !codeRef.current)
-      return;
-    const target = codeRef.current.querySelectorAll(".line")[lineN - 1];
-    if (!target) return;
-    codeRef.current
-      .querySelectorAll(".line-target")
-      .forEach((el) => el.classList.remove("line-target"));
-    target.classList.add("line-target");
-    if (handledSeq.current === lineSeq) return;
-    handledSeq.current = lineSeq ?? null;
-    target.scrollIntoView({ block: "center" });
-  }, [html, loadedKey, currentKey, lineN, lineSeq]);
+  }, [html, loadedKey, currentKey, lineCount, line, asSource]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -177,15 +195,9 @@ export default function Preview(props: PreviewProps) {
         <div className="mb-2 flex justify-end">
           <Segmented<NoteView>
             options={NOTE_VIEW_OPTIONS}
-            value={activeLine ? "source" : noteView}
+            value={noteView}
             onChange={(view) => {
-              if (activeLine) {
-                if (view === "source") return;
-                setDroppedSeq(activeLine.seq);
-                setNoteView(view);
-                return;
-              }
-              lastNoteView = view;
+              if (!pinned) lastNoteView = view;
               setNoteView(view);
             }}
           />
