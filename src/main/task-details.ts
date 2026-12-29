@@ -487,7 +487,7 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
       stopped = true;
       for (const queue of queues.values()) {
         const { running, waiting } = queue;
-        // A save or close already under way makes "keeps your words" untrue.
+        // A save under way may change the words; a closing task is already settled.
         const unfinished =
           running && running.phase !== "saving" && running.phase !== "closing"
             ? [running, ...waiting]
