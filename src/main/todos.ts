@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   projectKey,
   type Todo,
@@ -22,6 +24,10 @@ const DATE = /\s(\d{4}-\d{2}-\d{2})$/;
 const PROJECT = /\s@(\S+)$/;
 // "-[ ] a", "* [ ] a", "- []": the agent meant a task and missed the shape
 const LOOKS_LIKE_TASK = /^\s*[-*+]?\s*\[[ xX/]?\]/;
+// Windows refuses a rename while another process holds the target open
+const RENAME_REFUSALS = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RENAME_TRIES = 5;
+const RENAME_WAIT_MS = 50;
 
 export type ApplyResult =
   { ok: true; file: string } | { ok: false; error: string };
@@ -33,14 +39,39 @@ export interface TodoIO {
 
 // Only ENOENT reads as empty — a locked or unreadable file must fail the op,
 // or an add would overwrite the list with one line.
-export function fileTodoIO(todosPath: string): TodoIO {
+export function fileTodoIO(
+  todosPath: string,
+  rename: (from: string, to: string) => Promise<void> = fs.rename,
+): TodoIO {
+  async function replaceList(tmp: string): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await rename(tmp, todosPath);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code ?? "";
+        if (attempt === RENAME_TRIES || !RENAME_REFUSALS.has(code)) throw err;
+        await sleep(RENAME_WAIT_MS);
+      }
+    }
+  }
+
   return {
     read: () =>
       fs.readFile(todosPath, "utf8").catch((err: NodeJS.ErrnoException) => {
         if (err.code === "ENOENT") return "";
         throw err;
       }),
-    write: (file) => fs.writeFile(todosPath, file, "utf8"),
+    // a crash part way through a write must not leave the list empty
+    write: async (file) => {
+      const tmp = `${todosPath}.${randomUUID()}.tmp`;
+      try {
+        await fs.writeFile(tmp, file, { encoding: "utf8", flush: true });
+        await replaceList(tmp);
+      } catch (err) {
+        await fs.rm(tmp, { force: true });
+        throw err;
+      }
+    },
   };
 }
 

@@ -403,6 +403,79 @@ describe("fileTodoIO", () => {
     ).rejects.toThrow();
     await fs.rm(dir, { recursive: true });
   });
+
+  async function withList(
+    run: (dir: string, todosPath: string) => Promise<void>,
+  ): Promise<void> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "todos-"));
+    const todosPath = path.join(dir, "TODO.md");
+    try {
+      await run(dir, todosPath);
+    } finally {
+      await fs.rm(dir, { recursive: true });
+    }
+  }
+
+  const refusal = (code: string) => Object.assign(new Error("busy"), { code });
+
+  it("leaves no temp file after a write", () =>
+    withList(async (dir, todosPath) => {
+      const io = fileTodoIO(todosPath);
+      await io.write("- [ ] a\n");
+      await io.write("- [ ] b\n");
+      expect(await fs.readdir(dir)).toEqual(["TODO.md"]);
+      expect(await io.read()).toBe("- [ ] b\n");
+    }));
+
+  it("writes beside the list and renames over it", () =>
+    withList(async (dir, todosPath) => {
+      await fs.writeFile(todosPath, "old\n");
+      let atRename = "";
+      const rename = vi.fn(async (from: string, to: string) => {
+        atRename = await fs.readFile(to, "utf8");
+        await fs.rename(from, to);
+      });
+      await fileTodoIO(todosPath, rename).write("new\n");
+      expect(rename).toHaveBeenCalledTimes(1);
+      const [from, to] = rename.mock.calls[0];
+      expect(from).toMatch(/TODO\.md\..+\.tmp$/);
+      expect(path.dirname(from)).toBe(dir);
+      expect(to).toBe(todosPath);
+      expect(atRename).toBe("old\n");
+    }));
+
+  it.each(["EPERM", "EBUSY", "EACCES"])(
+    "tries again when Windows refuses the rename with %s",
+    (code) =>
+      withList(async (_dir, todosPath) => {
+        const rename = vi.fn(fs.rename).mockRejectedValueOnce(refusal(code));
+        await fileTodoIO(todosPath, rename).write("new\n");
+        expect(rename).toHaveBeenCalledTimes(2);
+        expect(await fs.readFile(todosPath, "utf8")).toBe("new\n");
+      }),
+  );
+
+  it("keeps the old list when the rename keeps failing", () =>
+    withList(async (dir, todosPath) => {
+      await fs.writeFile(todosPath, "old\n");
+      const rename = vi.fn().mockRejectedValue(refusal("EPERM"));
+      await expect(
+        fileTodoIO(todosPath, rename).write("new\n"),
+      ).rejects.toThrow("busy");
+      expect(rename).toHaveBeenCalledTimes(5);
+      expect(await fs.readFile(todosPath, "utf8")).toBe("old\n");
+      expect(await fs.readdir(dir)).toEqual(["TODO.md"]);
+    }));
+
+  it("does not retry another error", () =>
+    withList(async (dir, todosPath) => {
+      const rename = vi.fn().mockRejectedValue(refusal("ENOSPC"));
+      await expect(
+        fileTodoIO(todosPath, rename).write("new\n"),
+      ).rejects.toThrow("busy");
+      expect(rename).toHaveBeenCalledTimes(1);
+      expect(await fs.readdir(dir)).toEqual([]);
+    }));
 });
 
 describe("working mark", () => {
