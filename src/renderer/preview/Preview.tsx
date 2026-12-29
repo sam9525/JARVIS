@@ -61,8 +61,8 @@ export default function Preview(props: PreviewProps) {
     shownId ?? "",
   );
   const asSource = isCode || noteView === "source";
-  // which file and view `html` holds, so a line is looked for only in its own
-  // file's source
+  // which file and view `html` holds, so diagrams and the line mark wait for
+  // their own content
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [lineCount, setLineCount] = useState(0);
   const currentKey = `${shownId}|${asSource}`;
