@@ -156,3 +156,76 @@ describe("renderNote — resilience", () => {
     expect(html).not.toContain("bottom");
   });
 });
+
+describe("renderNote — source lines", () => {
+  const lined = { ...deps, sourceLines: true as const };
+
+  it("tags headings and paragraphs", async () => {
+    const html = await renderNote("# T\n\none\ntwo\n\nthree", lined);
+    expect(html).toContain('<h1 data-line="1">');
+    expect(html).toContain('<p data-line="3">one');
+    expect(html).toContain('<p data-line="6">three');
+  });
+
+  it("tags a list and its direct items", async () => {
+    const html = await renderNote(
+      "x\n\n- a\n  more\n- b\n  - deep\n- c",
+      lined,
+    );
+    expect(html).toContain('<ul data-line="3">');
+    expect(html).toContain('<li data-line="3">a');
+    expect(html).toContain('<li data-line="5">b');
+    expect(html).toContain('<li data-line="7">c');
+    expect(html).toContain("<li>deep");
+  });
+
+  it("tags items of a list with blank lines between", async () => {
+    const html = await renderNote("- a\n\n- b", lined);
+    expect(html).toContain('<li data-line="1">');
+    expect(html).toContain('<li data-line="3">');
+  });
+
+  it("keeps the checkbox of a task item", async () => {
+    const html = await renderNote("- [ ] a", lined);
+    expect(html).toContain('data-line="1"');
+    expect(html).toContain('type="checkbox"');
+  });
+
+  it("tags fenced code with its first code line", async () => {
+    const html = await renderNote("p\n\n```js\nx\n```", lined);
+    expect(html).toContain('<pre data-line="3" data-code-line="4">');
+  });
+
+  it("tags indented code on its own line", async () => {
+    const html = await renderNote("p\n\n    x", lined);
+    expect(html).toContain('<pre data-line="3" data-code-line="3">');
+  });
+
+  it("tags a table", async () => {
+    const html = await renderNote("p\n\n| a |\n| - |\n| 1 |", lined);
+    expect(html).toContain('<table data-line="3" data-row-line="3">');
+  });
+
+  it("counts CRLF lines once", async () => {
+    const html = await renderNote("a\r\n\r\nb", lined);
+    expect(html).toContain('<p data-line="3">b');
+  });
+
+  it("stays right after a repeated link definition", async () => {
+    const html = await renderNote(
+      "a\n\n[x]: http://a\n\nb\n\n[x]: http://c\n\nd",
+      lined,
+    );
+    expect(html).toContain('<p data-line="9">d');
+  });
+
+  it("tags nothing inside an embed", async () => {
+    const html = await renderNote("![[alpha]]", lined);
+    expect(html.match(/data-line/g)).toHaveLength(1);
+  });
+
+  it("adds nothing without sourceLines", async () => {
+    const html = await renderNote("# T\n\n- a", deps);
+    expect(html).not.toContain("data-line");
+  });
+});
