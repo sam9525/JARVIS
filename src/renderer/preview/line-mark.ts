@@ -41,7 +41,11 @@ function wrapCodeLine(pre: HTMLElement, index: number): HTMLElement | null {
   if (!code) return null;
   code.normalize();
   const first = code.firstChild;
-  if (code.childNodes.length !== 1 || !first || first.nodeType !== Node.TEXT_NODE) {
+  if (
+    code.childNodes.length !== 1 ||
+    !first ||
+    first.nodeType !== Node.TEXT_NODE
+  ) {
     return null;
   }
   const textNode = first as Text;
@@ -68,7 +72,9 @@ export function markRenderedLine(
   clearMarks(root);
 
   let match: HTMLElement | null = null;
-  for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-line]"))) {
+  for (const el of Array.from(
+    root.querySelectorAll<HTMLElement>("[data-line]"),
+  )) {
     const n = parseLine(el.getAttribute("data-line"));
     if (n !== null && n <= line) {
       match = el;

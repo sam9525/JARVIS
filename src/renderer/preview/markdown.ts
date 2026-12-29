@@ -44,7 +44,11 @@ function addAttrs(html: string, attrs: string): string {
   return html.replace(FIRST_OPEN_TAG, (tag) => `${tag} ${attrs}`);
 }
 
-function findAtLineStart(haystack: string, needle: string, from: number): number {
+function findAtLineStart(
+  haystack: string,
+  needle: string,
+  from: number,
+): number {
   if (!needle) return -1;
   let idx = haystack.indexOf(needle, from);
   while (idx !== -1 && idx > 0 && haystack[idx - 1] !== "\n") {
