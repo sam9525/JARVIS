@@ -68,7 +68,7 @@ export function fileTodoIO(
         await fs.writeFile(tmp, file, { encoding: "utf8", flush: true });
         await replaceList(tmp);
       } catch (err) {
-        await fs.rm(tmp, { force: true });
+        await fs.rm(tmp, { force: true }).catch(() => undefined);
         throw err;
       }
     },

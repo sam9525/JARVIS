@@ -476,6 +476,16 @@ describe("fileTodoIO", () => {
       expect(rename).toHaveBeenCalledTimes(1);
       expect(await fs.readdir(dir)).toEqual([]);
     }));
+
+  it("keeps the write error when the temp file cannot be removed", () =>
+    withList(async (_dir, todosPath) => {
+      const rename = vi.fn().mockRejectedValue(refusal("ENOSPC"));
+      const rm = vi.spyOn(fs, "rm").mockRejectedValueOnce(new Error("rm"));
+      await expect(
+        fileTodoIO(todosPath, rename).write("new\n"),
+      ).rejects.toThrow("busy");
+      rm.mockRestore();
+    }));
 });
 
 describe("working mark", () => {
