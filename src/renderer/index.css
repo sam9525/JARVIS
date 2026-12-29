@@ -299,6 +299,21 @@
     padding: 0;
   }
 
+  /* the block a review finding points at; a table row is filled through its
+     cells, because the header cells have a background of their own */
+  .preview-body .line-target:not(tr),
+  .preview-body tr.line-target > :is(th, td) {
+    box-shadow: inset 0 0 0 9999px
+      color-mix(in srgb, var(--color-accent) 12%, transparent);
+  }
+  .preview-body pre code > .line-target {
+    display: block;
+  }
+  /* a rule has no area to fill */
+  .preview-body hr.line-target {
+    border-top-color: var(--color-accent);
+  }
+
   /* mermaid diagrams: wide charts scroll sideways instead of shrinking */
   .preview-body .mermaid-diagram {
     overflow-x: auto;
