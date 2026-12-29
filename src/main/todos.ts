@@ -32,6 +32,17 @@ const RENAME_WAIT_MS = 50;
 export type ApplyResult =
   { ok: true; file: string } | { ok: false; error: string };
 
+export type RewriteResult =
+  | {
+      status: "saved";
+      title: string | null;
+      line: number;
+      raw: string;
+      newRaw: string;
+    }
+  | { status: "gone" }
+  | { status: "refused"; error: string };
+
 export interface TodoIO {
   read(): Promise<string>;
   write(file: string): Promise<void>;
@@ -374,56 +385,49 @@ export function createTodoStore(io: TodoIO, today: () => string) {
     rewriteText(
       want: { project: string; oldText: string; text: string },
       after?: (list: TodoList, title: string | null) => void,
-    ): Promise<
-      | { status: "saved"; title: string | null }
-      | { status: "gone" }
-      | { status: "refused"; error: string }
-    > {
+    ): Promise<RewriteResult> {
       const checked = checkTaskText(want.text);
       if (!checked.ok) {
         return Promise.resolve({ status: "refused", error: checked.error });
       }
-      const run = queue.then(
-        async (): Promise<
-          | { status: "saved"; title: string | null }
-          | { status: "gone" }
-          | { status: "refused"; error: string }
-        > => {
-          const file = await io.read();
-          // The last match is the newest, because an add appends.
-          const found = parseTodos(file)
-            .todos.filter(
-              (t) =>
-                !t.done &&
-                !t.working &&
-                sameProject(t.project, want.project) &&
-                t.text === want.oldText,
-            )
-            .pop();
-          if (!found) return { status: "gone" };
-          const r = applyOp(
-            file,
-            {
-              kind: "edit",
-              line: found.line,
-              raw: found.raw,
-              text: checked.value,
-              project: found.project,
-            },
-            today(),
-          );
-          if (!r.ok) return { status: "refused", error: r.error };
-          await io.write(r.file);
-          if (after) {
-            try {
-              after(parseTodos(r.file), found.title);
-            } catch (err) {
-              console.error("todo rewrite after failed:", err);
-            }
+      const run = queue.then(async (): Promise<RewriteResult> => {
+        const file = await io.read();
+        // The last match is the newest, because an add appends.
+        const found = parseTodos(file)
+          .todos.filter(
+            (t) =>
+              !t.done &&
+              !t.working &&
+              sameProject(t.project, want.project) &&
+              t.text === want.oldText,
+          )
+          .pop();
+        if (!found) return { status: "gone" };
+        const { line, raw, title } = found;
+        const r = applyOp(
+          file,
+          {
+            kind: "edit",
+            line,
+            raw,
+            text: checked.value,
+            project: found.project,
+          },
+          today(),
+        );
+        if (!r.ok) return { status: "refused", error: r.error };
+        await io.write(r.file);
+        const list = parseTodos(r.file);
+        if (after) {
+          try {
+            after(list, title);
+          } catch (err) {
+            console.error("todo rewrite after failed:", err);
           }
-          return { status: "saved", title: found.title };
-        },
-      );
+        }
+        const newRaw = list.todos.find((t) => t.line === line)?.raw ?? raw;
+        return { status: "saved", title, line, raw, newRaw };
+      });
       queue = run.catch(() => undefined);
       return run;
     },

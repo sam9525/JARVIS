@@ -26,7 +26,15 @@ const setup = () => {
   );
   const onTitled = vi.fn();
   const store = createTodoStore(io, () => DAY);
-  const apply = createTitledTodoOps({ store, suggest, onTitled });
+  const { apply, rewritten } = createTitledTodoOps({
+    store,
+    suggest,
+    onTitled,
+  });
+  const rewrite = async (text: string, oldText = "Fix the ring") => {
+    const saved = await store.rewriteText({ project: "My App", oldText, text });
+    if (saved.status === "saved") rewritten(saved);
+  };
   const land = async (title = "Ring") => {
     answer(title);
     await vi.waitFor(() => expect(onTitled).toHaveBeenCalled());
@@ -35,6 +43,7 @@ const setup = () => {
     io,
     store,
     apply,
+    rewrite,
     suggest,
     onTitled,
     land,
@@ -192,5 +201,81 @@ describe("createTitledTodoOps", () => {
     expect(failed.io.file).toBe(`${PLAIN}\n`);
     expect(log).toHaveBeenCalledTimes(1);
     log.mockRestore();
+  });
+
+  const editOp = (text: string, extra: { title?: string; raw?: string } = {}) =>
+    ({
+      kind: "edit",
+      line: 0,
+      raw: PLAIN,
+      text,
+      project: "My App",
+      ...extra,
+    }) as const;
+  const row = (title: string, text: string) =>
+    `- [ ] **${title}** ${text} @My-App ${DAY}\n`;
+
+  it("keeps the details when only the title changed", async () => {
+    const t = setup();
+    t.io.file = `${PLAIN}\n`;
+    await t.rewrite("Long details");
+    expect(await t.apply(editOp("Fix the ring", { title: "Mine" }))).toEqual({
+      ok: true,
+    });
+    expect(t.io.file).toBe(row("Mine", "Long details"));
+  });
+
+  it("lets a changed text win over the details", async () => {
+    const t = setup();
+    t.io.file = `${PLAIN}\n`;
+    await t.rewrite("Long details");
+    expect(await t.apply(editOp("My words", { title: "Mine" }))).toEqual({
+      ok: true,
+    });
+    expect(t.io.file).toBe(row("Mine", "My words"));
+  });
+
+  it("follows a title and then a rewrite", async () => {
+    const t = setup();
+    await t.apply(ADD);
+    await t.land();
+    await t.rewrite("Long details");
+    expect(await t.apply(editOp("Fix the ring"))).toEqual({ ok: true });
+    expect(t.io.file).toBe(row("Ring", "Long details"));
+  });
+
+  it("reads a double space as unchanged", async () => {
+    const t = setup();
+    const raw = `- [ ] Fix  the ring @My-App ${DAY}`;
+    t.io.file = `${raw}\n`;
+    await t.rewrite("Long details", "Fix  the ring");
+    expect(await t.apply(editOp("Fix the ring", { raw }))).toEqual({
+      ok: true,
+    });
+    expect(t.io.file).toBe(`- [ ] Long details @My-App ${DAY}\n`);
+  });
+
+  it("refuses an edit when someone else changed the line since", async () => {
+    const t = setup();
+    t.io.file = `${PLAIN}\n`;
+    await t.rewrite("Long details");
+    t.io.file = "- [ ] Another hand\n";
+    expect(await t.apply(editOp("Fix the ring"))).toEqual({
+      ok: false,
+      error: "stale",
+    });
+    expect(t.io.file).toBe("- [ ] Another hand\n");
+  });
+
+  it("ends on a line that was rewritten back", async () => {
+    const t = setup();
+    t.io.file = `${PLAIN}\n`;
+    await t.rewrite("B");
+    await t.rewrite("Fix the ring", "B");
+    t.io.file = "- [ ] Another hand\n";
+    expect(await t.apply(editOp("Fix the ring"))).toEqual({
+      ok: false,
+      error: "stale",
+    });
   });
 });

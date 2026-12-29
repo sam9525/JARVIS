@@ -67,8 +67,15 @@ export default function TodoComposer({
             ...(retitled && { title: typed || null }),
           };
     const r = await onOp(op);
-    setError(r.ok ? null : `Not saved: ${r.error}`);
-    if (!r.ok) return;
+    if (!r.ok) {
+      setError(
+        r.error === "stale"
+          ? "This task changed meanwhile. Copy your text, close this box and open the task again."
+          : `Not saved: ${r.error}`,
+      );
+      return;
+    }
+    setError(null);
     // an add stays open for the next task, keeping the chosen project
     if (request.mode === "add") {
       setTitle("");

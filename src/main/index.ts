@@ -791,7 +791,7 @@ app.whenReady().then(async () => {
       .read((list) => list)
       .then((list) => send("todos", list))
       .catch(console.error);
-  const applyTodoOp = createTitledTodoOps({
+  const titledOps = createTitledTodoOps({
     store: todoStore,
     suggest: (text) =>
       suggestTitle(
@@ -801,7 +801,7 @@ app.whenReady().then(async () => {
     onTitled: publishTodos,
   });
   ipcMain.handle("todo-op", async (_e, op: TodoOp) => {
-    const result = await applyTodoOp(op);
+    const result = await titledOps.apply(op);
     if (result.ok) publishTodos();
     return result;
   });
@@ -1182,6 +1182,7 @@ app.whenReady().then(async () => {
         });
       if (result.status === "gone") return;
       if (result.status === "refused") throw new Error(result.error);
+      titledOps.rewritten(result);
       await publishTodos();
       publishChart();
     },

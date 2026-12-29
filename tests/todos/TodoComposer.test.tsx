@@ -166,7 +166,9 @@ describe("TodoComposer", () => {
     );
     await key("Enter");
     expect(onClose).not.toHaveBeenCalled();
-    expect($('[data-testid="todo-error"]').textContent).toContain("stale");
+    expect($('[data-testid="todo-error"]').textContent).toBe(
+      "This task changed meanwhile. Copy your text, close this box and open the task again.",
+    );
   });
 
   it("offers projects after @ and moves the pick into the project", async () => {

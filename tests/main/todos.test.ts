@@ -1006,7 +1006,13 @@ describe("rewriteText", () => {
       oldText: "old",
       text: "new",
     });
-    expect(res).toEqual({ status: "saved", title: "T" });
+    expect(res).toEqual({
+      status: "saved",
+      title: "T",
+      line: 0,
+      raw: "- [ ] **T** old @JARVIS 2026-12-01",
+      newRaw: "- [ ] **T** new @JARVIS 2026-12-01",
+    });
     expect(io.file).toBe(
       "- [ ] **T** new @JARVIS 2026-12-01\r\n  - [ ] check\r\n",
     );
@@ -1020,7 +1026,7 @@ describe("rewriteText", () => {
       oldText: "old",
       text: "new",
     });
-    expect(res).toEqual({ status: "saved", title: null });
+    expect(res).toMatchObject({ status: "saved", title: null, line: 1 });
     expect(io.file).toBe(`${line}\n- [ ] new @JARVIS 2026-12-01\n`);
   });
 
@@ -1087,7 +1093,7 @@ describe("rewriteText", () => {
       return list.todos[0].text;
     });
 
-    expect(await p1).toEqual({ status: "saved", title: "T" });
+    expect(await p1).toMatchObject({ status: "saved", title: "T" });
     expect(await p2).toBe("new");
     expect(order).toEqual(["write", "after-start", "after-end", "next"]);
 
@@ -1100,7 +1106,7 @@ describe("rewriteText", () => {
         throw new Error("boom");
       },
     );
-    expect(throwing).toEqual({ status: "saved", title: "T" });
+    expect(throwing).toMatchObject({ status: "saved", title: "T" });
     expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
   });
@@ -1112,7 +1118,7 @@ describe("rewriteText", () => {
       oldText: "old",
       text: "new",
     });
-    expect(res).toEqual({ status: "saved", title: null });
+    expect(res).toMatchObject({ status: "saved", title: null });
     expect(io.file).toBe("- [ ] new @My-App 2026-12-01\n");
   });
 });
