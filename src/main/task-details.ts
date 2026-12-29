@@ -28,6 +28,8 @@ export interface TaskDetailsDeps {
   ): Promise<void>;
   /** key is null when no tab opened */
   failed(ws: Workspace, key: string | null, message: string): void;
+  /** the app is closing with details still on the way; one call per project */
+  interrupted(ws: Workspace, message: string): void;
   /** true when a session that is not a details tab now holds this key */
   reused(key: string): boolean;
   log(line: string): void;
@@ -44,16 +46,24 @@ type SubmitOutcome =
   | { kind: "gone" };
 
 type Phase =
-  "lookup" | "opening" | "submitting" | "waiting" | "settling" | "closing";
+  | "lookup"
+  | "opening"
+  | "submitting"
+  | "waiting"
+  | "settling"
+  | "saving"
+  | "closing";
 
 interface QueuedItem {
   ws: Workspace;
   text: string;
+  title: string | null;
 }
 
 interface Running {
   ws: Workspace;
   text: string;
+  title: string | null;
   phase: Phase;
   bufferedFinish: Finish | null;
   exited: boolean;
@@ -85,10 +95,18 @@ function failureMessage(
   return `Task details failed: "${taskLabel(task)}" — ${clean}. The task keeps your words.`;
 }
 
-function createRunning(ws: Workspace, text: string): Running {
+function interruptedMessage(
+  tasks: Array<{ title: string | null; text: string }>,
+): string {
+  const names = tasks.map((task) => `"${taskLabel(task)}"`).join(", ");
+  return `Task details failed: ${names} — JARVIS closed before the details were ready. The tasks keep your words.`;
+}
+
+function createRunning({ ws, text, title }: QueuedItem): Running {
   return {
     ws,
     text,
+    title,
     phase: "lookup",
     bufferedFinish: null,
     exited: false,
@@ -129,10 +147,13 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
     finish: { message: string; ended: TurnEnd; error?: string },
   ): void;
   gone(key: string): void;
+  /** reports every unfinished task through `interrupted`; nothing runs after it */
+  stop(): void;
 } {
   const queues = new Map<string, ProjectQueue>();
   const byKey = new Map<string, Running>();
   const recentlyClosed = new Map<string, number>();
+  let stopped = false;
 
   function recordRecentlyClosed(key: string): void {
     const now = Date.now();
@@ -201,6 +222,7 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
       deps.log(
         `task details openTodos failed (${ws.name}): ${errMessage(err)}`,
       );
+      if (stopped) return;
       deps.failed(
         ws,
         null,
@@ -208,6 +230,7 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
       );
       return;
     }
+    if (stopped) return;
 
     // Re-read by exact text so a task ticked, edited or started while waiting is skipped.
     const task = todos.find((t) => !t.done && t.text === running.text);
@@ -220,9 +243,11 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
       opened = await deps.open(ws);
     } catch (err) {
       deps.log(`task details open failed (${ws.name}): ${errMessage(err)}`);
+      if (stopped) return;
       deps.failed(ws, null, failureMessage(task, errMessage(err)));
       return;
     }
+    if (stopped) return;
     if (!opened.ok) {
       deps.failed(ws, null, failureMessage(task, opened.reason));
       return;
@@ -235,6 +260,7 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
     try {
       const prompt = detailsPrompt(task, others);
       const submitOutcome = await submitAndRaceGone(running, key, prompt);
+      if (stopped) return;
       if (submitOutcome.kind === "gone") {
         deps.failed(
           ws,
@@ -273,6 +299,7 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
       } else {
         outcome = await waitForFinish(running);
       }
+      if (stopped) return;
 
       if (outcome.kind === "gone") {
         deps.failed(
@@ -311,6 +338,7 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
       }
 
       try {
+        running.phase = "saving";
         await deps.save(ws, task.text, {
           text: parsed.text,
           chart: parsed.chart,
@@ -319,20 +347,26 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
         deps.log(
           `task details save failed (${taskLabel(task)}): ${errMessage(err)}`,
         );
+        if (stopped) return;
         deps.failed(ws, key, failureMessage(task, errMessage(err)));
       }
     } finally {
-      // Mark closing before close() so the tab's exit event does nothing.
-      running.phase = "closing";
-      running.wake = null;
-      try {
-        await deps.close(key);
-      } catch (err) {
-        deps.log(`task details close failed (${key}): ${errMessage(err)}`);
-      } finally {
-        byKey.delete(key);
-        recordRecentlyClosed(key);
-      }
+      // A stopped queue leaves its tab to the quit, which ends every pty.
+      if (!stopped) await closeTab(running, key);
+    }
+  }
+
+  async function closeTab(running: Running, key: string): Promise<void> {
+    // Mark closing before close() so the tab's exit event does nothing.
+    running.phase = "closing";
+    running.wake = null;
+    try {
+      await deps.close(key);
+    } catch (err) {
+      deps.log(`task details close failed (${key}): ${errMessage(err)}`);
+    } finally {
+      byKey.delete(key);
+      recordRecentlyClosed(key);
     }
   }
 
@@ -347,7 +381,7 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
         );
       }
       const next = queue.waiting.shift();
-      queue.running = next ? createRunning(next.ws, next.text) : null;
+      queue.running = next ? createRunning(next) : null;
     }
     queues.delete(wsId);
   }
@@ -365,8 +399,14 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
         deps.log(
           `task details openTodos failed (${ws.name}): ${errMessage(err)}`,
         );
-        return { ok: false, error: "the to-do list cannot be read" };
+        return {
+          ok: false,
+          error: stopped
+            ? "JARVIS is closing"
+            : "the to-do list cannot be read",
+        };
       }
+      if (stopped) return { ok: false, error: "JARVIS is closing" };
       const matched = matchTask(task, todos);
       if (!matched.ok) return matched;
       const given = cleanText(String(task));
@@ -395,12 +435,13 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
         return { ok: false, error: "its details are already on the way" };
       }
 
+      const item = { ws, text: matched.text, title: found?.title ?? null };
       if (queue.running) {
-        queue.waiting.push({ ws, text: matched.text });
+        queue.waiting.push(item);
         return { ok: true, text: matched.text, started: false };
       }
 
-      queue.running = createRunning(ws, matched.text);
+      queue.running = createRunning(item);
       void pump(ws.id, queue);
       return { ok: true, text: matched.text, started: true };
     },
@@ -438,6 +479,23 @@ export function createTaskDetails(deps: TaskDetailsDeps): {
         running.exited = true;
         // An answer already held counts once the submit is confirmed.
         if (!running.bufferedFinish) running.wake?.({ kind: "gone" });
+      }
+    },
+
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      for (const queue of queues.values()) {
+        const { running, waiting } = queue;
+        // A save or close already under way makes "keeps your words" untrue.
+        const unfinished =
+          running && running.phase !== "saving" && running.phase !== "closing"
+            ? [running, ...waiting]
+            : waiting;
+        queue.waiting = [];
+        if (unfinished.length) {
+          deps.interrupted(unfinished[0].ws, interruptedMessage(unfinished));
+        }
       }
     },
   };

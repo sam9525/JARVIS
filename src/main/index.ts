@@ -1192,6 +1192,12 @@ app.whenReady().then(async () => {
         message,
         "failed",
       ),
+    interrupted: (ws, message) =>
+      orchestrator.queueFinish(
+        sessionKey(ws.id, DETAILS_LABEL),
+        message,
+        "failed",
+      ),
     reused: (key) => {
       const info = sessions.get(key);
       return info !== undefined && !info.peerOf;
@@ -2919,6 +2925,8 @@ app.whenReady().then(async () => {
     // ponytail: a crash or kill skips this, so those sessions are not offered
     for (const key of ptyManager.keys())
       if (key !== mainAgent.id) rememberClosed(key);
+    // the report of cut-off task details is written while the app still runs
+    taskDetails.stop();
     feed.stopAll();
     ptyManager.killAll();
     void todosWatcher?.close();

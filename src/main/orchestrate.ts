@@ -454,6 +454,13 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     autoApproved.delete(key);
   };
 
+  function enqueue(finish: Finish): void {
+    changeQueue((q) => {
+      q.push(finish);
+      if (q.length > QUEUE_MAX) q.shift();
+    });
+  }
+
   // hands a finish to the parked watcher, else queues it and nudges the main
   // agent. A parked waiter never reaches the nudge, so a finish wakes the
   // agent exactly one way.
@@ -465,10 +472,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       w(finish);
       return;
     }
-    changeQueue((q) => {
-      q.push(finish);
-      if (q.length > QUEUE_MAX) q.shift();
-    });
+    enqueue(finish);
     // Nobody is parked, so nothing would read the queue on its own — a
     // Claude Code session at an idle prompt does not act. The nudge is what
     // starts the turn that drains it.
@@ -1638,6 +1642,15 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       };
       autoApproved.delete(sessionKey);
       deliverFinish(finish);
+    },
+
+    // For a finish reported while the app quits: a parked watcher and the main
+    // agent die with it, so only the saved queue reaches the next start.
+    queueFinish(sessionKey: string, message: string, ended: FinishEnd): void {
+      const text = message.trim();
+      if (!text) return;
+      const target = finishTarget(sessionKey);
+      if (target) enqueue({ ...target, message: text, ended });
     },
 
     publishQuestion(p: AskPrompt): void {

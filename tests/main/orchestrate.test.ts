@@ -1381,6 +1381,26 @@ describe("orchestrate finish queue persistence", () => {
   });
 });
 
+describe("orchestrate.queueFinish", () => {
+  it("queues a finish past a parked watcher and never nudges", async () => {
+    const { orch, saves, nudges } = setup();
+    const parked = orch.watch(30);
+
+    orch.queueFinish("d:/aero", "Task details failed: x", "failed");
+
+    expect(saves.at(-1)).toEqual([
+      expect.objectContaining({
+        workspace: "AeroGraph",
+        message: "Task details failed: x",
+        ended: "failed",
+      }),
+    ]);
+    expect(nudges).toEqual([]);
+    orch.publishFinish("d:/aero", "real");
+    expect(await parked).toMatchObject({ message: "real" });
+  });
+});
+
 describe("orchestrate re-nudges until the queue is read", () => {
   const first: Finish = {
     workspace: "AeroGraph",

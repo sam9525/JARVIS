@@ -80,7 +80,9 @@ interface Harness {
   }>;
   failed: Array<{ ws: Workspace; key: string | null; message: string }>;
   logs: string[];
+  interrupted: Array<{ ws: Workspace; message: string }>;
   reusedKeys: Set<string>;
+  setOpenTodos(fn: TaskDetailsDeps["openTodos"]): void;
   setOpen(fn: TaskDetailsDeps["open"]): void;
   setSubmit(fn: TaskDetailsDeps["submit"]): void;
   setClose(fn: TaskDetailsDeps["close"]): void;
@@ -95,9 +97,12 @@ function setup(ws: Workspace, todos: Todo[]): Harness {
   const saved: Harness["saved"] = [];
   const failed: Harness["failed"] = [];
   const logs: string[] = [];
+  const interrupted: Harness["interrupted"] = [];
   const reusedKeys = new Set<string>();
   let seq = 0;
 
+  let openTodosImpl: TaskDetailsDeps["openTodos"] = async (target) =>
+    todosByWs.get(target.id) ?? [];
   let openImpl: TaskDetailsDeps["open"] = async (target) => ({
     ok: true,
     key: `${target.name.toLowerCase()}#${++seq}`,
@@ -107,7 +112,7 @@ function setup(ws: Workspace, todos: Todo[]): Harness {
   let saveImpl: TaskDetailsDeps["save"] = async () => undefined;
 
   const queue = createTaskDetails({
-    openTodos: async (target) => todosByWs.get(target.id) ?? [],
+    openTodos: (target) => openTodosImpl(target),
     open: async (target) => {
       opened.push(target);
       return openImpl(target);
@@ -127,6 +132,9 @@ function setup(ws: Workspace, todos: Todo[]): Harness {
     failed: (target, key, message) => {
       failed.push({ ws: target, key, message });
     },
+    interrupted: (target, message) => {
+      interrupted.push({ ws: target, message });
+    },
     reused: (key) => reusedKeys.has(key),
     log: (line) => {
       logs.push(line);
@@ -142,7 +150,11 @@ function setup(ws: Workspace, todos: Todo[]): Harness {
     saved,
     failed,
     logs,
+    interrupted,
     reusedKeys,
+    setOpenTodos: (fn) => {
+      openTodosImpl = fn;
+    },
     setOpen: (fn) => {
       openImpl = fn;
     },
@@ -811,5 +823,186 @@ describe("createTaskDetails", () => {
     expect(h.opened).toHaveLength(2);
     expect(h.submitted).toHaveLength(2);
     expect(h.submitted[1].prompt).toContain("Task: Second task");
+  });
+
+  function closingMessage(...labels: string[]): string {
+    const names = labels.map((label) => `"${label}"`).join(", ");
+    return `Task details failed: ${names} \u2014 JARVIS closed before the details were ready. The tasks keep your words.`;
+  }
+
+  it("names every unfinished task of a project in one message at stop", async () => {
+    const ws = makeWs();
+    const h = setup(ws, [makeTodo("One"), makeTodo("Two")]);
+    await h.queue.request(ws, "One");
+    await h.queue.request(ws, "Two");
+    await flush();
+
+    h.queue.stop();
+
+    expect(h.interrupted).toEqual([
+      { ws, message: closingMessage("One", "Two") },
+    ]);
+    expect(h.failed).toEqual([]);
+  });
+
+  it("names a titled task by its title, running or waiting", async () => {
+    const ws = makeWs();
+    const h = setup(ws, [
+      makeTodo("First long text", { title: "Alpha" }),
+      makeTodo("Second long text", { title: "Beta" }),
+    ]);
+    await h.queue.request(ws, "First");
+    await h.queue.request(ws, "Second");
+    await flush();
+
+    h.queue.stop();
+
+    expect(h.interrupted).toEqual([
+      { ws, message: closingMessage("Alpha", "Beta") },
+    ]);
+  });
+
+  it("sends one message per project", async () => {
+    const wsA = makeWs({ id: "/code/alpha", name: "Alpha" });
+    const wsB = makeWs({ id: "/code/beta", name: "Beta" });
+    const h = setup(wsA, [makeTodo("Alpha task")]);
+    h.todosByWs.set(wsB.id, [makeTodo("Beta task", { project: "Beta" })]);
+    await h.queue.request(wsA, "Alpha");
+    await h.queue.request(wsB, "Beta");
+    await flush();
+
+    h.queue.stop();
+
+    expect(h.interrupted).toEqual([
+      { ws: wsA, message: closingMessage("Alpha task") },
+      { ws: wsB, message: closingMessage("Beta task") },
+    ]);
+  });
+
+  it.each([
+    "lookup",
+    "lookup that fails",
+    "opening",
+    "opening that fails",
+    "submitting",
+    "waiting",
+  ])("does nothing more after a stop during %s", async (phase) => {
+    const ws = makeWs();
+    const todos = [makeTodo("First task")];
+    const h = setup(ws, todos);
+    const lookup = deferred<Todo[]>();
+    const open = deferred<{ ok: true; key: string }>();
+    const submit = deferred<boolean>();
+    let reads = 0;
+    if (phase.startsWith("lookup")) {
+      h.setOpenTodos(async () => (++reads === 1 ? todos : lookup.promise));
+    }
+    if (phase.startsWith("opening")) h.setOpen(() => open.promise);
+    if (phase === "submitting") h.setSubmit(() => submit.promise);
+
+    await h.queue.request(ws, "First");
+    await flush();
+    const openedBefore = h.opened.length;
+    const submittedBefore = h.submitted.length;
+
+    h.queue.stop();
+    if (phase === "lookup") lookup.resolve(todos);
+    if (phase === "lookup that fails") lookup.reject(new Error("locked"));
+    if (phase === "opening") open.resolve({ ok: true, key: "app#1" });
+    if (phase === "opening that fails") open.reject(new Error("no tab"));
+    if (phase === "submitting") submit.resolve(false);
+    await flush();
+    h.queue.gone("app#1");
+    await flush();
+
+    expect(h.opened).toHaveLength(openedBefore);
+    expect(h.submitted).toHaveLength(submittedBefore);
+    expect(h.saved).toEqual([]);
+    expect(h.closed).toEqual([]);
+    expect(h.failed).toEqual([]);
+    expect(h.interrupted).toEqual([
+      { ws, message: closingMessage("First task") },
+    ]);
+  });
+
+  it.each([true, false])(
+    "refuses a request that the stop overtakes, list read: %s",
+    async (readable) => {
+      const ws = makeWs();
+      const h = setup(ws, [makeTodo("First task")]);
+      const lookup = deferred<Todo[]>();
+      h.setOpenTodos(() => lookup.promise);
+
+      const answer = h.queue.request(ws, "First");
+      h.queue.stop();
+      if (readable) lookup.resolve([makeTodo("First task")]);
+      else lookup.reject(new Error("locked"));
+
+      expect(await answer).toEqual({ ok: false, error: "JARVIS is closing" });
+      await flush();
+      expect(h.opened).toEqual([]);
+      expect(h.interrupted).toEqual([]);
+    },
+  );
+
+  it("does not name a task whose tab is closing", async () => {
+    const ws = makeWs();
+    const h = setup(ws, [makeTodo("First task")]);
+    const close = deferred<void>();
+    h.setClose(() => close.promise);
+    await h.queue.request(ws, "First");
+    await flush();
+    h.queue.finished("app#1", { message: goodJson(), ended: "finished" });
+    await flush();
+    expect(h.closed).toEqual(["app#1"]);
+
+    h.queue.stop();
+    close.resolve();
+    await flush();
+
+    expect(h.interrupted).toEqual([]);
+    expect(h.failed).toEqual([]);
+  });
+
+  it.each([true, false])(
+    "does not name a task that is being saved, save succeeds: %s",
+    async (succeeds) => {
+      const ws = makeWs();
+      const h = setup(ws, [makeTodo("First task"), makeTodo("Second task")]);
+      const save = deferred<void>();
+      h.setSave(() => save.promise);
+      await h.queue.request(ws, "First");
+      await h.queue.request(ws, "Second");
+      await flush();
+      h.queue.finished("app#1", { message: goodJson(), ended: "finished" });
+      await flush();
+      expect(h.saved).toHaveLength(1);
+
+      h.queue.stop();
+      if (succeeds) save.resolve();
+      else save.reject(new Error("disk full"));
+      await flush();
+
+      expect(h.interrupted).toEqual([
+        { ws, message: closingMessage("Second task") },
+      ]);
+      expect(h.failed).toEqual([]);
+      expect(h.closed).toEqual([]);
+      expect(h.opened).toHaveLength(1);
+    },
+  );
+
+  it("says nothing with no details on the way, and nothing twice", async () => {
+    const ws = makeWs();
+    const idle = setup(ws, [makeTodo("First task")]);
+    idle.queue.stop();
+    expect(idle.interrupted).toEqual([]);
+
+    const busy = setup(ws, [makeTodo("First task")]);
+    await busy.queue.request(ws, "First");
+    await flush();
+    busy.queue.stop();
+    busy.queue.stop();
+    expect(busy.interrupted).toHaveLength(1);
   });
 });
