@@ -332,7 +332,8 @@ describe("AskPanel Back", () => {
               chosen: [c, d],
             });
           }
-  });
+    // 36 mounts, which pass 5 s when the whole suite shares the CPU
+  }, 30_000);
 
   it("no Back on page 1", async () => {
     await mount(prompt([fruit(), color()]));
