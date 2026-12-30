@@ -365,10 +365,37 @@ describe("settings", () => {
     expect((await loadSettings(f)).panels.home.todos).toEqual(todos);
   });
 
+  it("keeps the chart panel's geometry", async () => {
+    const box = { x: 9, y: 50, w: 900, h: 420, collapsed: false, z: 22 };
+    const f = await writeSettings({ panels: { home: { "todo-chart": box } } });
+    expect((await loadSettings(f)).panels.home["todo-chart"]).toEqual(box);
+  });
+
   it("keeps the progress panel's geometry", async () => {
     const progress = { x: 5, y: 44, w: 520, h: 300, collapsed: false, z: 21 };
     const f = await writeSettings({ panels: { workspace: { progress } } });
     expect((await loadSettings(f)).panels.workspace.progress).toEqual(progress);
+  });
+
+  it("keeps a panel's maxH and drops only a bad one", async () => {
+    const box = { x: 5, y: 44, w: 520, h: 200, collapsed: false, z: 21 };
+    const load = async (maxH: unknown) =>
+      (
+        await loadSettings(
+          await writeSettings({
+            panels: { home: { progress: { ...box, maxH } } },
+          }),
+        )
+      ).panels.home.progress;
+    expect(await load(360)).toEqual({ ...box, maxH: 360 });
+    expect(await load("tall")).toEqual(box);
+    expect(await load(-1)).toEqual(box);
+  });
+
+  it("keeps the review panel's geometry", async () => {
+    const review = { x: 5, y: 44, w: 900, h: 560, collapsed: false, z: 21 };
+    const f = await writeSettings({ panels: { home: { review } } });
+    expect((await loadSettings(f)).panels.home.review).toEqual(review);
   });
 
   it("keeps a saved progressView and falls back to chips", async () => {
@@ -625,6 +652,15 @@ describe("settings", () => {
     const s = await loadSettings(file);
     expect(s.headColor).toBeUndefined();
     expect(Object.keys(s.headMouths ?? {})).toEqual(["ok"]);
+  });
+
+  it("keeps a workspace-only Codex sandbox and drops any other value", async () => {
+    const load = async (codexSandbox: unknown) =>
+      (await loadSettings(await writeSettings({ codexSandbox }))).codexSandbox;
+    expect(await load("workspace")).toBe("workspace");
+    expect(await load("full")).toBeUndefined();
+    expect(await load(true)).toBeUndefined();
+    expect(defaultSettings().codexSandbox).toBeUndefined();
   });
 });
 

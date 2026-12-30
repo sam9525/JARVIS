@@ -121,7 +121,9 @@ import { setViewMode } from "../src/renderer/session-screen/view-mode";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 let settingsOnDisk: Settings;
-const setSettings = vi.fn(() => Promise.resolve());
+const setSettings = vi.fn<(s: Settings) => Promise<void>>(() =>
+  Promise.resolve(),
+);
 let statusListener: ((s: WorkspaceStatus[]) => void) | null = null;
 const setVoiceOn = vi.fn();
 let sayListener: ((text: string) => void) | null = null;
@@ -186,7 +188,9 @@ beforeEach(() => {
     getCardSnapshots: () => Promise.resolve([]),
     ptyInput: () => Promise.resolve(true),
     onGraph: () => () => undefined,
+    onGraphChanged: () => () => undefined,
     onWorkspacesChanged: () => () => undefined,
+    askReady: () => undefined,
     onToolEvent: (cb: (e: any) => void) => {
       toolListener = cb;
       return () => undefined;
@@ -220,6 +224,8 @@ beforeEach(() => {
     onTodos: () => () => undefined,
     getMcpUpdate: () => Promise.resolve(null),
     onMcpUpdate: () => () => undefined,
+    getTodoChart: () => Promise.resolve({}),
+    onTodoChart: () => () => undefined,
     getTodoProposals: () => Promise.resolve(bootProposals),
     onTodoProposals: (cb: (list: TodoProposal[], added: string[]) => void) => {
       proposalListener = cb;
@@ -229,6 +235,7 @@ beforeEach(() => {
     },
     onShowTodos: () => () => undefined,
     onPreviewPath: () => () => undefined,
+    onOpenTab: () => () => undefined,
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
     onSubagents: () => () => undefined,
@@ -241,8 +248,12 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
+  try {
+    act(() => root.unmount());
+    container.remove();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 const flush = async () => {
@@ -258,6 +269,26 @@ const mount = async () => {
   });
   await flush();
 };
+
+describe("App: installed app hides voice", () => {
+  it("starts no microphone in an installed app, and keeps the saved setting", async () => {
+    vi.stubEnv("DEV", false);
+    captured.heard = null;
+    settingsOnDisk = { ...defaultSettings(), voiceControl: true };
+    await mount();
+    await act(async () => {
+      resolveWorkspaces!([ORCHESTRATOR]);
+    });
+    await flush();
+
+    expect(captured.heard).toBeNull();
+    expect(container.querySelector('[data-testid="voice-toggle"]')).toBeNull();
+    expect(setVoiceOn).not.toHaveBeenCalledWith(true);
+    expect(setSettings.mock.calls.some(([s]) => s.voiceControl === false)).toBe(
+      false,
+    );
+  });
+});
 
 describe("App: voice restored-message race", () => {
   // settings resolve (micOn -> true) before the orchestrator is known — the
@@ -1015,6 +1046,29 @@ describe("App: the main agent's question waits for the voice", () => {
       [
         "Self asks: Built the panel. Approve?. Options: Approve, Review in browser.",
       ],
+    ]);
+  });
+
+  it("speaks what each option does", async () => {
+    await boot(true);
+    const base = selfAsk(1);
+    await act(async () =>
+      askListener!({
+        ...base,
+        questions: [
+          {
+            ...base.questions[0],
+            options: [
+              { label: "Approve", description: "Goes on. Then stops." },
+              { label: "Not now", description: "" },
+            ],
+          },
+        ],
+      }),
+    );
+    await flush();
+    expect(askLines()).toEqual([
+      ["Self asks: Approve?. Options: Approve: Goes on. Not now."],
     ]);
   });
 

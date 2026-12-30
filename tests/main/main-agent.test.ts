@@ -14,7 +14,9 @@ import {
   dailyBriefPrompt,
   ensureMainAgent,
   finishNudge,
+  isFinishNudge,
   GUIDE_HASH_FILE,
+  MAIN_AGENT_ENV,
   MAIN_AGENT_MODEL,
   MAIN_AGENT_NAME,
   CLEAR_GAP_MS,
@@ -66,6 +68,13 @@ describe("mainAgentWorkspace", () => {
 
   it("launches on sonnet", () => {
     expect(MAIN_AGENT_MODEL).toBe("sonnet");
+  });
+
+  it("compacts at 40% of the default 400K window", () => {
+    expect(MAIN_AGENT_ENV).toEqual({
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000",
+      CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "40",
+    });
   });
 });
 
@@ -276,6 +285,7 @@ describe("ensureMainAgent", () => {
       AGENT_GUIDE.indexOf("\n## ", from + 1),
     );
     expect(finish).toContain("autoApproved");
+    expect(finish).toContain("`checks` means");
   });
 
   it("the Finish summary tells the agent to speak a question finish", () => {
@@ -286,6 +296,11 @@ describe("ensureMainAgent", () => {
     );
     expect(finish).toContain('`ended: "question"`');
     expect(finish).toContain("waiting on the user in");
+    const flat = finish.replace(/\s+/g, " ");
+    expect(flat).toContain("what it does");
+    expect(flat).toContain("give only the first one with its options");
+    expect(flat).toContain("one paragraph under 500 characters");
+    expect(flat).not.toContain("then name the options");
   });
 
   it("tells the agent to re-arm the watch and to keep the summary spoken", () => {
@@ -297,7 +312,7 @@ describe("ensureMainAgent", () => {
     expect(AGENT_GUIDE).toContain("Split into");
     expect(AGENT_GUIDE).not.toContain("pipeline prompt");
     expect(AGENT_GUIDE).not.toContain("follow the pipeline");
-    expect(AGENT_GUIDE).toContain("Go on with spec 1 only.");
+    expect(AGENT_GUIDE).not.toContain("Go on with spec 1 only");
     expect(AGENT_GUIDE).not.toContain("After spec 1 is built");
     expect(AGENT_GUIDE).not.toContain("writes separate specs one at a time");
     expect(AGENT_GUIDE).toContain("instead, with no");
@@ -320,7 +335,9 @@ describe("ensureMainAgent", () => {
     expect(working).toContain(
       "a `## <workspace> <label>` heading, then the full prompt in a\nfenced block",
     );
-    expect(working).toContain("queued under the task's own one-word\nlabel");
+    expect(working.replace(/\s+/g, " ")).not.toContain(
+      "queued under the task's own one-word label",
+    );
     const turn = section("What starts your turn");
     expect(turn).toContain("QUEUE.md");
     expect(turn).toContain("at the tab limit");
@@ -330,6 +347,18 @@ describe("ensureMainAgent", () => {
     expect(AGENT_GUIDE).toContain("jarvis_todos");
     expect(AGENT_GUIDE).toContain("TODO.md");
     expect(AGENT_GUIDE).toContain("YYYY-MM-DD");
+  });
+
+  it("tells the main agent to write a title in front of the full text", () => {
+    expect(AGENT_GUIDE).toContain(
+      "- [ ] **Short title** text @project YYYY-MM-DD",
+    );
+    expect(AGENT_GUIDE).toContain(
+      "- [ ] **First version** Build the first version @<project> YYYY-MM-DD",
+    );
+    expect(AGENT_GUIDE.replace(/\s+/g, " ")).toContain(
+      "On every task you add, write a title of up to 60 characters, without *, that names the result, then the user's full text. Never shorten or reword the text. Never change an existing task only to add a title.",
+    );
   });
 
   it("checks a task off on the user's agreement or a merge into develop, not a bare finish", () => {
@@ -379,7 +408,7 @@ describe("ensureMainAgent", () => {
     }
     for (const needle of [
       'session: "main"',
-      'jarvis_launch` with `label: "main"` and the task as',
+      '`label: "main"` and the planning prompt as',
       "the prompt is held",
       "launch a fresh session with",
       "/clear",
@@ -483,6 +512,22 @@ describe("finishNudge", () => {
   });
 });
 
+describe("isFinishNudge", () => {
+  it("accepts the text finishNudge writes, whatever the names", () => {
+    expect(isFinishNudge(finishNudge("JARVIS", "review"))).toBe(true);
+    expect(isFinishNudge(finishNudge("My Café 專案", "main"))).toBe(true);
+    expect(isFinishNudge(`${finishNudge("JARVIS", "review")}\n`)).toBe(true);
+  });
+
+  it("refuses the user's own prompts and the daily briefing", () => {
+    expect(isFinishNudge("Workspace JARVIS just finished, what next?")).toBe(
+      false,
+    );
+    expect(isFinishNudge("What is running?")).toBe(false);
+    expect(isFinishNudge("Daily briefing. Read my notes.")).toBe(false);
+  });
+});
+
 describe("AGENT_GUIDE Finish summary", () => {
   it("holds every rule that left the nudge", () => {
     expect(AGENT_GUIDE).toContain("## Finish summary");
@@ -521,6 +566,36 @@ describe("AGENT_GUIDE Finish summary", () => {
       AGENT_GUIDE.indexOf("## Finish summary"),
     );
     expect(AGENT_GUIDE).toContain("Follow Finish summary below.");
+  });
+
+  it("tells the agent to ask before Claude takes over at a usage limit", () => {
+    const flat = AGENT_GUIDE.replace(/\s+/g, " ");
+    expect(flat).toContain("starts with `usage_limit`");
+    expect(flat).toContain(
+      "send the same task to a new Claude tab of that workspace: `jarvis_send` with `fresh: true`, a one-word `label` and no `agent`, never to the limited tab.",
+    );
+    expect(flat).toContain("Continue with Claude");
+    expect(flat).toContain("Stop here");
+  });
+
+  it("tells the agent how to treat a still-running finish", () => {
+    const flat = AGENT_GUIDE.replace(/\s+/g, " ");
+    expect(flat).toContain(
+      'A finish with `ended: "background"` comes from a turn that still waits on background work.',
+    );
+    expect(flat).toContain(
+      'Skip this step for `ended: "background"`, unless the message is a real report (see Finish summary).',
+    );
+    // a Not merged: message ends with git's reason, so any line counts
+    expect(flat).toContain(
+      "a message with a line that starts with `Ready to merge:`, `Merged:`, `Not merged:` or `Manual checks:`, or one that starts with `Split into` or `Order not started.`.",
+    );
+    expect(flat).toContain(
+      '(`"question"`, `"failed"`, `"quiet"`, `"background"`)',
+    );
+    expect(flat).toContain(
+      "When that tab's later finish repeats a report you already handled, say so in one sentence and do not queue, send, check off or add anything again.",
+    );
   });
 });
 
@@ -1074,5 +1149,261 @@ describe("ready branches go to the main tab", () => {
     expect(brief).toMatch(
       /last line is `?Ready to merge:`? is not finished unless/,
     );
+  });
+});
+
+describe("new projects get their own workspace", () => {
+  const section = (title: string) => {
+    const from = AGENT_GUIDE.indexOf(`\n## ${title}\n`);
+    expect(from).toBeGreaterThan(-1);
+    return AGENT_GUIDE.slice(
+      from,
+      AGENT_GUIDE.indexOf("\n## ", from + 1),
+    ).replace(/\s+/g, " ");
+  };
+
+  it("sits before Scratch", () => {
+    const at = AGENT_GUIDE.indexOf("\n## New project\n");
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(AGENT_GUIDE.indexOf("\n## Scratch\n"));
+  });
+
+  it.each([
+    "wait for a clear yes. Do nothing on disk before that yes",
+    'mkdir "<parent>/<name>" && cd "<parent>/<name>" && git init && gitnexus analyze',
+    "Never delete or reuse a folder that already exists",
+    "never fall back to Scratch",
+    "Add a project folder button",
+    "with no note lookup",
+    '`label: "main"`',
+    "run `sleep 2` and call `jarvis_list` once more",
+    "Mark the line `- [/]` only once the prompt is sent",
+    'no develop branch, launch "main" again without `resume`, with the whole prompt and without the started-before line',
+  ])("the section says %s", (text) =>
+    expect(section("New project")).toContain(text),
+  );
+
+  it("makes the first commit and develop before the pipeline runs", () => {
+    const text = section("New project");
+    const order = [
+      "this repo has no commit yet",
+      "write the brief below to README.md",
+      "create and switch to develop",
+      "gitnexus analyze --index-only",
+      "if it fails, say so and go on",
+      "run the pipeline from step 1",
+      "Brief: <the agreed brief>",
+    ].map((needle) => text.indexOf(needle));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("is pointed at by the rules it changes", () => {
+    const intro = AGENT_GUIDE.slice(0, AGENT_GUIDE.indexOf("\n## ")).replace(
+      /\s+/g,
+      " ",
+    );
+    expect(intro).toContain(
+      "The one exception is the folder setup under New project.",
+    );
+    expect(intro).toContain(
+      "(or to Scratch for a one-off that belongs to no project)",
+    );
+    expect(section("Scratch")).toContain(
+      "A new tool, app or project is not Scratch either: it follows New project above.",
+    );
+    expect(section("Note lookup")).toContain(
+      "The first task of a new project gets no lookup: see New project.",
+    );
+  });
+});
+
+describe("AGENT_GUIDE gives every build its own tab", () => {
+  const flat = AGENT_GUIDE.replace(/\s+/g, " ");
+
+  it("routes builds to a fresh tab and only planning to main", () => {
+    for (const needle of [
+      "Every build gets its own tab",
+      "with `fresh: true`",
+      "never to the main tab",
+      "This rule overrides any older text that sends a build to the main tab.",
+      "This task was started before: look for its spec in docs/superpowers/specs of the main folder and of each folder under its .worktrees (git worktree list names the main folder), and read it first.",
+    ]) {
+      expect(flat).toContain(needle);
+    }
+    for (const gone of [
+      "routed to the project's main tab first",
+      "launch is refused at the tab limit",
+      "later builds would run on a cheaper one",
+    ]) {
+      expect(flat).not.toContain(gone);
+    }
+  });
+
+  it("keeps page and report jobs on the main tab", () => {
+    expect(flat).toContain(
+      "Send that job to the project's main tab (or to Scratch for a one-off that belongs to no project)",
+    );
+  });
+
+  it("gives a follow-up on main that changes code its own tab", () => {
+    expect(flat).toContain(
+      "never to a new one. When that session is main and the follow-up asks for a code change, it is a build: give it its own tab, with what main found in the prompt.",
+    );
+  });
+
+  it("never resumes main for a code change", () => {
+    expect(flat).toContain(
+      "Never resume main for a code change: it is a build and gets its own tab, except the first task of a new project.",
+    );
+  });
+
+  it("keeps a new project's first task and its follow-ups on main until it is merged", () => {
+    expect(flat).toContain(
+      "The one exception is the first task of a new project, with its follow-ups until it is merged; see New project.",
+    );
+    expect(flat).toContain("The new-project exception above applies here too.");
+  });
+
+  it("starts a fresh thread in its own tab and resumes one on main only when it ran there", () => {
+    expect(flat).toContain(
+      "sent with `jarvis_send`, `fresh: true` and a one-word `label`, with the thread text as the prompt.",
+    );
+    expect(flat).toContain("goes out the same way, with that `agent` too.");
+    expect(flat).not.toContain("thread gets a fresh `jarvis_launch`");
+    expect(flat).toContain(
+      "This and a thread whose tab is `main` are exceptions to the rule that main is never resumed for a code change, because a conversation can only be resumed in the folder it ran in.",
+    );
+  });
+
+  it("sends a merge entry when main is idle or not live, and marks it sent either way", () => {
+    expect(flat).toContain("counts as idle) or not live, and the finish");
+    const launch = flat.indexOf("merge prompt as `prompt` (answer a");
+    const sent = flat.indexOf(
+      "When the send or the launch has sent the prompt, append ` (sent)`",
+    );
+    expect(launch).toBeGreaterThan(-1);
+    expect(sent).toBeGreaterThan(launch);
+  });
+
+  it("asks for a new task's details and says a failure in one sentence", () => {
+    expect(flat).toContain(
+      "call `jarvis_todo_details` with the workspace and the start of the task's text",
+    );
+    expect(flat).toContain('starts with "Task details failed:"');
+    expect(flat).toContain(
+      "it keeps the user's words. Do not ask for the details again.",
+    );
+    expect(flat).not.toContain("Send nothing again");
+  });
+});
+
+describe("AGENT_GUIDE start order", () => {
+  const flat = AGENT_GUIDE.replace(/\s+/g, " ");
+
+  it("plans open tasks first, queues After: specs, and replays all unblocked entries", () => {
+    for (const needle of [
+      "Open tasks:",
+      "To-do group:",
+      "After: <label> |",
+      "Order not started.",
+      "A planning prompt never marks a line",
+      "one for a merge",
+      "until a send fails with an error that starts",
+    ]) {
+      expect(flat).toContain(needle);
+    }
+    expect(flat).not.toContain("Send one entry at most.");
+  });
+
+  it("clears a merged group's After: lines before it reads the queue", () => {
+    const clear = flat.indexOf(
+      "never `Ready to merge:`) and it matches an `After:` line of that workspace",
+    );
+    expect(clear).toBeGreaterThan(-1);
+    expect(clear).toBeLessThan(
+      flat.indexOf("Then check `QUEUE.md` in this folder."),
+    );
+  });
+
+  it("matches a merge to a waiting group by its label, not only its tasks", () => {
+    expect(flat).toContain(
+      "It matches when its `feature/<label>` is the label on that line (an ending such as `-2` still counts, unless another group has that exact label), or when it clearly covers the tasks named there.",
+    );
+    expect(flat).toContain(
+      "Task: <task subject; for a To-do group:, the first words of each task>",
+    );
+  });
+
+  it("sends every group to its own tab and closes a side tab that only planned", () => {
+    expect(flat).toContain("For each spec, in order:");
+    expect(flat).toContain(
+      "If the session that split is not main, close it with `jarvis_close` first; if that is refused, go on.",
+    );
+    expect(flat).toContain("matched by its title");
+    expect(flat).toContain("names the tabs that hold the places");
+    expect(flat).toContain(
+      "When the user says to start the waiting groups, keep every `After:` line.",
+    );
+  });
+
+  it("treats To-do tasks: as planning that ends in a split", () => {
+    expect(flat).toContain(
+      "Its finish is a `Split into` message, also when there is one spec.",
+    );
+  });
+
+  it("follows the split paragraph even when the split reads as a question", () => {
+    expect(flat).toContain('also when it comes with `ended: "question"`');
+  });
+
+  it("asks before it drops a group whose tab runs", () => {
+    expect(flat).toContain(
+      "keep the `After:` lines until it is closed or merged",
+    );
+  });
+
+  it("drops a group without starting it, and starts what waited for it", () => {
+    expect(flat).toContain(
+      "When the user drops a group, remove its own entry from `QUEUE.md` if it has one, set its task lines back to `- [ ]` in `TODO.md`, and delete the `After:` lines that name it from the other entries.",
+    );
+    expect(flat).toContain(
+      "In each case then send that workspace's entries that have no `After:` line",
+    );
+  });
+
+  it("keeps one planning prompt per project and drops its stale lines", () => {
+    expect(flat).toContain("still planning or one waits in `QUEUE.md`");
+    expect(flat).toContain(
+      "match a task line whose text changed by its title and put in the line as `TODO.md` has it now, and remove only tasks that are done, working or gone;",
+    );
+    expect(flat).not.toContain("lines that are no longer `- [ ]`");
+  });
+
+  it("marks a split's lines and never marks on a planning prompt in After a send succeeds", () => {
+    const paragraphs = AGENT_GUIDE.split(/\n\n+/).map((p) =>
+      p.replace(/\s+/g, " "),
+    );
+    const split = paragraphs.find((p) =>
+      p.startsWith("When a finish message starts with `Split into`"),
+    );
+    expect(split).toBeDefined();
+    const mark = split?.indexOf("Then mark every task line left `- [/]`") ?? -1;
+    expect(mark).toBeGreaterThan(split?.indexOf("matched by its title") ?? -1);
+    for (const needle of [
+      "Leave out a task that is done or gone, and one that is `- [/]` in `TODO.md` while the message still has it as `- [ ]`: it was started on its own meanwhile.",
+      "A task the message itself carries as `- [/]` stays in.",
+      "A spec with no task left is not sent, and no `After:` line is written for its label.",
+      "When no spec is left, say so in one sentence.",
+    ]) {
+      expect(split).toContain(needle);
+    }
+    expect(split).not.toContain("followUp: true");
+
+    const afterSend = paragraphs.find((p) =>
+      p.includes("After a send succeeds"),
+    );
+    expect(afterSend).toBeDefined();
+    expect(afterSend).toContain("A planning prompt never marks a line");
   });
 });

@@ -4,6 +4,11 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 
 let states: any[] = [];
 let idx = 0;
+let effects: { run: () => unknown; deps?: unknown[] }[] = [];
+
+vi.mock("../../src/renderer/preview/markdown", () => ({
+  renderNote: vi.fn(async () => ""),
+}));
 
 vi.mock("react", async () => {
   const actual = (await vi.importActual("react")) as any;
@@ -20,7 +25,9 @@ vi.mock("react", async () => {
         },
       ];
     },
-    useEffect: () => {},
+    useEffect: (run: () => unknown, deps?: unknown[]) => {
+      effects.push({ run, deps });
+    },
     useLayoutEffect: () => {},
     useRef: (init: any) => ({ current: init }),
   };
@@ -44,6 +51,7 @@ vi.mock("@xterm/addon-fit", () => ({
   },
 }));
 
+import { renderNote } from "../../src/renderer/preview/markdown";
 import TerminalPanel from "../../src/renderer/terminal/TerminalPanel";
 import type { Workspace, WorkspaceStatus } from "../../src/shared/types";
 import SessionScreen from "../../src/renderer/session-screen/SessionScreen";
@@ -100,6 +108,7 @@ beforeEach(() => {
       onPtyData: () => {},
       onPtyExit: () => {},
       staleReindexCommand: async () => null,
+      dismissInbox: vi.fn(),
     },
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -110,6 +119,7 @@ beforeEach(() => {
 // re-runs the component against the persisted state array
 function render(props: any = {}): any {
   idx = 0;
+  effects = [];
   return TerminalPanel({ workspace, sessionKey: workspace.id, ...props });
 }
 
@@ -281,6 +291,15 @@ describe("TerminalPanel inbox", () => {
     expect(body.props.dangerouslySetInnerHTML).toBeDefined();
   });
 
+  it("closes a row and its open detail box", () => {
+    const list = () =>
+      find(open(), (n) => typeof n.props?.onDismiss === "function");
+    list().props.onSelect(workspace);
+    list().props.onDismiss(workspace);
+    expect((window as any).jarvis.dismissInbox).toHaveBeenCalledWith("w1");
+    expect(detail(open())).toBeUndefined();
+  });
+
   it("labels the message Last reply", () => {
     find(open(), (n) => typeof n.props?.onSelect === "function").props.onSelect(
       workspace,
@@ -288,6 +307,29 @@ describe("TerminalPanel inbox", () => {
     const shown = text(detail(open()).props.children);
     expect(shown).toContain("Last reply");
     expect(shown).not.toContain("Claude said");
+  });
+
+  it("labels an open question Question, not Last reply", () => {
+    const asking = {
+      ...inbox,
+      statuses: [
+        {
+          ...inbox.statuses[0],
+          kind: "asking" as const,
+          message: "old",
+          question: "Which store?",
+        },
+      ],
+    };
+    const tree = () => render({ inbox: asking });
+    find(tree(), (n) => typeof n.props?.onSelect === "function").props.onSelect(
+      workspace,
+    );
+    const shown = text(detail(tree()).props.children);
+    expect(shown).toContain("Question");
+    expect(shown).not.toContain("Last reply");
+    effects.find((e) => e.deps?.[0] === "Which store?")?.run();
+    expect(renderNote).toHaveBeenCalledWith("Which store?", expect.anything());
   });
 
   it("offers a resize grip button", () => {

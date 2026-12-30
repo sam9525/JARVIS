@@ -1147,6 +1147,83 @@ describe("awaiting background work", () => {
     s.applyStatus(ev({ kind: "idle", ts: 2000 }));
     expect(waiting(s)).toBe(true);
   });
+
+  it("a pty exit clears the flag, so a reused key starts without it", () => {
+    const s = createStatusStore();
+    s.ptyLaunched("w1", 0);
+    s.applyStatus(ev({ kind: "working", awaitingBackground: true, ts: 1000 }));
+    s.ptyExited("w1", 2000, 0);
+    s.ptyLaunched("w1", 3000);
+    expect(waiting(s)).toBeUndefined();
+  });
+
+  it("a waiting turn saves its message and drops its call until the next one", () => {
+    const s = createStatusStore();
+    s.applyStatus(ev({ call: "Bash(npm test)", ts: 500 }));
+    s.applyStatus(
+      ev({ awaitingBackground: true, message: "Tests run.", ts: 1000 }),
+    );
+    expect(s.snapshot()[0]).toMatchObject({
+      kind: "working",
+      call: "",
+      message: "Tests run.",
+      messageAt: 1000,
+    });
+    s.applyStatus(ev({ call: "Read(a.ts)", ts: 2000 }));
+    expect(s.snapshot()[0].call).toBe("Read(a.ts)");
+  });
+
+  it("a waiting tab's row shows its own message, not a newer sibling's", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.applyStatus(
+      ev({ awaitingBackground: true, message: "Tests run.", ts: 1000 }),
+    );
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#two",
+        sessionId: "s2",
+        kind: "idle",
+        ended: "finished",
+        message: "Other.",
+        ts: 2000,
+      }),
+    );
+    expect(s.snapshot()[0].message).toBe("Tests run.");
+  });
+
+  it("a waiting tab that went idle yields to a newer reply", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.applyStatus(
+      ev({ awaitingBackground: true, message: "Tests run.", ts: 1000 }),
+    );
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#two",
+        sessionId: "s2",
+        kind: "idle",
+        ended: "finished",
+        message: "Other.",
+        ts: 2000,
+      }),
+    );
+    s.sweep(2000 + STALE_MS);
+    expect(s.snapshot()[0].message).toBe("Other.");
+  });
+
+  it("a waiting peer keeps its call", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.sessionOpened("w1#rev", false, 0, "claude", "w1");
+    s.applyStatus(ev({ sessionKey: "w1#rev", call: "Bash(x)", ts: 500 }));
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#rev",
+        awaitingBackground: true,
+        message: "m",
+        ts: 1000,
+      }),
+    );
+    expect(s.snapshot()[0].call).toBe("Bash(x)");
+  });
 });
 
 describe("session start", () => {
@@ -1182,5 +1259,302 @@ describe("session start", () => {
     const s = createStatusStore();
     s.applyStatus(ev({ kind: "working", ts: 100 }));
     expect(sessionOf(s).startedAt).toBeUndefined();
+  });
+});
+
+describe("peer messages", () => {
+  const withPeer = () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.sessionOpened("w1#rev", false, 0, "codex", "w1");
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#rev",
+        sessionId: "p",
+        kind: "idle",
+        ended: "finished",
+        message: "No findings.",
+        ts: 9000,
+      }),
+    );
+    return s;
+  };
+
+  it("the row keeps its own tab's message when a peer speaks last", () => {
+    const s = withPeer();
+    s.applyStatus(
+      ev({
+        kind: "idle",
+        ended: "finished",
+        message: "Plan ready.",
+        ts: 5000,
+      }),
+    );
+    expect(s.snapshot()[0]).toMatchObject({
+      message: "Plan ready.",
+      messageAt: 5000,
+    });
+  });
+
+  it("a row with only a peer has no message, but lists the peer", () => {
+    const row = withPeer().snapshot()[0];
+    expect(row).toMatchObject({ message: "", messageAt: 0 });
+    expect(row.sessions.map((x) => x.label)).toEqual(["rev"]);
+  });
+
+  it("a waiting peer that sets the row does not give it its message", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.applyStatus(
+      ev({
+        kind: "idle",
+        ended: "finished",
+        message: "Plan ready.",
+        ts: 5000,
+      }),
+    );
+    s.sessionOpened("w1#rev", false, 0, "codex", "w1");
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#rev",
+        sessionId: "p",
+        awaitingBackground: true,
+        message: "Reading the diff.",
+        ts: 9000,
+      }),
+    );
+    expect(s.snapshot()[0]).toMatchObject({
+      kind: "working",
+      message: "Plan ready.",
+      messageAt: 5000,
+    });
+  });
+});
+
+describe("a closed peer", () => {
+  it("is still listed as a peer when its waiting Stop arrives", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.ptyLaunched("w1#rev", 0);
+    s.sessionOpened("w1#rev", false, 0, "codex", "w1");
+    s.ptyExited("w1#rev", 1000, 0);
+    s.applyStatus(
+      ev({
+        sessionKey: "w1#rev",
+        sessionId: "p",
+        fromApp: true,
+        awaitingBackground: true,
+        message: "Reading the diff.",
+        ts: 2000,
+      }),
+    );
+    expect(s.snapshot()[0].sessions).toMatchObject([
+      { key: "w1#rev", peerOf: "w1" },
+    ]);
+  });
+});
+
+describe("a dismissed row", () => {
+  const closed = () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.ptyLaunched("w1", 0);
+    s.applyStatus(
+      ev({ kind: "idle", ended: "finished", message: "done", ts: 1000 }),
+    );
+    expect(s.dismiss("w1")).toBe(true);
+    return s;
+  };
+  const hidden = (s: ReturnType<typeof createStatusStore>) =>
+    s.snapshot()[0]?.dismissed === true;
+
+  it("keeps its message and is dismissed once", () => {
+    const s = closed();
+    expect(s.snapshot()[0]).toMatchObject({ dismissed: true, message: "done" });
+    expect(s.dismiss("w1")).toBe(false);
+  });
+
+  it("stays hidden through the idle timer, a sweep and a launch", () => {
+    const s = closed();
+    s.applyStatus(ev({ kind: "idle", ts: 61000 }));
+    s.sweep(61000 + STALE_MS);
+    s.ptyLaunched("w1", 200000);
+    expect(hidden(s)).toBe(true);
+  });
+
+  it.each([
+    ["work", { kind: "working" as const }],
+    [
+      "a finish",
+      {
+        kind: "idle" as const,
+        ended: "finished" as const,
+        message: "done",
+      },
+    ],
+    [
+      "a peer's work",
+      { kind: "working" as const, sessionKey: "w1#rev", sessionId: "p" },
+    ],
+  ])("comes back on %s, and says it changed", (_n, over) => {
+    const s = closed();
+    expect(s.applyStatus(ev({ ts: 2000, ...over }))).toBe(true);
+    expect(hidden(s)).toBe(false);
+  });
+
+  it("comes back on a crash but not on a clean exit", () => {
+    const crash = closed();
+    crash.ptyExited("w1", 2000, 1);
+    expect(hidden(crash)).toBe(false);
+    const clean = closed();
+    clean.ptyExited("w1", 2000, 0);
+    expect(hidden(clean)).toBe(true);
+  });
+
+  it("stays hidden on a late hook from a closed tab", () => {
+    const s = closed();
+    s.ptyExited("w1", 2000, 0);
+    expect(s.applyStatus(ev({ fromApp: true, ts: 3000 }))).toBe(false);
+    expect(hidden(s)).toBe(true);
+  });
+
+  it("stays hidden after save, restore and relaunch, with or without a message", () => {
+    for (const message of ["done", ""]) {
+      const s = createStatusStore(() => ["w1"]);
+      s.restore([
+        {
+          workspaceId: "w1",
+          kind: "idle",
+          message,
+          since: 0,
+          dismissed: true,
+        },
+      ]);
+      s.ptyLaunched("w1", 5000);
+      expect(hidden(s)).toBe(true);
+    }
+  });
+
+  it("a file with no mark restores a visible row", () => {
+    const s = createStatusStore();
+    s.restore([{ workspaceId: "w1", message: "done", since: 0 }]);
+    expect(s.snapshot()).toHaveLength(1);
+    expect(hidden(s)).toBe(false);
+  });
+});
+
+describe("the open question", () => {
+  const asking = (over: Partial<StatusEvent> = {}) =>
+    ev({ kind: "asking", question: "Which store?", ts: 1000, ...over });
+  const q = (s: ReturnType<typeof createStatusStore>) =>
+    s.snapshot()[0].question;
+
+  it("shows while asking and through a permission prompt", () => {
+    const s = createStatusStore();
+    expect(s.applyStatus(asking())).toBe(true);
+    s.applyStatus(ev({ kind: "blocked", ts: 2000 }));
+    expect(q(s)).toBe("Which store?");
+  });
+  it("says it changed when only the question differs", () => {
+    const s = createStatusStore();
+    s.applyStatus(asking());
+    expect(s.applyStatus(asking({ question: "Which name?" }))).toBe(true);
+    expect(q(s)).toBe("Which name?");
+  });
+  it.each(["working", "idle"] as const)("ends on %s", (kind) => {
+    const s = createStatusStore();
+    s.applyStatus(asking());
+    s.applyStatus(ev({ kind, ts: 2000 }));
+    expect(s.snapshot()[0]).not.toHaveProperty("question");
+  });
+  it("ends on Esc and on exit, and outlives an Enter until the next event", () => {
+    const esc = createStatusStore();
+    esc.applyStatus(asking());
+    esc.promptKeyed("w1", "\x1b", 2000);
+    expect(q(esc)).toBeUndefined();
+    const enter = createStatusStore();
+    enter.applyStatus(asking());
+    enter.applyStatus(ev({ kind: "blocked", ts: 2000 }));
+    enter.promptKeyed("w1", "\r", 3000);
+    expect(q(enter)).toBe("Which store?");
+    enter.applyStatus(ev({ kind: "working", ts: 4000 }));
+    expect(q(enter)).toBeUndefined();
+    const exit = createStatusStore();
+    exit.applyStatus(asking());
+    exit.ptyExited("w1", 2000, 1);
+    expect(q(exit)).toBeUndefined();
+  });
+  const pageTwo = () => {
+    const s = createStatusStore();
+    s.applyStatus(asking());
+    s.applyStatus(ev({ kind: "blocked", ts: 2000 }));
+    s.promptKeyed("w1", "\r", 3000);
+    return s;
+  };
+  it("ends on Esc from its second page", () => {
+    const s = pageTwo();
+    expect(s.promptKeyed("w1", "\x1b", 4000)).toBe(true);
+    expect(s.snapshot()[0]).toMatchObject({ kind: "idle", call: "" });
+    expect(q(s)).toBeUndefined();
+  });
+  it("outlives a quiet second page until Esc", () => {
+    const s = pageTwo();
+    s.sweep(3000 + STALE_MS);
+    expect(q(s)).toBe("Which store?");
+    expect(s.promptKeyed("w1", "\x1b", 4000 + STALE_MS)).toBe(true);
+    expect(q(s)).toBeUndefined();
+  });
+  it("leaves a working session with no question to its Esc", () => {
+    const s = createStatusStore();
+    s.applyStatus(ev({ call: "Bash(npm test)" }));
+    const before = s.snapshot();
+    expect(s.promptKeyed("w1", "\x1b", 2000)).toBe(false);
+    expect(s.snapshot()).toEqual(before);
+  });
+  it("finds another tab's question behind a blocked main tab", () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.applyStatus(ev({ kind: "blocked" }));
+    s.applyStatus(asking({ sessionKey: "w1#rev", sessionId: "p" }));
+    expect(q(s)).toBe("Which store?");
+  });
+});
+
+describe("restoreQuestion", () => {
+  const restored = () => {
+    const s = createStatusStore(() => ["w1"]);
+    s.ptyLaunched("w1#1", 1000);
+    expect(s.restoreQuestion("w1#1")).toBe(true);
+    return s;
+  };
+  const row = (s: ReturnType<typeof createStatusStore>) =>
+    s.snapshot()[0].sessions[0];
+  const from = (over: Partial<StatusEvent>) =>
+    ev({ sessionKey: "w1#1", ts: 2000, ...over });
+
+  it("marks an idle session as waiting on its question, once", () => {
+    const s = restored();
+    expect(row(s)).toMatchObject({ kind: "idle", ended: "question" });
+    expect(s.restoreQuestion("w1#1")).toBe(false);
+  });
+
+  it("survives an idle event that carries no ending", () => {
+    const s = restored();
+    s.applyStatus(from({ kind: "idle" }));
+    expect(row(s).ended).toBe("question");
+  });
+
+  it("is cleared by work", () => {
+    const s = restored();
+    s.applyStatus(from({ kind: "working" }));
+    expect(row(s).ended).toBeUndefined();
+  });
+
+  it("turns finished when the question is skipped", () => {
+    const s = restored();
+    expect(s.skipQuestion("w1#1")).toBe(true);
+    expect(row(s).ended).toBe("finished");
+  });
+
+  it("refuses a working session and an unknown key", () => {
+    const s = createStatusStore();
+    s.applyStatus(ev({ kind: "working" }));
+    expect(s.restoreQuestion("w1")).toBe(false);
+    expect(s.restoreQuestion("nope")).toBe(false);
   });
 });

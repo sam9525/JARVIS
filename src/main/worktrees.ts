@@ -55,7 +55,7 @@ async function succeeds(cwd: string, args: string[]): Promise<boolean> {
 /** The commit new worktrees start from and removal compares against, as a
  *  SHA resolved in the main folder: `develop` when that branch exists, else
  *  the main folder's `HEAD`. A SHA means the same thing from inside a worktree. */
-async function startPoint(root: string): Promise<string> {
+export async function startPoint(root: string): Promise<string> {
   try {
     return await git(root, ["rev-parse", "--verify", "refs/heads/develop"]);
   } catch {
@@ -360,16 +360,18 @@ export async function worktreeCheck(
 
 /** Whether the worktree did work that is now in the start point: HEAD moved
  *  off the commit `git worktree add` checked out (the oldest HEAD reflog
- *  entry), is an ancestor of the start point, and nothing is uncommitted. */
-export async function worktreeMerged(
+ *  entry) and is an ancestor of the start point (or its patches are there).
+ *  Returns `{ keeps }` when merged, with `keeps` null only when nothing is
+ *  uncommitted or ignored. */
+export async function mergedWorktree(
   root: string,
   wtPath: string,
-): Promise<boolean> {
+): Promise<{ keeps: string | null } | null> {
   try {
     const reflog = await git(wtPath, ["reflog", "--format=%H", "HEAD"]);
     const created = reflog.split("\n").pop()?.trim();
-    if (!created) return false;
-    if ((await git(wtPath, ["rev-parse", "HEAD"])) === created) return false;
+    if (!created) return null;
+    if ((await git(wtPath, ["rev-parse", "HEAD"])) === created) return null;
     const start = await startPoint(root);
     const inStart =
       (await succeeds(wtPath, [
@@ -378,10 +380,19 @@ export async function worktreeMerged(
         "HEAD",
         start,
       ])) || (await patchesInStart(wtPath, start));
-    return inStart && (await worktreeCheck(root, wtPath)).clean;
+    if (!inStart) return null;
+    const check = await worktreeCheck(root, wtPath);
+    return { keeps: check.clean ? null : check.reason };
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function worktreeMerged(
+  root: string,
+  wtPath: string,
+): Promise<boolean> {
+  return (await mergedWorktree(root, wtPath))?.keeps === null;
 }
 
 const REMOVE_ATTEMPTS = 3;

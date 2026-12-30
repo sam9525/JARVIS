@@ -16,7 +16,7 @@
  *   Note: Notification carries `notification_type` and `message`.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { mapStatusEvent } from "../../src/main/status-mapper";
@@ -169,8 +169,12 @@ describe("mapStatusEvent", () => {
       last_assistant_message: "Waiting on the agent.",
     });
     expect(waiting).toMatchObject({ kind: "working", call: "", step: "" });
-    expect(waiting?.message).toBeUndefined();
+    expect(waiting?.message).toBe("Waiting on the agent.");
     expect(waiting?.ended).toBeUndefined();
+    for (const blank of ["", "  \n"])
+      expect(
+        stop({ background_tasks: [{}], last_assistant_message: blank }),
+      ).not.toHaveProperty("message");
     expect(
       stop({
         background_tasks: [{}],
@@ -219,6 +223,63 @@ describe("mapStatusEvent", () => {
       ended: "finished",
       message: "The page is up.",
     });
+  });
+
+  const mate = {
+    id: "t1",
+    type: "teammate",
+    status: "running",
+    description: "A",
+  };
+  const stopWith = (
+    tasks: unknown[],
+    idle?: (t: string, d: string[]) => boolean,
+  ) =>
+    mapStatusEvent(
+      {
+        ...base,
+        hook_event_name: "Stop",
+        transcript_path: "T.jsonl",
+        background_tasks: tasks,
+        last_assistant_message: "Done.",
+      },
+      workspaces,
+      idle,
+    );
+
+  it("a Stop whose helpers are all idle is a finish", () => {
+    const idle = vi.fn(() => true);
+    const monitor = { id: "m1", type: "monitor" };
+    expect(stopWith([mate, monitor], idle)).toMatchObject({
+      kind: "idle",
+      ended: "finished",
+      awaitingBackground: false,
+    });
+    expect(idle).toHaveBeenCalledWith("T.jsonl", ["A"]);
+  });
+
+  it("a Stop still waits on a working helper or on other work", () => {
+    expect(stopWith([mate], () => false)?.awaitingBackground).toBe(true);
+    expect(stopWith([mate])?.awaitingBackground).toBe(true);
+    for (const type of ["shell", "subagent"])
+      expect(stopWith([mate, { type }], () => true)?.awaitingBackground).toBe(
+        true,
+      );
+  });
+
+  it("a Stop without a transcript path waits on its helpers", () => {
+    const stop = mapStatusEvent(
+      { ...base, hook_event_name: "Stop", background_tasks: [mate] },
+      workspaces,
+      () => true,
+    );
+    expect(stop?.awaitingBackground).toBe(true);
+  });
+
+  it("a helper without a description counts as working", () => {
+    expect(
+      stopWith([{ type: "teammate" }], () => true)?.awaitingBackground,
+    ).toBe(true);
   });
 
   it("a permission notification is 'blocked'", () => {
@@ -522,6 +583,29 @@ describe("six status kinds", () => {
       workspaces,
     );
     expect(out?.call).toBe("Close signal");
+  });
+
+  const ask = (...questions: string[]) =>
+    mapStatusEvent(
+      {
+        ...base,
+        hook_event_name: "PreToolUse",
+        tool_name: "AskUserQuestion",
+        tool_input: {
+          questions: questions.map((question) => ({ question, options: [] })),
+        },
+      },
+      workspaces,
+    );
+
+  it("carries every question's text", () => {
+    expect(ask("Which store?", "Which name?")?.question).toBe(
+      "Which store?\n\nWhich name?",
+    );
+  });
+
+  it("leaves the question out when it has no text", () => {
+    expect(ask("")).not.toHaveProperty("question");
   });
 
   it("falls back to the tool name when the header is missing", () => {

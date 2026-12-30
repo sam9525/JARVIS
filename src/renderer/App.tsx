@@ -16,13 +16,11 @@ import AskPanel, { pickAsk, type ReplyResult } from "./ui/AskPanel";
 import type { AskPrompt } from "../main/ask-mapper";
 import {
   approvedDocClose,
-  docKindOf,
   docPreviewId,
   docWriteOf,
-  notePathOf,
-  type AskDocs,
   type DocKind,
 } from "./ui/ask-doc";
+import { createAskDocStore } from "./ui/ask-doc-store";
 import MouthPicker from "./voice/MouthPicker";
 import WorkspaceRail, { railSeats } from "./home/WorkspaceRail";
 import MissionControl from "./home/MissionControl";
@@ -71,7 +69,7 @@ import { version as appVersion } from "../../package.json";
 import VoiceWave from "./voice/VoiceWave";
 import type { RigKind } from "./voice/head-rig";
 import Panel from "./ui/Panel";
-import TodoPanel from "./todos/TodoPanel";
+import TodoPanel, { type TodoMode } from "./todos/TodoPanel";
 import TodoComposer, { type ComposeRequest } from "./todos/TodoComposer";
 import TodoToggle from "./todos/TodoToggle";
 import GitPanel, { type GitOpenRequest, type GitSession } from "./git/GitPanel";
@@ -81,12 +79,15 @@ import ProgressToggle from "./progress/ProgressToggle";
 import ProgressProjectPicker from "./progress/ProgressProjectPicker";
 import useProgressProject from "./progress/use-progress-project";
 import { progressTabs } from "./progress/progress-rows";
+import ReviewPanel from "./review/ReviewPanel";
+import { isReviewGate } from "./review/is-review-gate";
 import { gitProjectOf } from "./git/git-project";
 import type { GitTarget } from "./session-screen/git-target";
 import { nextViewState } from "./todos/view-geometry";
 import { nextAskState } from "./ui/ask-geometry";
 import AutoAnswerToggle from "./ui/AutoAnswerToggle";
 import TodoView from "./todos/TodoView";
+import { taskTitle } from "./todos/task-title";
 import { todosGrew } from "./todos/todo-growth";
 import { proposalLine } from "./todos/proposal-line";
 import { ENTER_MS, runMs, useBootStage } from "./ui/boot-stage";
@@ -97,6 +98,7 @@ import {
   previewZ,
   fittedView,
   fitHeight,
+  fitWithin,
   VIEW_W,
   clampToViewport,
   defaultPanel,
@@ -148,6 +150,7 @@ import type {
   TodoOp,
   TodoOpResult,
   TodoProposal,
+  TodoChart,
   ToolEvent,
   VaultGraph,
   Workspace,
@@ -172,6 +175,7 @@ import {
   type Spoken,
 } from "./voice/speak";
 import VoiceToggle from "./voice/VoiceToggle";
+import { voiceAvailable } from "./voice/voice-available";
 import { whenQuiet } from "./voice/when-quiet";
 import { askLine } from "./voice/ask-line";
 import type { Graph3DHandle } from "./graph/Graph3D";
@@ -195,15 +199,33 @@ const OFFERED_HOLD_MS = 2000;
 // the same box on the home screen and in a workspace
 const SHARED_PANELS = new Set<PanelId>([
   "todos",
+  "todo-chart",
   "compose",
   "view",
   "ask",
   "preview",
   "progress",
+  "review",
 ]);
 
-// a fresh seq per line open, so clicking the same line again scrolls again
-let docLineSeq = 0;
+// the list and the chart each keep their own box
+const todoBoxOf = (mode: TodoMode): "todos" | "todo-chart" =>
+  mode === "chart" ? "todo-chart" : "todos";
+
+// keys the pinned preview, so every click mounts a fresh one
+let previewOpenSeq = 0;
+
+// a session that asks again gets a new ts, so this names one question
+const askIdOf = (p: AskPrompt): string => `${p.sessionKey}:${p.ts}`;
+
+/** what the review panel draws; `gate` and `badge` only when a gate opened it */
+type ShownReview = {
+  id: string;
+  key: string;
+  label: string;
+  gate?: AskPrompt;
+  badge?: string;
+};
 
 const fold = (m: PanelMap): PanelMap =>
   m.terminal ? { ...m, terminal: { ...m.terminal, collapsed: true } } : m;
@@ -315,6 +337,11 @@ export default function App() {
     project: string;
     seq: number;
   }>({ open: false, todo: null, project: "", seq: 0 });
+  const [todoMode, setTodoMode] = useState<TodoMode>("list");
+  const todoBox = todoBoxOf(todoMode);
+  // for readers that outlive a render, or must not re-run on a mode switch
+  const todoBoxRef = useRef(todoBox);
+  todoBoxRef.current = todoBox;
   const [deckCleared, setDeckCleared] = useState(false);
   // the terminal tab each panel owner shows, keyed by the owner's workspace id
   // (home is the main agent's); no entry, or a key that is not a tab, is main
@@ -434,8 +461,13 @@ export default function App() {
         ...s,
         panelViewport: viewport,
         panels: {
-          home: rescaleAll(s.panels.home, from, viewport),
-          workspace: rescaleAll(s.panels.workspace, from, viewport),
+          home: rescaleAll(s.panels.home, from, viewport, todoBoxRef.current),
+          workspace: rescaleAll(
+            s.panels.workspace,
+            from,
+            viewport,
+            todoBoxRef.current,
+          ),
         },
       };
     });
@@ -461,10 +493,36 @@ export default function App() {
     // stays wherever it was moved to
     const at = composeShown
       ? panelState("compose")
-      : besideTodos(panelState("todos"), viewport);
+      : besideTodos(panelState(todoBox), viewport);
     setPanels(raise({ ...panels, compose: at }, "compose"));
   };
   const closeCompose = () => setCompose((c) => ({ ...c, open: false }));
+  const switchTodoMode = (mode: TodoMode) => {
+    // the pressed option reports too, and must not pull a moved composer back
+    if (mode === todoMode) return;
+    setTodoMode(mode);
+    const box = todoBoxOf(mode);
+    setFocusedPanel(box);
+    // a folded box shows no switch to press back, so it opens unfolded
+    const saved = panelState(box);
+    const at = saved.collapsed
+      ? clampToViewport({ ...saved, collapsed: false }, viewport)
+      : saved;
+    // an open view and the composer stay above the box, so neither is hidden;
+    // the composer also follows it. All are placed before the first raise:
+    // a z written back between two raises can tie with the one just given
+    const placed: PanelMap = { ...panels, [box]: at };
+    if (viewShown) placed.view = panelState("view");
+    if (composeShown)
+      placed.compose = {
+        ...besideTodos(at, viewport),
+        z: panelState("compose").z,
+      };
+    let stack = raise(placed, box);
+    if (viewShown) stack = raise(stack, "view");
+    if (composeShown) stack = raise(stack, "compose");
+    setPanels(stack);
+  };
   const viewShown = showTodos && taskView.open;
   // the text height the open view last reported; a ref because it changes
   // with every edit and must not re-render the app
@@ -499,7 +557,7 @@ export default function App() {
             settings.viewWidth ?? VIEW_W,
             viewContentHeight.current,
             viewport,
-            panelState("todos").z,
+            panelState(todoBox).z,
           ),
         },
         "view",
@@ -532,7 +590,7 @@ export default function App() {
     const openTodos = () => {
       setDeckCleared(false);
       setShowTodos(true);
-      focusPanelRef.current("todos");
+      focusPanelRef.current(todoBoxRef.current);
     };
     const receiveTodos = (list: TodoList) => {
       if (todosGrew(lastTodosRef.current, list) && !showTodosRef.current) {
@@ -586,6 +644,23 @@ export default function App() {
     return off;
   }, []);
 
+  const [todoChart, setTodoChart] = useState<TodoChart>({});
+  useEffect(() => {
+    // the boot fetch can land after a push and must not roll it back
+    let pushed = false;
+    const off = window.jarvis.onTodoChart((c) => {
+      pushed = true;
+      setTodoChart(c);
+    });
+    window.jarvis
+      .getTodoChart()
+      .then((c) => {
+        if (!pushed) setTodoChart(c);
+      })
+      .catch(console.error);
+    return off;
+  }, []);
+
   // a refused op means the panel was looking at an old file: reload it
   const onTodoOp = useCallback(async (op: TodoOp): Promise<TodoOpResult> => {
     const r = await window.jarvis
@@ -600,18 +675,19 @@ export default function App() {
   const todosContentHeight = useRef(0);
   const fitTodos = (px: number) => {
     todosContentHeight.current = px;
-    const s = panelState("todos");
+    const s = panelState(todoBox);
     const next = fitHeight(s, px, viewport);
     // an unchanged box would re-render, re-measure and write again forever
-    if (next !== s) setPanel("todos", next);
+    if (next !== s) setPanel(todoBox, next);
   };
   const fitTodosRef = useRef(fitTodos);
   fitTodosRef.current = fitTodos;
-  // the window resize clamps the list; its content decides the height again
+  // a window resize clamps the box, and a switch brings in one that was never
+  // fitted; the content decides the height, and reports it only when it changes
   useEffect(() => {
     if (todosContentHeight.current > 0)
       fitTodosRef.current(todosContentHeight.current);
-  }, [viewport]);
+  }, [viewport, todoBox]);
 
   // the open question's natural height; a ref for the same reason
   const askContentHeight = useRef(0);
@@ -627,6 +703,24 @@ export default function App() {
     if (askContentHeight.current > 0)
       fitAskRef.current(askContentHeight.current);
   }, [viewport]);
+
+  // the progress list's natural height; a ref for the same reason
+  const progressContentHeight = useRef(0);
+  const fitProgress = (px: number) => {
+    progressContentHeight.current = px;
+    const s = panelState("progress");
+    if (s.collapsed) return;
+    const next = fitWithin(s, px, viewport);
+    if (next !== s) setPanel("progress", next);
+  };
+  const fitProgressRef = useRef(fitProgress);
+  fitProgressRef.current = fitProgress;
+  // panelViewport is written together with the rescaled panels, so the fit
+  // starts from the rescaled box rather than racing viewport before rescale
+  useEffect(() => {
+    if (progressContentHeight.current > 0)
+      fitProgressRef.current(progressContentHeight.current);
+  }, [settings.panelViewport]);
 
   const todoProjects = useMemo(
     () =>
@@ -734,15 +828,13 @@ export default function App() {
   const previewRef = useRef(preview);
   previewRef.current = preview;
   const [previewRev, setPreviewRev] = useState(0);
-  // spec and plan paths each session has written, for the question panel's
-  // preview row; read by the once-registered subscribers
-  const askDocsRef = useRef(new Map<string, AskDocs>());
+  // the documents each session's questions can preview; read by the
+  // once-registered subscribers
+  const askDocsRef = useRef(createAskDocStore());
   // pending show-timers of offered asks, keyed by session key
   const offeredHoldsRef = useRef(
     new Map<string, ReturnType<typeof setTimeout>>(),
   );
-  // the Claude session each key last emitted for; a change clears its docs
-  const askDocSessionRef = useRef(new Map<string, string>());
   const workspacesRef = useRef<Workspace[]>([]);
   workspacesRef.current = workspaces;
   const statusesRef = useRef(statuses);
@@ -788,6 +880,41 @@ export default function App() {
     setShowGit(true);
   };
 
+  const unfoldPanel = (id: PanelId) => {
+    setFocusedPanel(id);
+    // one write: a second one would overwrite the raised z
+    const stored = panelState(id);
+    const expanded = stored.collapsed
+      ? clampToViewport({ ...stored, collapsed: false }, viewport)
+      : stored;
+    setPanels(raise({ ...panels, [id]: expanded }, id));
+  };
+
+  const [showReview, setShowReview] = useState(false);
+  const [reviewTab, setReviewTab] = useState<{
+    key: string;
+    label: string;
+  } | null>(null);
+  const openReview = (key: string, label: string) => {
+    if (holdsGate(key)) {
+      const front = bringForward(key);
+      if (!front) setReviewTab({ key, label });
+      setShowReview(!front);
+    } else {
+      setReviewTab({ key, label });
+      setShowReview(true);
+    }
+    unfoldPanel("review");
+  };
+  // main forgets what a session read when it ends, so its review ends with it
+  useEffect(() => {
+    if (!reviewTab) return;
+    const live = statuses.some((s) =>
+      s.sessions.some((x) => x.key === reviewTab.key && x.live),
+    );
+    if (!live) setShowReview(false);
+  }, [statuses, reviewTab]);
+
   // Keyed on the shown project alone: a status push or a session starting
   // inside the project leaves the id unchanged, so it never re-folds. A layout
   // effect, so a project without a live session never paints an open terminal.
@@ -814,6 +941,14 @@ export default function App() {
     [onPreviewEvent],
   );
 
+  const showPreview = (target: PreviewTarget) => {
+    onPreviewEvent.cancel();
+    setPreview(
+      target.pinned ? { ...target, openSeq: ++previewOpenSeq } : target,
+    );
+    unfoldPanel("preview");
+  };
+
   // opens over whatever screen is showing, reading the question's own workspace
   // and draws above the question until another panel takes focus
   const openDoc = (
@@ -822,26 +957,11 @@ export default function App() {
     kind: DocKind,
     line?: number,
   ) => {
-    onPreviewEvent.cancel();
-    setPreview(
+    showPreview(
       kind === "release"
         ? { path: id, pinned: true }
-        : {
-            workspaceId,
-            nodeId: id,
-            pinned: true,
-            ...(line !== undefined && {
-              line: { n: line, seq: ++docLineSeq },
-            }),
-          },
+        : { workspaceId, nodeId: id, pinned: true, line },
     );
-    setFocusedPanel("preview");
-    // one write: a second one would overwrite the raised z
-    const stored = panelState("preview");
-    const expanded = stored.collapsed
-      ? clampToViewport({ ...stored, collapsed: false }, viewport)
-      : stored;
-    setPanels(raise({ ...panels, preview: expanded }, "preview"));
   };
   // (end of openDoc)
 
@@ -889,6 +1009,7 @@ export default function App() {
       .then((s) => setSettings(withFoldedTerminal(s)))
       .catch(console.error)
       .finally(() => setSettingsReady(true)); // defaults still render on failure
+    offs.push(window.jarvis.onGraphChanged(graphs.applyWatchedGraph));
     // main re-reads the live list (indexed repos come and go); pull it again
     offs.push(
       window.jarvis.onWorkspacesChanged(() => {
@@ -909,10 +1030,7 @@ export default function App() {
             return next;
           });
         }
-        if (askDocSessionRef.current.get(e.sessionKey) !== e.sessionId) {
-          askDocSessionRef.current.set(e.sessionKey, e.sessionId);
-          askDocsRef.current.delete(e.sessionKey);
-        }
+        askDocsRef.current.session(e.sessionKey, e.sessionId);
         const docWrite = docWriteOf(
           e,
           workspacesRef.current.find((w) => w.id === e.workspaceId)?.kind ===
@@ -922,13 +1040,14 @@ export default function App() {
           const inWorktree = statusesRef.current
             .find((w) => w.workspaceId === e.workspaceId)
             ?.sessions.find((s) => s.key === e.sessionKey)?.worktree;
-          askDocsRef.current.set(e.sessionKey, {
-            ...askDocsRef.current.get(e.sessionKey),
-            [docWrite.kind]: docPreviewId(
+          askDocsRef.current.wrote(
+            e.sessionKey,
+            docWrite.kind,
+            docPreviewId(
               docWrite.nodeId,
               inWorktree ? parseSessionKey(e.sessionKey).label : null,
             ),
-          });
+          );
         }
         const fresh = appendEvent(logsRef.current, e);
         applyEvent(storeFor(e.sessionKey), e, performance.now());
@@ -981,28 +1100,13 @@ export default function App() {
           return;
         }
         cancelHold(p.sessionKey);
-        // the release note is a temp file outside the repo, so its path comes
-        // from the question text, not from a Write event
-        for (const q of p.questions) {
-          const release =
-            docKindOf(q.header) === "release" ? notePathOf(q.question) : null;
-          if (release) {
-            askDocsRef.current.set(p.sessionKey, {
-              ...askDocsRef.current.get(p.sessionKey),
-              release,
-            });
-          } else if (docKindOf(q.header) === "release") {
-            // a gate that names no file must not offer the previous note
-            const docs = askDocsRef.current.get(p.sessionKey);
-            if (docs) delete docs.release;
-          }
-        }
+        askDocsRef.current.asked(p);
         const show = () => {
           if (
             p.questions.length === 0 &&
             approvedDocClose(
               p.answers ?? [],
-              askDocsRef.current.get(p.sessionKey),
+              askDocsRef.current.of(p.sessionKey),
               p.workspaceId,
               previewRef.current,
               p.answeredHeaders ?? [],
@@ -1015,7 +1119,7 @@ export default function App() {
             else
               next.set(p.sessionKey, {
                 ...p,
-                docs: askDocsRef.current.get(p.sessionKey),
+                docs: askDocsRef.current.of(p.sessionKey),
               });
             return next;
           });
@@ -1035,6 +1139,7 @@ export default function App() {
         show();
       }) ?? (() => undefined),
     );
+    window.jarvis.askReady();
     return () => {
       cancelled = true;
       holds.forEach((timer) => clearTimeout(timer));
@@ -1248,6 +1353,16 @@ export default function App() {
     const stopMainVoice = (): void => {
       if (workspaces.find((w) => w.id === askedBy)?.isSelf) stopSpeaking();
     };
+    // main types a restored answer itself, because it can hold newlines and
+    // needs its submit confirmed
+    if (askedTs !== undefined && asks.get(key)?.restored) {
+      const result = await window.jarvis.askReply(key, writes[0]);
+      if (result === "sent") {
+        stopMainVoice();
+        setAsks((prev) => clearAsk(prev, key, askedTs));
+      }
+      return result;
+    }
     if (asks.get(key)?.source !== "text") {
       stopMainVoice();
       const confirm = asks.get(key)?.source === "confirm";
@@ -1270,11 +1385,36 @@ export default function App() {
     return "sent";
   };
 
+  // A review stays on screen while it plays its exit, and by then its terminal
+  // may show something else that must not get the keys.
+  const answerGate = async (
+    p: AskPrompt,
+    writes: string[],
+  ): Promise<boolean | ReplyResult> =>
+    asks.get(p.sessionKey)?.ts === p.ts
+      ? answerPrompt(p.sessionKey, writes)
+      : false;
+
   // Skip ends the question for good: the app drops its copy and main ends the
   // session's "question" status. Closing the panel does neither.
   const skipAsk = (p: AskPrompt) => {
     setAsks((prev) => clearAsk(prev, p.sessionKey, p.ts));
     window.jarvis.askSkip(p.sessionKey);
+  };
+
+  // The X closes the app's copy only: Claude Code is still waiting, and the
+  // terminal still shows the picker. A restored question has no picker, so its
+  // X ends it. A confirm with one choice takes that choice, because hiding the
+  // resume question would leave the restored one waiting behind it.
+  const closeAsk = (p: AskPrompt) => {
+    if (p.restored) {
+      skipAsk(p);
+      return;
+    }
+    const options = p.source === "confirm" ? p.questions[0].options : [];
+    if (options.length === 1 && options[0].keys !== undefined)
+      void answerPrompt(p.sessionKey, [options[0].keys]);
+    setAsks((prev) => clearAsk(prev, p.sessionKey, p.ts));
   };
 
   // the header sits over Cards, Ring and Fleet, so it counts what they render:
@@ -1351,11 +1491,11 @@ export default function App() {
       if (
         showTodos &&
         focused?.closest(
-          '[data-testid="panel-todos"], [data-testid="panel-compose"], [data-testid="panel-view"]',
+          '[data-testid="panel-todos"], [data-testid="panel-todo-chart"], [data-testid="panel-compose"], [data-testid="panel-view"]',
         )
       )
         focused.blur();
-      if (!showTodos) focusPanel("todos");
+      if (!showTodos) focusPanel(todoBox);
       setShowTodos(!showTodos);
       return;
     }
@@ -1439,7 +1579,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (settingsReady && settings.voiceControl) setMicOn(true);
+    if (settingsReady && settings.voiceControl && voiceAvailable())
+      setMicOn(true);
   }, [settingsReady]);
 
   // A new head answers all three of these itself, but only once it loads.
@@ -1462,19 +1603,107 @@ export default function App() {
   // oldest question opens. A non-Claude session answers in its terminal, and a
   // removed workspace's question would never be decided, so neither queues.
   const [shownKey, setShownKey] = useState<string | null>(null);
-  const queueHead = useMemo(() => {
+  // Gates closed with the X, by askIdOf. Their builds still wait, so the
+  // Review button and the tab's alert can bring them back.
+  const [putOff, setPutOff] = useState<ReadonlySet<string>>(new Set());
+  const queue = useMemo(() => {
     const eligible = new Map(
       [...asks].filter(
         ([key, p]) =>
           !isOtherAgentSession(key) &&
-          workspaces.some((w) => w.id === p.workspaceId),
+          workspaces.some((w) => w.id === p.workspaceId) &&
+          !putOff.has(askIdOf(p)) &&
+          // the review the user opened keeps the panel until it is closed
+          !(showReview && key !== reviewTab?.key && isReviewGate(p)),
       ),
     );
-    return pickAsk(eligible, shownKey);
+    return {
+      head: pickAsk(eligible, shownKey),
+      waiting: Math.max(0, eligible.size - 1),
+    };
     // statuses: isOtherAgentSession reads it
-  }, [asks, statuses, workspaces, shownKey]);
+  }, [asks, statuses, workspaces, shownKey, putOff, showReview, reviewTab]);
+  const queueHead = queue.head;
+  const holdsGate = (key: string): boolean => {
+    const held = asks.get(key);
+    return (
+      held !== undefined && !isOtherAgentSession(key) && isReviewGate(held)
+    );
+  };
+  const tabNameOf = (p: AskPrompt): string => {
+    const ws = workspaces.find((w) => w.id === p.workspaceId);
+    return ws ? askTabName(ws, statuses, p.sessionKey) : "";
+  };
+  // The question with several pages that the QUESTION panel has begun to
+  // answer. The panel alone knows its page, and the terminal is on that page.
+  const begunAskRef = useRef<string | null>(null);
+  /** false when a half-answered question keeps the panel */
+  const bringForward = (key: string): boolean => {
+    const held = asks.get(key);
+    if (held)
+      setPutOff((prev) => {
+        const next = new Set(prev);
+        next.delete(askIdOf(held));
+        return next;
+      });
+    if (
+      floatingAsk &&
+      floatingAsk.sessionKey !== key &&
+      askIdOf(floatingAsk) === begunAskRef.current
+    )
+      return false;
+    setShownKey(key);
+    return true;
+  };
   const queueHeadKey = queueHead?.sessionKey ?? null;
   useEffect(() => setShownKey(queueHeadKey), [queueHeadKey]);
+
+  const [openTabSeq, setOpenTabSeq] = useState(0);
+  const openTab = (workspaceId: string, key: string) => {
+    const ws = workspaces.find((w) => w.id === workspaceId);
+    if (!ws) return;
+    const home = Boolean(ws.isSelf || ws.isScratch);
+    const owner = home ? orchestrator : ws;
+    if (!owner) return;
+    setDeckCleared(false);
+    if (home) {
+      setShowHome(true);
+    } else {
+      setShowHome(false);
+      // reopening the project on screen would close its preview
+      if (showHome || active?.id !== ws.id) openWorkspace(ws);
+    }
+    const target = shownTabs(owner, home).tabs.find((t) => t.key === key);
+    if (target) {
+      setSelectedTabs((m) => new Map(m).set(owner.id, { key, seen: true }));
+    }
+    // brings the clicked tab's question to the front of the floating panel
+    // The kind counts too: the status that raises the alert arrives before a
+    // summarised question does.
+    if (asks.has(key) || target?.kind === "asking") bringForward(key);
+    if (holdsGate(key)) setShowReview(false);
+    setOpenTabSeq((n) => n + 1);
+  };
+  const openTabRef = useRef(openTab);
+  openTabRef.current = openTab;
+  useEffect(
+    () =>
+      window.jarvis.onOpenTab((workspaceId, key) =>
+        openTabRef.current(workspaceId, key),
+      ),
+    [],
+  );
+  // Runs after the effect that folds the terminal on opening a project, so its
+  // write wins, and by then the layout is the new screen's.
+  useLayoutEffect(() => {
+    if (openTabSeq === 0) return;
+    setFocusedPanel("terminal");
+    const expanded = clampToViewport(
+      { ...panelState("terminal"), collapsed: false },
+      viewport,
+    );
+    setPanels(raise({ ...panels, terminal: expanded }, "terminal"));
+  }, [openTabSeq]);
   const selfAskHead =
     queueHead && queueHead.sessionKey === workspaces.find((w) => w.isSelf)?.id
       ? queueHead
@@ -1564,8 +1793,7 @@ export default function App() {
     const q = prompt.questions[0];
     const line = askLine(
       ws.name,
-      q.question,
-      q.options.map((o) => o.label),
+      q,
       spokenRef.current.at === null && spokenRef.current.text !== "",
     );
     // marked only when spoken: a re-run that cancels the hold, or finds
@@ -1669,6 +1897,17 @@ export default function App() {
     panelState("preview").z,
   );
 
+  // the main agent's question at the head waits for its spoken line, and
+  // nothing behind it opens meanwhile
+  const floatingAsk =
+    micOn &&
+    selfAskHead &&
+    `${selfAskHead.sessionId}:${selfAskHead.ts}` !== releasedAskId
+      ? undefined
+      : queueHead;
+  const gate =
+    floatingAsk && isReviewGate(floatingAsk) ? floatingAsk : undefined;
+
   // Only panels the workspace view is actually rendering may be grabbed. The
   // persisted geometry map (`panels`) also carries panels that are closed or
   // deck-cleared; hit-testing against it latches a dead title bar, silently
@@ -1685,11 +1924,13 @@ export default function App() {
     if (showSettings)
       live.settings = { ...panelState("settings"), z: SETTINGS_Z };
     if (showMouthPicker) live.mouth = panelState("mouth");
-    if (showTodos) live.todos = panelState("todos");
+    if (showTodos) live[todoBox] = panelState(todoBox);
     if (composeShown) live.compose = panelState("compose");
     if (viewShown) live.view = panelState("view");
     if (showGit) live.git = panelState("git");
     if (showProgress && progressProject) live.progress = panelState("progress");
+    if (gate) live.review = { ...panelState("review"), z: ASK_Z };
+    else if (showReview && reviewTab) live.review = panelState("review");
     return live;
   }, [
     deckCleared,
@@ -1700,38 +1941,70 @@ export default function App() {
     showSettings,
     showMouthPicker,
     showTodos,
+    todoBox,
     composeShown,
     viewShown,
     showGit,
     showProgress,
     progressProject,
+    gate,
+    showReview,
+    reviewTab,
     panels,
   ]);
 
-  // the main agent's question at the head waits for its spoken line, and
-  // nothing behind it opens meanwhile
-  const floatingAsk =
-    micOn &&
-    selfAskHead &&
-    `${selfAskHead.sessionId}:${selfAskHead.ts}` !== releasedAskId
-      ? undefined
-      : queueHead;
-  const floatingAskId = floatingAsk
-    ? `${floatingAsk.sessionKey}:${floatingAsk.ts}`
-    : null;
+  const floatingAskId = floatingAsk ? askIdOf(floatingAsk) : null;
   // main announces a workspace question only once it is reported shown
   const lastShownRef = useRef<string | null>(null);
+  const [gateSeq, setGateSeq] = useState(0);
   // a new question takes focus from a pinned preview so it is not buried
   useEffect(() => {
     if (!floatingAsk) {
       lastShownRef.current = null;
       return;
     }
-    setFocusedPanel((f) => (f === "preview" ? "ask" : f));
+    if (gate) {
+      setReviewTab({
+        key: gate.sessionKey,
+        label: tabNameOf(gate),
+      });
+      // the gate takes over its own tab's review opened by hand
+      setShowReview(false);
+      setGateSeq((n) => n + 1);
+    }
+    setFocusedPanel((f) => (f === "preview" ? (gate ? "review" : "ask") : f));
     if (lastShownRef.current === floatingAskId) return;
     lastShownRef.current = floatingAskId;
     window.jarvis.askShown?.(floatingAsk.sessionKey, floatingAsk.ts);
   }, [floatingAskId]);
+  // One render after the gate shows: unfoldPanel writes every panel's layout,
+  // and the older one would undo the terminal that openTab unfolds in the
+  // same commit.
+  useEffect(() => {
+    if (gateSeq > 0) unfoldPanel("review");
+  }, [gateSeq]);
+
+  const shownReview: ShownReview | null = gate
+    ? {
+        id: askIdOf(gate),
+        key: gate.sessionKey,
+        label: tabNameOf(gate),
+        gate,
+        badge: [
+          workspaces.find((w) => w.id === gate.workspaceId)?.name,
+          ...(queue.waiting > 0 ? [`${queue.waiting} more waiting`] : []),
+        ].join(" · "),
+      }
+    : showReview && reviewTab
+      ? { id: `hand:${reviewTab.key}`, ...reviewTab }
+      : null;
+  // the closed review stays as it was while the panel plays its exit
+  const lastReviewRef = useRef<ShownReview | null>(null);
+  useEffect(() => {
+    if (shownReview) lastReviewRef.current = shownReview;
+  });
+  const drawnReview = shownReview ?? lastReviewRef.current;
+  const drawnGate = drawnReview?.gate;
 
   const onHandDrag = useCallback(
     (dx: number, dy: number, fallback: (dx: number, dy: number) => void) => {
@@ -1798,6 +2071,9 @@ export default function App() {
   );
 
   const domains = useMemo(() => domainsOf(graph), [graph]);
+  // `active` is a copy from when the project was opened; its source can change
+  // afterwards, when the project gets indexed
+  const activeEntry = workspaces.find((w) => w.id === active?.id) ?? active;
   // the open workspace's identity hue — the same one Fleet paints its cluster
   // with, so a project looks like itself in both places
   const activeHue = useMemo(
@@ -1922,7 +2198,7 @@ export default function App() {
       `${fleetStatuses.filter((s) => displayKind(s) === "working").length} WORKING`
     : `FLEET ${workspaces.length} · NODES ${graph.nodes.length} · ` +
       `EDGES ${graph.edges.length} · ` +
-      `SRC ${(active?.sourceId ?? "unknown").toUpperCase()}`;
+      `SRC ${(activeEntry?.sourceId ?? "unknown").toUpperCase()}`;
 
   const activeStatus = statuses.find((s) => s.workspaceId === active?.id);
   const footRight = showHome
@@ -1954,17 +2230,19 @@ export default function App() {
         onToggle={() => setHandControl(!cameraOn)}
         onRearm={hands.rearm}
       />
-      <VoiceToggle
-        micOn={micOn}
-        capturing={voice.capturing}
-        error={voice.error}
-        onToggle={() => setVoiceControl(!micOn)}
-      />
+      {voiceAvailable() && (
+        <VoiceToggle
+          micOn={micOn}
+          capturing={voice.capturing}
+          error={voice.error}
+          onToggle={() => setVoiceControl(!micOn)}
+        />
+      )}
       <TodoToggle
         open={showTodos}
         waiting={proposals.length}
         onToggle={() => {
-          if (!showTodos) focusPanel("todos");
+          if (!showTodos) focusPanel(todoBox);
           setShowTodos(!showTodos);
         }}
       />
@@ -2153,7 +2431,8 @@ export default function App() {
                   />
                 )}
                 {active &&
-                  canIndex(active) &&
+                  activeEntry &&
+                  canIndex(activeEntry) &&
                   !graphLoading &&
                   graph.nodes.length === 0 && (
                     <div className="absolute inset-0 z-10 flex items-center justify-center">
@@ -2161,6 +2440,8 @@ export default function App() {
                         state={indexing[active.id]?.state ?? "idle"}
                         error={indexing[active.id]?.error}
                         failed={graph.failed}
+                        indexed={activeEntry.sourceId === "gitnexus"}
+                        symbols={settings.codeGraphLevel === "symbol"}
                         onIndex={() => graphs.indexProject(active.id)}
                       />
                     </div>
@@ -2269,13 +2550,17 @@ export default function App() {
         >
           {isPathTarget(preview) ? (
             <Preview
+              key={preview.openSeq}
               path={preview.path}
+              pinned={preview.pinned}
               revision={previewRev}
               onClose={() => setPreview(null)}
             />
           ) : (
             <Preview
+              key={preview.openSeq}
               nodeId={preview.nodeId}
+              pinned={preview.pinned}
               revision={previewRev}
               line={preview.line}
               workspace={previewWs!}
@@ -2284,7 +2569,8 @@ export default function App() {
                 setPreview({
                   workspaceId: preview.workspaceId,
                   nodeId,
-                  ...(preview.pinned && { pinned: true as const }),
+                  pinned: preview.pinned,
+                  openSeq: preview.openSeq,
                 })
               }
               onClose={() => setPreview(null)}
@@ -2477,7 +2763,14 @@ export default function App() {
         state={panelState("progress")}
         focused={focusedPanel === "progress"}
         hidden={deckCleared || !progressProject}
-        onChange={(next) => setPanel("progress", next)}
+        onChange={(next) =>
+          setPanel(
+            "progress",
+            progressContentHeight.current > 0 && !next.collapsed
+              ? fitWithin(next, progressContentHeight.current, viewport)
+              : next,
+          )
+        }
         onFocus={() => focusPanel("progress")}
         onClose={() => setShowProgress(false)}
         badge={
@@ -2508,6 +2801,63 @@ export default function App() {
           <ProgressPanel
             tabs={progressTabs(lastProgressProject.current, statuses)}
             view={progressView}
+            // +1 covers integer rounding that can come out one short and show a scrollbar
+            onContentHeight={(px) => fitProgressRef.current(px + 1)}
+            onReview={openReview}
+          />
+        )}
+      </Panel>
+
+      <Panel
+        // a new review is a new panel, so an X still counting down on the last
+        // one cannot close it
+        key={`review:${drawnReview?.id ?? ""}`}
+        id="review"
+        title={`REVIEW · ${(drawnReview?.label ?? "").toUpperCase()}`}
+        badge={
+          drawnReview?.badge !== undefined && (
+            <span
+              className="truncate text-[10px] text-ink-dim"
+              title={drawnReview.badge}
+            >
+              {drawnReview.badge}
+            </span>
+          )
+        }
+        open={shownReview !== null}
+        state={
+          drawnGate
+            ? { ...panelState("review"), z: ASK_Z }
+            : panelState("review")
+        }
+        focused={focusedPanel === "review"}
+        hidden={deckCleared}
+        onChange={(next) =>
+          // the lifted layer is drawn, never saved
+          setPanel("review", { ...next, z: panelState("review").z })
+        }
+        onFocus={() => focusPanel("review")}
+        onClose={() => {
+          // the panel that was closed, not the gate at the head by now
+          if (drawnGate)
+            setPutOff((prev) => new Set(prev).add(askIdOf(drawnGate)));
+          else setShowReview(false);
+        }}
+      >
+        {drawnReview && (
+          <ReviewPanel
+            sessionKey={drawnReview.key}
+            gate={
+              drawnGate && {
+                prompt: drawnGate,
+                onAnswer: (writes) => answerGate(drawnGate, writes),
+              }
+            }
+            waiting={holdsGate(drawnReview.key)}
+            onOpenFile={(path) => {
+              setDeckCleared(false);
+              showPreview(drawnGate ? { path, pinned: true } : { path });
+            }}
           />
         )}
       </Panel>
@@ -2515,14 +2865,14 @@ export default function App() {
       {/* rendered whether or not it is open, like settings: the ☑ and
           jarvis_todos both open it from outside its title bar */}
       <Panel
-        id="todos"
+        id={todoBox}
         title="TO-DO"
         open={showTodos}
-        state={panelState("todos")}
-        focused={focusedPanel === "todos"}
+        state={panelState(todoBox)}
+        focused={focusedPanel === todoBox}
         hidden={deckCleared}
-        onChange={(next) => setPanel("todos", next)}
-        onFocus={() => focusPanel("todos")}
+        onChange={(next) => setPanel(todoBox, next)}
+        onFocus={() => focusPanel(todoBox)}
         onClose={() => setShowTodos(false)}
       >
         <TodoPanel
@@ -2543,6 +2893,9 @@ export default function App() {
             openWorkspace(ws);
           }}
           onContentHeight={(px) => fitTodosRef.current(px)}
+          chart={todoChart}
+          mode={todoMode}
+          onMode={switchTodoMode}
           proposals={proposals}
           onAnswerProposal={(id, accept) =>
             window.jarvis.answerTodoProposal(id, accept)
@@ -2564,6 +2917,13 @@ export default function App() {
         <TodoComposer
           key={compose.seq}
           request={compose.request}
+          chartTitle={
+            // without the line's own title, so a removed one does not come
+            // back as its placeholder
+            compose.request.mode === "edit"
+              ? taskTitle({ ...compose.request.todo, title: null }, todoChart)
+              : null
+          }
           projects={todoProjects}
           colors={todoColors}
           onOp={onTodoOp}
@@ -2596,6 +2956,7 @@ export default function App() {
           <TodoView
             key={taskView.seq}
             todo={taskView.todo}
+            title={taskTitle(taskView.todo, todoChart)}
             project={taskView.project}
             colors={todoColors}
             onOp={onTodoOp}
@@ -2612,7 +2973,7 @@ export default function App() {
       </Panel>
 
       {(() => {
-        const prompt = floatingAsk;
+        const prompt = gate ? undefined : floatingAsk;
         const ws =
           prompt && workspaces.find((w) => w.id === prompt.workspaceId);
         if (!ws || !prompt) return null;
@@ -2644,18 +3005,18 @@ export default function App() {
               )
             }
             onFocus={() => focusPanel("ask")}
-            // closes the app's copy only — Claude Code is still waiting, and
-            // the terminal still shows the picker
-            onClose={() =>
-              setAsks((prev) => clearAsk(prev, prompt.sessionKey, prompt.ts))
-            }
+            onClose={() => closeAsk(prompt)}
           >
             <AskPanel
               // a different question starts at its own first page
               key={`${prompt.sessionKey}:${prompt.ts}`}
               prompt={prompt}
               workspaceName={ws.name}
-              onAnswer={(writes) => answerPrompt(prompt.sessionKey, writes)}
+              onAnswer={(writes) => {
+                if (prompt.questions.length > 1)
+                  begunAskRef.current = askIdOf(prompt);
+                return answerPrompt(prompt.sessionKey, writes);
+              }}
               onSkip={() => skipAsk(prompt)}
               onOpenDoc={(id, kind, line) =>
                 openDoc(prompt.workspaceId, id, kind, line)

@@ -4,7 +4,7 @@ import React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
-import TodoPanel from "../../src/renderer/todos/TodoPanel";
+import TodoPanel, { type TodoMode } from "../../src/renderer/todos/TodoPanel";
 import type { Todo, TodoList } from "../../src/shared/types";
 import { parseTodos } from "../../src/main/todos";
 
@@ -29,6 +29,24 @@ afterEach(() => {
   container.remove();
 });
 
+const onModeSpy = vi.fn();
+// the panel's owner holds the mode
+function Held(
+  props: Omit<React.ComponentProps<typeof TodoPanel>, "mode" | "onMode">,
+) {
+  const [mode, setMode] = React.useState<TodoMode>("list");
+  return (
+    <TodoPanel
+      {...props}
+      mode={mode}
+      onMode={(next) => {
+        onModeSpy(next);
+        setMode(next);
+      }}
+    />
+  );
+}
+
 const FILE =
   "# Todo\n" +
   "- [ ] Fix the ring snap @JARVIS 2026-09-27\n" +
@@ -46,6 +64,7 @@ beforeEach(() => {
   onNew.mockClear();
   onEdit.mockClear();
   onView.mockClear();
+  onModeSpy.mockClear();
 });
 const render = (
   onOp = ok(),
@@ -54,7 +73,7 @@ const render = (
 ) => {
   act(() =>
     root.render(
-      <TodoPanel
+      <Held
         list={todos}
         projects={["JARVIS", "AeroGraph"]}
         editing={editing}
@@ -71,6 +90,71 @@ const $ = (sel: string) => container.querySelector(sel) as HTMLElement;
 const $$ = (sel: string) =>
   [...container.querySelectorAll(sel)] as HTMLElement[];
 const rows = () => $$('[data-testid="todo-row"]');
+const renderWith = (props: Partial<React.ComponentProps<typeof TodoPanel>>) =>
+  act(() =>
+    root.render(
+      <Held
+        list={list}
+        projects={["JARVIS"]}
+        onOp={ok()}
+        onNew={onNew}
+        onEdit={onEdit}
+        {...props}
+      />,
+    ),
+  );
+
+describe("TodoPanel titles", () => {
+  const mount = (file: string, chart = {}) =>
+    act(() =>
+      root.render(
+        <Held
+          list={parseTodos(file)}
+          projects={["JARVIS"]}
+          onOp={ok()}
+          onNew={onNew}
+          onEdit={onEdit}
+          chart={chart}
+        />,
+      ),
+    );
+  const title = () => $('[data-testid="todo-title"]');
+  const text = () => $('[data-testid="todo-text"]');
+
+  it("shows a title over the full text and labels the box with the text", () => {
+    mount("- [ ] **Ring** Fix the ring snap @JARVIS\n");
+    expect(title().textContent).toBe("Ring");
+    expect(text().textContent).toBe("Fix the ring snap");
+    expect($('input[type="checkbox"]').getAttribute("aria-label")).toBe(
+      "Done: Fix the ring snap",
+    );
+  });
+
+  it("shows only the text of a task with no title", () => {
+    mount("- [ ] Fix the ring snap @JARVIS\n");
+    expect(title()).toBeNull();
+    expect(text().textContent).toBe("Fix the ring snap");
+  });
+
+  it("takes a title from the chart", () => {
+    mount("- [ ] Fix the ring snap @JARVIS\n", {
+      jarvis: {
+        groups: [],
+        tasks: [
+          {
+            text: "Fix the ring snap",
+            title: "Ring snap",
+            size: "low",
+            group: null,
+          },
+        ],
+        links: [],
+      },
+    });
+    expect(title().textContent).toBe("Ring snap");
+  });
+});
+
 describe("TodoPanel content height", () => {
   // jsdom lays nothing out: a section is 10px plus 20px per row
   beforeEach(() => {
@@ -86,7 +170,7 @@ describe("TodoPanel content height", () => {
   const mount = (todos: TodoList, onContentHeight: (px: number) => void) =>
     act(() =>
       root.render(
-        <TodoPanel
+        <Held
           list={todos}
           projects={[]}
           onOp={ok()}
@@ -108,8 +192,9 @@ describe("TodoPanel content height", () => {
   it("reports room under the last row for the + button", () => {
     const report = vi.fn();
     mount(parseTodos("- [ ] a\n"), report);
-    // TO DO is 10 + 20, WORKING and DONE 10 each, plus the 40px clearance
-    expect(report.mock.calls.at(-1)![0]).toBe(90);
+    // the view switch is 10, TO DO 10 + 20, WORKING and DONE 10 each, plus the
+    // 40px clearance
+    expect(report.mock.calls.at(-1)![0]).toBe(100);
   });
 
   it("reports a larger height when DONE unfolds", () => {
@@ -161,6 +246,7 @@ describe("TodoPanel", () => {
       "Start working",
       "Edit",
       "Delete",
+      "No size yet",
       "2026-09-27",
     ]);
   });
@@ -179,7 +265,7 @@ describe("TodoPanel", () => {
     const onOpenProject = vi.fn();
     act(() =>
       root.render(
-        <TodoPanel
+        <Held
           list={list}
           projects={["JARVIS", "AeroGraph"]}
           colors={{ JARVIS: "#8b7cf6" }}
@@ -450,7 +536,7 @@ describe("TodoPanel proposals", () => {
   const renderWith = (onAnswerProposal: any) =>
     act(() =>
       root.render(
-        <TodoPanel
+        <Held
           list={list}
           projects={["JARVIS"]}
           onOp={ok()}
@@ -492,5 +578,134 @@ describe("TodoPanel proposals", () => {
     await act(async () => reject(new Error("ipc gone")));
     expect(add().disabled).toBe(false);
     expect(container.textContent).toContain("could not reach the app");
+  });
+});
+
+describe("TodoPanel chart view", () => {
+  const press = (label: string) =>
+    act(() =>
+      $$("button")
+        .find((b) => b.textContent === label)!
+        .click(),
+    );
+  const sections = () => $$("section[data-testid^='todo-']");
+  const chartCards = () => $$('[data-testid="chart-card"]');
+  it("opens on the list", () => {
+    render();
+    expect($('[data-testid="todo-open"]')).not.toBeNull();
+    expect(chartCards()).toHaveLength(0);
+  });
+
+  it("swaps the sections for the chart and back", () => {
+    render();
+    press("Chart");
+    expect(onModeSpy).toHaveBeenCalledWith("chart");
+    expect(chartCards().length).toBeGreaterThan(0);
+    expect(sections()).toHaveLength(0);
+    press("List");
+    expect(chartCards()).toHaveLength(0);
+    expect(sections()).toHaveLength(3);
+  });
+
+  it("keeps the proposed tasks in both views", () => {
+    renderWith({
+      proposals: [
+        {
+          id: "p1",
+          workspaceId: "ws-jarvis",
+          workspace: "JARVIS",
+          tab: "main",
+          text: "Show closed tabs in Fleet view",
+          proposedAt: 0,
+        },
+      ],
+    });
+    expect(container.textContent).toContain("PROPOSED");
+    press("Chart");
+    expect(container.textContent).toContain("PROPOSED");
+  });
+
+  it("asks for the view on a chart double-click", () => {
+    render();
+    press("Chart");
+    act(() => {
+      $$('[data-testid="chart-task"]')[0].dispatchEvent(
+        new MouseEvent("dblclick", { bubbles: true }),
+      );
+    });
+    expect(onView).toHaveBeenCalledWith(list.todos[0], "JARVIS");
+  });
+
+  it("draws the chart it is given", () => {
+    renderWith({
+      chart: {
+        jarvis: {
+          groups: [{ label: "Release", reason: "Blocks the rest" }],
+          tasks: [
+            {
+              text: "Ship v0.5.1",
+              title: "Release build",
+              size: "low",
+              group: "Release",
+            },
+          ],
+          links: [],
+        },
+      },
+    });
+    press("Chart");
+    expect(chartCards()[0].textContent).toContain("Release build");
+  });
+});
+
+describe("TodoPanel sizes", () => {
+  const mark = (row: HTMLElement) => row.querySelector('[role="img"]');
+  const sized = {
+    jarvis: {
+      groups: [],
+      tasks: ["Open one", "Busy one", "Done one"].map((text) => ({
+        text,
+        title: text,
+        size: "mid" as const,
+        group: null,
+      })),
+      links: [],
+    },
+  };
+
+  it("marks open and working project tasks, never done or Personal ones", () => {
+    renderWith({
+      list: parseTodos(
+        "- [ ] Open one @JARVIS\n- [ ] Unsized one @JARVIS\n- [ ] Errand\n" +
+          "- [/] Busy one @JARVIS\n- [x] Done one @JARVIS\n",
+      ),
+      chart: sized,
+    });
+    act(() =>
+      $$("button")
+        .find((b) => b.textContent?.includes("DONE"))!
+        .click(),
+    );
+    const label = (text: string) =>
+      mark(rows().find((r) => r.textContent!.includes(text))!)?.getAttribute(
+        "aria-label",
+      );
+    expect(label("Open one")).toBe("Size: mid");
+    expect(label("Unsized one")).toBe("No size yet");
+    expect(label("Busy one")).toBe("Size: mid");
+    expect(label("Done one")).toBeUndefined();
+    expect(label("Errand")).toBeUndefined();
+  });
+
+  it("puts the mark after the check count and keeps the age slot without a date", () => {
+    renderWith({
+      list: parseTodos("- [ ] Open one @JARVIS\n  - [x] a\n  - [ ] b\n"),
+      chart: sized,
+    });
+    const [count, size, age] = [...rows()[0].children].slice(-3);
+    expect(count.textContent).toBe("1/2");
+    expect(size).toBe(mark(rows()[0]));
+    expect(age.className).toContain("w-8");
+    expect(age.textContent).toBe("");
   });
 });

@@ -109,7 +109,12 @@ function runCypher(repoName: string, query: string): Promise<string> {
   return new Promise((resolve, reject) => {
     exec(
       cmd,
-      { windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
+      {
+        windowsHide: true,
+        maxBuffer: 64 * 1024 * 1024,
+        // the project list waits for this call, so a stuck one must end
+        timeout: 2 * 60 * 1000,
+      },
       (err, stdout) => (err ? reject(err) : resolve(stdout)),
     );
   });

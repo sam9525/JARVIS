@@ -1,9 +1,10 @@
-import { Marked } from "marked";
-import type { Tokens } from "marked";
+import { Marked, Renderer } from "marked";
+import type { Token, Tokens } from "marked";
 
 export type RenderDeps = {
   resolveLink: (target: string) => string | null;
   loadNote: (nodeId: string) => Promise<string | null>;
+  sourceLines?: true;
 };
 
 // [[target]], [[target#heading]], [[target|alias]] — same shape as the
@@ -35,6 +36,46 @@ function escapeHtml(s: string): string {
 }
 
 type WikilinkToken = Tokens.Generic & { target: string; display: string };
+type LinedListItem = Tokens.ListItem & { sourceLine?: number };
+
+const FIRST_OPEN_TAG = /^\s*<[a-z][\w-]*/i;
+
+function addAttrs(html: string, attrs: string): string {
+  return html.replace(FIRST_OPEN_TAG, (tag) => `${tag} ${attrs}`);
+}
+
+function findAtLineStart(
+  haystack: string,
+  needle: string,
+  from: number,
+): number {
+  if (!needle) return -1;
+  let idx = haystack.indexOf(needle, from);
+  while (idx !== -1 && idx > 0 && haystack[idx - 1] !== "\n") {
+    idx = haystack.indexOf(needle, idx + 1);
+  }
+  return idx;
+}
+
+function countNewlines(s: string, end: number): number {
+  let n = 0;
+  for (let i = 0; i < end; i++) {
+    if (s.charCodeAt(i) === 10) n++;
+  }
+  return n;
+}
+
+function blockAttrs(token: Token, line: number): string {
+  if (token.type === "code") {
+    const codeLine =
+      (token as Tokens.Code).codeBlockStyle === "indented" ? line : line + 1;
+    return `data-line="${line}" data-code-line="${codeLine}"`;
+  }
+  if (token.type === "table") {
+    return `data-line="${line}" data-row-line="${line}"`;
+  }
+  return `data-line="${line}"`;
+}
 
 export async function renderNote(
   md: string,
@@ -43,7 +84,7 @@ export async function renderNote(
   try {
     const contents = new Map<string, string>();
     await collectEmbeds(md, deps, contents);
-    return render(md, deps.resolveLink, contents, new Set());
+    return render(md, deps.resolveLink, contents, new Set(), deps.sourceLines);
   } catch {
     // never-throw contract: worst case, show the raw markdown
     return `<pre>${escapeHtml(md)}</pre>`;
@@ -72,6 +113,7 @@ function render(
   resolveLink: (target: string) => string | null,
   contents: Map<string, string>,
   ancestors: Set<string>,
+  sourceLines?: true,
 ): string {
   const marked = new Marked({
     extensions: [
@@ -149,7 +191,52 @@ function render(
         // — do not escape it, escaping would break links/bold in titles
         return `<div class="callout" data-type="${type}"><div class="callout-title">${heading}</div>${rest}</div>`;
       },
+      ...(sourceLines
+        ? {
+            listitem(this: Renderer, item: Tokens.ListItem) {
+              const html = Renderer.prototype.listitem.call(this, item);
+              const line = (item as LinedListItem).sourceLine;
+              return line === undefined
+                ? html
+                : addAttrs(html, `data-line="${line}"`);
+            },
+          }
+        : {}),
     },
   });
-  return marked.parse(md, { async: false }) as string;
+  if (!sourceLines) {
+    return marked.parse(md, { async: false }) as string;
+  }
+
+  const source = md.replace(/\r\n?/g, "\n");
+  const tokens = marked.lexer(source);
+  const out: string[] = [];
+  let position = 0;
+
+  for (const token of tokens) {
+    if (token.type === "space") continue;
+    const at = findAtLineStart(source, token.raw, position);
+    if (at === -1) {
+      out.push(marked.parser([token]));
+      continue;
+    }
+    const line = 1 + countNewlines(source, at);
+    position = at + token.raw.length;
+
+    if (token.type === "list") {
+      let itemPos = 0;
+      for (const item of (token as Tokens.List).items) {
+        const itemAt = findAtLineStart(token.raw, item.raw, itemPos);
+        if (itemAt === -1) continue;
+        (item as LinedListItem).sourceLine =
+          line + countNewlines(token.raw, itemAt);
+        itemPos = itemAt + item.raw.length;
+      }
+    }
+
+    const html = marked.parser([token]);
+    out.push(addAttrs(html, blockAttrs(token, line)));
+  }
+
+  return out.join("");
 }

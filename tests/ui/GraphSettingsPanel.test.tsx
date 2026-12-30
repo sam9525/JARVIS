@@ -12,8 +12,9 @@ import type { Settings } from "../../src/shared/types";
 // calls that only run inside React's render loop, so a bare function call
 // (no fiber, no dispatcher) throws. useMicDevices still needs a mock — jsdom
 // has no navigator.mediaDevices for it to call.
+const useMicDevices = vi.hoisted(() => vi.fn(() => []));
 vi.mock("../../src/renderer/voice/use-mic-devices", () => ({
-  useMicDevices: () => [],
+  useMicDevices,
 }));
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -36,12 +37,14 @@ const clearNotesDir = vi.fn();
   pickNotesDir,
   clearNotesDir,
   getPeerModels: () => new Promise(() => undefined),
+  refreshPeerModel: () => new Promise(() => undefined),
   setPeerModel: vi.fn(),
 };
 
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
+  useMicDevices.mockClear();
   ttsVoices.mockReset().mockResolvedValue([]);
   ttsModels.mockReset().mockResolvedValue([]);
   listHeadModels.mockReset().mockResolvedValue([]);
@@ -56,9 +59,13 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
-  await flush();
-  act(() => root.unmount());
-  container.remove();
+  try {
+    await flush();
+    act(() => root.unmount());
+    container.remove();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 // lets pending .then()/.catch() microtasks from the panel's effects settle
@@ -221,9 +228,9 @@ describe("GraphSettingsPanel", () => {
     senses();
     await flush();
     // [header, hand control, voice control, terminal key, terminal key buttons, to-do key, to-do key buttons, max tabs, microphone, no-devices hint,
-    //  head model, head upload, daily notes, daily notes actions, review peers (heading, hint, 3 selects),
+    //  head model, head upload, daily notes, daily notes actions, review peers (heading, hint, 3 selects), codex sandbox (row, hint),
     //  colour head, mouth moves, pick mouth, cloud voice]
-    expect(container.firstElementChild!.children).toHaveLength(23);
+    expect(container.firstElementChild!.children).toHaveLength(25);
     expect(
       container.querySelector('[data-testid="voice-control-setting"]'),
     ).not.toBeNull();
@@ -401,6 +408,42 @@ describe("GraphSettingsPanel", () => {
     expect(Array.from(modelSelect.options).map((o) => o.textContent)).toEqual([
       "Eleven Turbo v2.5",
     ]);
+  });
+
+  const sandboxButton = (label: string) =>
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="codex-sandbox-setting"] button',
+      ),
+    ).find((b) => b.textContent === label)!;
+
+  it("shows and changes the Codex sandbox", async () => {
+    const { calls } = render();
+    senses();
+    await flush();
+    expect(sandboxButton("Full access").dataset.on).toBe("1");
+    act(() => sandboxButton("Workspace only").click());
+    expect(calls.settings.at(-1)?.codexSandbox).toBe("workspace");
+  });
+
+  it("shows a saved workspace-only sandbox and clears it on Full access", async () => {
+    const { calls } = render({ codexSandbox: "workspace" });
+    senses();
+    await flush();
+    expect(sandboxButton("Workspace only").dataset.on).toBe("1");
+    act(() => sandboxButton("Full access").click());
+    expect(calls.settings).toHaveLength(1);
+    expect(calls.settings[0].codexSandbox).toBeUndefined();
+  });
+
+  it("keeps the Codex sandbox on Restore defaults", () => {
+    const { calls } = render({ codexSandbox: "workspace" });
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('button[title="Restore defaults"]')!
+        .click(),
+    );
+    expect(calls.settings.at(-1)?.codexSandbox).toBe("workspace");
   });
 });
 
@@ -890,5 +933,61 @@ describe("GraphSettingsPanel max tabs", () => {
     changeRange(field(), 11);
     changeRange(field(), 0);
     expect(calls.settings).toHaveLength(0);
+  });
+});
+
+describe("GraphSettingsPanel: installed app hides voice", () => {
+  it("hides the voice and head settings in an installed app", async () => {
+    vi.stubEnv("DEV", false);
+    render({}, "none", "bad", false);
+    senses();
+    await flush();
+
+    for (const id of [
+      "voice-control-setting",
+      "mic-device-setting",
+      "head-model-setting",
+      "head-model-upload",
+      "head-colour-setting",
+      "head-mouth-setting",
+      "mouth-pick-open",
+      "tts-voice-setting",
+      "tts-model-setting",
+      "head-model-error",
+    ]) {
+      expect(container.querySelector(`[data-testid="${id}"]`)).toBeNull();
+    }
+
+    for (const text of [
+      "Cloud voice",
+      "Device names appear",
+      "carries no colours",
+      "has no mouth",
+    ]) {
+      expect(container.textContent).not.toContain(text);
+    }
+
+    for (const id of [
+      "hand-control-setting",
+      "terminal-key-chip",
+      "todo-key-chip",
+      "max-tabs-setting",
+      "notes-dir-path",
+      "codex-sandbox-setting",
+    ]) {
+      expect(container.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
+    }
+  });
+
+  it("loads no voice data in an installed app", async () => {
+    vi.stubEnv("DEV", false);
+    render();
+    senses();
+    await flush();
+
+    expect(ttsVoices).not.toHaveBeenCalled();
+    expect(ttsModels).not.toHaveBeenCalled();
+    expect(listHeadModels).not.toHaveBeenCalled();
+    expect(useMicDevices).toHaveBeenCalledWith(false);
   });
 });

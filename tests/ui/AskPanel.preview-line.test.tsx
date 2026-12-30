@@ -2,7 +2,8 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import AskPanel, { findingLine } from "../../src/renderer/ui/AskPanel";
+import AskPanel from "../../src/renderer/ui/AskPanel";
+import { findingLine } from "../../src/shared/finding-line";
 import type { AskPrompt } from "../../src/main/ask-mapper";
 
 (

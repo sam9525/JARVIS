@@ -2,6 +2,7 @@ import { watch as fsWatch } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { callSignature } from "../shared/call-signature";
+import { turnEnded } from "./subagent-turn";
 
 export interface RunningSubagent {
   id: string;
@@ -81,6 +82,7 @@ interface Cached {
   finished: boolean;
   jsonlKey: string;
   activity: string;
+  ended: boolean;
 }
 
 const keyOf = (s: { mtimeMs: number; size: number }) =>
@@ -118,6 +120,7 @@ function createReader(io: Io) {
         finished: meta.finished === true,
         jsonlKey: known?.jsonlKey ?? "",
         activity: known?.activity ?? "",
+        ended: known?.ended ?? false,
       };
       cache.set(id, entry);
       return entry;
@@ -132,10 +135,13 @@ function createReader(io: Io) {
     try {
       const key = keyOf(await io.stat(jsonl));
       if (key === entry.jsonlKey) return;
-      entry.activity = lastToolCall(await io.readTail(jsonl));
+      const tail = await io.readTail(jsonl);
+      entry.activity = lastToolCall(tail);
+      entry.ended = turnEnded(tail);
       entry.jsonlKey = key;
     } catch {
       entry.activity = "";
+      entry.ended = false;
       entry.jsonlKey = "";
     }
   }
@@ -155,6 +161,9 @@ function createReader(io: Io) {
       const entry = await readMeta(dir, name, id);
       if (!entry || entry.finished) continue;
       await readActivity(dir, id, entry);
+      // A teammate can receive another message after a finished turn, so
+      // ended stays separate from finished and is re-evaluated on each change.
+      if (entry.ended) continue;
       found.push({
         mtime: entry.mtime,
         agent: {

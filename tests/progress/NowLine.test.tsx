@@ -182,7 +182,7 @@ describe.each([
 ])("%s", (_name, View) => {
   it("both views draw the line under each row", () => {
     const rows = progressRows(progressTabs(WS, [status]), pipelines);
-    mount(<View rows={rows} />);
+    mount(<View rows={rows} onReview={() => undefined} />);
     const els = [...container.querySelectorAll('[data-testid="progress-row"]')];
     const text = (key: string) =>
       els[rows.findIndex((r) => r.key === key)].textContent ?? "";
@@ -201,7 +201,7 @@ describe.each([
       },
     ];
     const rows = progressRows(progressTabs(WS, [status]), withTask);
-    mount(<View rows={rows} />);
+    mount(<View rows={rows} onReview={() => undefined} />);
     const els = [...container.querySelectorAll('[data-testid="progress-row"]')];
     const text = (key: string) =>
       els[rows.findIndex((r) => r.key === key)].textContent ?? "";

@@ -15,6 +15,7 @@ import type {
 } from "../shared/types";
 import type { ApprovedGate } from "./auto-approvals";
 import { AGENT_LABELS } from "../shared/agent-labels";
+import { spokenOptions } from "../shared/spoken-options";
 import {
   TRUST_HEADER,
   TRUST_NO,
@@ -131,8 +132,7 @@ export interface OrchestrateDeps {
   worktreeMerged: (rootPath: string, cwd: string) => Promise<boolean>;
 }
 
-// An arrow only moves the resume menu's cursor; any other key answers it.
-const ARROWS = new Set(["\x1b[A", "\x1b[B"]);
+const ESC = "\x1b";
 
 // "/model <name>" in a conversation with history stops on Claude Code's own
 // "Switch model?" confirm, which no hook reports. A transcript that stays
@@ -221,16 +221,17 @@ export type CloseResult =
   { ok: true; kept?: string; damaged?: string } | Failure;
 
 /** A peer's tab: its own worktree on `branch` from `startPoint`, on `model`,
- * in its agent's read-only mode (a review) or full bypass (a build). */
+ * in its agent's read-only mode (a review) or full bypass (a build). Without
+ * a branch and start point the worktree is an ordinary tab's. */
 export interface TabOptions {
   model?: string;
   readOnly: boolean;
   dangerous: boolean;
   /** the label of the session that opened the peer */
   peerOf: string;
-  branch: string;
+  branch?: string;
   /** the opener's HEAD commit sha */
-  startPoint: string;
+  startPoint?: string;
 }
 
 export interface SendOptions {
@@ -306,14 +307,17 @@ export const MAX_SAY = 500;
 /** A close refuses a terminal that printed within this window: a long Bash
  * call sends no hook, so its status can read idle while it still runs. */
 export const CLOSE_QUIET_MS = 2000;
+export const OUTPUT_REFUSAL =
+  "busy (output in the last 2 s) — it can close once it goes quiet";
 export const WATCH_DEFAULT_S = 60;
 export const WATCH_MAX_S = 300;
 /** A watcher that has been away long enough to bank 50 finishes is not
  * watching. Past the cap the oldest goes. */
 export const QUEUE_MAX = 50;
 
-/** "quiet" is a session that went silent without a turn ending. */
-export type FinishEnd = TurnEnd | "quiet";
+/** "quiet" is a session that went silent without a turn ending; "background" is
+ * a turn that stopped to wait on background work. */
+export type FinishEnd = TurnEnd | "quiet" | "background";
 
 export interface Finish {
   workspace: string;
@@ -450,6 +454,13 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     autoApproved.delete(key);
   };
 
+  function enqueue(finish: Finish): void {
+    changeQueue((q) => {
+      q.push(finish);
+      if (q.length > QUEUE_MAX) q.shift();
+    });
+  }
+
   // hands a finish to the parked watcher, else queues it and nudges the main
   // agent. A parked waiter never reaches the nudge, so a finish wakes the
   // agent exactly one way.
@@ -461,10 +472,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       w(finish);
       return;
     }
-    changeQueue((q) => {
-      q.push(finish);
-      if (q.length > QUEUE_MAX) q.shift();
-    });
+    enqueue(finish);
     // Nobody is parked, so nothing would read the queue on its own — a
     // Claude Code session at an idle prompt does not act. The nudge is what
     // starts the turn that drains it.
@@ -511,7 +519,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
   const liveSessions = (ws: Workspace) =>
     deps.sessionsOf(ws.id).filter((s) => deps.hasPty(s.key));
 
-  // the named live session, else the only one; several and none named is a
+  // the named live session, else the only one that is no peer; several and none named is a
   // refusal, so a prompt never lands in a session the agent did not mean
   function pickSession(
     ws: Workspace,
@@ -533,13 +541,21 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         }
       );
     }
-    if (live.length > 1) {
+    // a peer answers only its opener, so it is never the session meant
+    const own = live.filter((s) => !s.peerOf);
+    if (own.length === 0) {
       return {
         ok: false,
-        error: `${ws.name} has several sessions — pass session: ${labels(live, ws)}`,
+        error: `${ws.name} has only helper tabs open — launch a session first`,
       };
     }
-    return live[0];
+    if (own.length > 1) {
+      return {
+        ok: false,
+        error: `${ws.name} has several sessions — pass session: ${labels(own, ws)}`,
+      };
+    }
+    return own[0];
   }
 
   const sessionKind = (key: string, workspaceId: string): StatusKind =>
@@ -565,7 +581,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       deps.hasPty(key) &&
       deps.msSinceOutput(key) < CLOSE_QUIET_MS
     ) {
-      return "busy (output in the last 2 s) — it can close once it goes quiet";
+      return OUTPUT_REFUSAL;
     }
     return null;
   }
@@ -579,11 +595,25 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     if (!owner) return "not open";
     const blocker = closeBlocker(key, owner.id, turnEnded);
     if (blocker) return blocker;
+    const sessions =
+      deps.snapshot().find((r) => r.workspaceId === owner.id)?.sessions ?? [];
+    const row = sessions.find((s) => s.key === key);
+    if (row?.awaitingBackground) {
+      return "waiting on background work";
+    }
+    // Closing a parent force-closes its peers, so any peer that must stay
+    // keeps the parent open too. Passing turnEnded skips OUTPUT_REFUSAL on
+    // the peer without letting recent output mask its other refusals.
+    const openKeys = new Set(deps.sessionsOf(owner.id).map((s) => s.key));
+    for (const peer of sessions) {
+      if (peer.peerOf !== key || peer.key === key || !openKeys.has(peer.key))
+        continue;
+      const reason = idleCloseRefusal(peer.key, true);
+      if (reason !== null) {
+        return `its helper tab "${peer.label}" is ${reason}`;
+      }
+    }
     // The user answers a question in this tab, so it must outlive the merge.
-    const row = deps
-      .snapshot()
-      .find((r) => r.workspaceId === owner.id)
-      ?.sessions.find((s) => s.key === key);
     if (row?.ended === "question") {
       return "waiting on your answer to its question";
     }
@@ -826,13 +856,23 @@ export function createOrchestrator(deps: OrchestrateDeps) {
 
   // sessions whose resume menu may be open: an Enter there picks a row, and
   // the focused row can be "Resume from summary", which runs /compact
-  // session key → workspace id
-  const resumeMenus = new Map<string, string>();
+  // session key → the menu's workspace and the promise its close resolves
+  const resumeMenus = new Map<
+    string,
+    { workspaceId: string; closed: Promise<void>; resolve: () => void }
+  >();
 
   // Esc is the only key that means the same in every resume menu: resume the
   // full session as-is. The other rows are left to the terminal.
-  function askResumeMenu(workspaceId: string, key: string): void {
-    resumeMenus.set(key, workspaceId);
+  function askResumeMenu(workspaceId: string, key: string): Promise<void> {
+    // a menu already open keeps its promise, so every caller hears the close
+    let menu = resumeMenus.get(key);
+    if (!menu) {
+      let resolve!: () => void;
+      const closed = new Promise<void>((r) => (resolve = r));
+      menu = { workspaceId, closed, resolve };
+      resumeMenus.set(key, menu);
+    }
     deps.ask({
       workspaceId,
       sessionKey: key,
@@ -855,19 +895,21 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         },
       ],
     });
+    return menu.closed;
   }
 
   function closeResumeMenu(key: string): void {
-    const workspaceId = resumeMenus.get(key);
-    if (workspaceId === undefined) return;
+    const menu = resumeMenus.get(key);
+    if (!menu) return;
     resumeMenus.delete(key);
     deps.ask({
-      workspaceId,
+      workspaceId: menu.workspaceId,
       sessionKey: key,
       sessionId: "",
       ts: Date.now(),
       questions: [],
     });
+    menu.resolve();
   }
 
   function deliver(key: string, prompt: string): boolean {
@@ -1059,9 +1101,13 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       });
     },
 
+    askResumeMenu,
+
     /** A key the user typed into a session, from the terminal or the panel. */
     resumeMenuKeyed(key: string, data: string): void {
-      if (ARROWS.has(data)) return;
+      // arrows only move the menu's cursor, and the terminal sends focus and
+      // mouse reports as escape sequences too: of those, only a lone Esc answers
+      if (data.startsWith(ESC) && data !== ESC) return;
       closeResumeMenu(key);
       const held = heldPrompts.get(key);
       heldPrompts.delete(key);
@@ -1329,7 +1375,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
           error: `${ws.name} already has a live session "${wanted}" — jarvis_send to it`,
         };
       }
-      if (!resume) {
+      if (!resume && wanted !== MAIN_LABEL) {
         const atLimit = await tabLimitRefusal(ws);
         if (atLimit) return atLimit;
       }
@@ -1350,7 +1396,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       const menu = Boolean(
         resumeId && (await deps.resumeMenuLikely(opened.key, resumeId)),
       );
-      if (menu) askResumeMenu(ws.id, opened.key);
+      if (menu) void askResumeMenu(ws.id, opened.key);
       const where = {
         ok: true as const,
         session: opened.session,
@@ -1393,14 +1439,17 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       return { ...where, ...sent };
     },
 
+    workspaceFor: delegate,
+
     /** Opens a peer's tab and waits for it to settle. A tab left on
      * a trust question or that never settled is closed, since nothing may be
-     * typed into it. */
+     * typed into it. `unique` numbers a taken label instead of reusing it. */
     async openPeer(
       ws: Workspace,
       label: string,
       agent: AgentId,
       tab: TabOptions,
+      unique = false,
     ): Promise<{ ok: true; key: string } | Failure> {
       const agentName = AGENT_LABELS[agentById(agent).id];
       const name = `${ws.name}'s ${agentName} peer "${label}"`;
@@ -1424,7 +1473,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         agent,
         tab,
         undefined,
-        undefined,
+        unique,
         true,
       );
       if (!opened.ok) {
@@ -1490,6 +1539,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       };
     },
 
+    idleCloseRefusal,
+
     /** Closes a session by key when it is idle and quiet, under the same busy
      * rule as `close`, and holds no unsent text or draft. False means it was left open.
      * `turnEnded` is for the session whose own Stop asked for the check. */
@@ -1497,7 +1548,7 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       if (idleCloseRefusal(key, turnEnded) !== null) return false;
       const out = await deps.close(key);
       if (out.ok) forgetSend(key);
-      return true;
+      return out.ok;
     },
 
     /** Drops the send a session still owes a finish for. A deliberate close
@@ -1572,10 +1623,11 @@ export function createOrchestrator(deps: OrchestrateDeps) {
     publishFinish(
       sessionKey: string,
       message: string,
-      ended: TurnEnd = "finished",
+      ended: FinishEnd = "finished",
       error?: string,
     ): void {
-      awaitingFinish.delete(sessionKey);
+      // the real finish is still to come, so the quiet watch stays on
+      if (ended !== "background") awaitingFinish.delete(sessionKey);
       const text = String(message ?? "").trim();
       if (!text) return;
       const target = finishTarget(sessionKey);
@@ -1592,6 +1644,15 @@ export function createOrchestrator(deps: OrchestrateDeps) {
       deliverFinish(finish);
     },
 
+    // For a finish reported while the app quits: a parked watcher and the main
+    // agent die with it, so only the saved queue reaches the next start.
+    queueFinish(sessionKey: string, message: string, ended: FinishEnd): void {
+      const text = message.trim();
+      if (!text) return;
+      const target = finishTarget(sessionKey);
+      if (target) enqueue({ ...target, message: text, ended });
+    },
+
     publishQuestion(p: AskPrompt): void {
       const target = finishTarget(p.sessionKey);
       if (!target) return;
@@ -1600,8 +1661,8 @@ export function createOrchestrator(deps: OrchestrateDeps) {
         ...p.questions.map((q) => {
           const text = q.question.trim();
           if (!text) return "";
-          const opts = q.options.map((o) => o.label.trim()).filter(Boolean);
-          return opts.length ? `${text}\nOptions: ${opts.join(", ")}.` : text;
+          const opts = spokenOptions(q);
+          return opts ? `${text}\nOptions: ${opts}` : text;
         }),
       ].filter(Boolean);
       const message = parts.join("\n\n");

@@ -34,9 +34,38 @@ vi.mock("../src/renderer/terminal/TerminalPanel", () => ({
     return () => undefined;
   },
 }));
+// counts mounts, so a test can tell a fresh preview from a reused one
+const previewMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock("../src/renderer/preview/Preview", () => ({
-  default: ({ path }: { path?: string }) =>
-    path ? <div data-testid="preview-path">{path}</div> : null,
+  default: function PreviewStub({
+    path,
+    nodeId,
+    line,
+    pinned,
+    onNavigate,
+  }: {
+    path?: string;
+    nodeId?: string;
+    line?: number;
+    pinned?: boolean;
+    onNavigate?: (nodeId: string) => void;
+  }) {
+    const [mount] = React.useState(() => ++previewMounts.count);
+    return (
+      <div
+        data-testid="preview"
+        data-pinned={String(pinned)}
+        data-mount={mount}
+        data-node={nodeId}
+        data-line={line}
+      >
+        {path && <div data-testid="preview-path">{path}</div>}
+        {nodeId && (
+          <button data-testid="follow" onClick={() => onNavigate?.("other")} />
+        )}
+      </div>
+    );
+  },
 }));
 vi.mock("../src/renderer/session/Timeline", () => nullComponent);
 vi.mock("../src/renderer/graph/GraphSlot", () => ({
@@ -73,6 +102,7 @@ import {
 (HTMLCanvasElement.prototype as any).getContext = () => null;
 
 let askListener: ((prompt: any) => void) | null = null;
+let listeningWhenReady: boolean[] = [];
 let previewPathListener: ((path: string) => void) | null = null;
 let autoAnswerListener: ((on: boolean) => void) | null = null;
 let toolListener: ((e: any) => void) | null = null;
@@ -92,6 +122,7 @@ let container: HTMLDivElement;
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   askListener = null;
+  listeningWhenReady = [];
   autoAnswerListener = null;
   captured.typed = null;
   (window as any).jarvis = {
@@ -107,6 +138,7 @@ beforeEach(async () => {
     getCardSnapshots: () => Promise.resolve([]),
     ptyInput: () => Promise.resolve(true),
     onGraph: () => () => undefined,
+    onGraphChanged: () => () => undefined,
     onWorkspacesChanged: () => () => undefined,
     onToolEvent: (cb: (e: any) => void) => {
       toolListener = cb;
@@ -139,6 +171,8 @@ beforeEach(async () => {
     onTodos: () => () => undefined,
     getMcpUpdate: () => Promise.resolve(null),
     onMcpUpdate: () => () => undefined,
+    getTodoChart: () => Promise.resolve({}),
+    onTodoChart: () => () => undefined,
     getTodoProposals: () => Promise.resolve([]),
     onTodoProposals: () => () => undefined,
     onShowTodos: () => () => undefined,
@@ -148,10 +182,16 @@ beforeEach(async () => {
         previewPathListener = null;
       };
     },
+    onOpenTab: () => () => undefined,
     onUserSubmitted: () => () => undefined,
     onPromptSubmitted: () => () => undefined,
     onSubagents: () => () => undefined,
     askShown: vi.fn(),
+    askReady: () => {
+      listeningWhenReady.push(askListener !== null);
+    },
+    askReply: vi.fn(() => Promise.resolve("sent")),
+    askSkip: vi.fn(),
   };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -454,6 +494,152 @@ describe("App: a plain-text question's reply", () => {
   });
 });
 
+describe("App: a question restored after a restart", () => {
+  const stub = () => (window as any).jarvis;
+  const ptyInput = () => stub().ptyInput as ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    stub().ptyInput = vi.fn(() => Promise.resolve(true));
+  });
+  const restoredTool = (question: string, sessionKey?: string, ts = 1) => ({
+    ...ask(question, sessionKey),
+    ts,
+    source: "text" as const,
+    restored: "tool" as const,
+  });
+  const restoredText = (question: string) => ({
+    ...restoredTool(question),
+    restored: "text" as const,
+    questions: [
+      {
+        question,
+        header: "",
+        multiSelect: false,
+        options: [{ label: "Fast", description: "", reply: "1. Fast" }],
+      },
+    ],
+  });
+  const confirmAsk = (options: { label: string; keys: string }[]) => ({
+    ...ask("Resume this session?"),
+    source: "confirm" as const,
+    questions: [
+      {
+        question: "Resume this session?",
+        header: "",
+        multiSelect: false,
+        options: options.map((o) => ({ ...o, description: "" })),
+      },
+    ],
+  });
+  const click = async (testId: string) => {
+    await act(async () => {
+      (
+        container.querySelector(`[data-testid="${testId}"]`) as HTMLElement
+      ).click();
+    });
+    await advance(500);
+  };
+
+  it("sends the answer once through askReply and closes on sent", async () => {
+    await send(restoredTool("Spec ok?"));
+    await click("ask-option-0");
+    expect(stub().askReply).toHaveBeenCalledTimes(1);
+    expect(stub().askReply).toHaveBeenCalledWith(
+      "ws-self",
+      expect.stringContaining('"Spec ok?" → Approve'),
+    );
+    expect(ptyInput()).not.toHaveBeenCalled();
+    expect(shown("Spec ok?")).toBe(false);
+  });
+
+  it.each([
+    ["draft", "clear the draft first"],
+    ["unsent", "not sent — press Enter in the terminal"],
+  ])("stays open on %s", async (result, hint) => {
+    stub().askReply = vi.fn(() => Promise.resolve(result));
+    await send(restoredTool("Spec ok?"));
+    await click("ask-option-0");
+    expect(shown("Spec ok?")).toBe(true);
+    expect(shown(hint)).toBe(true);
+  });
+
+  it("keeps a newer question that arrives before the reply is confirmed", async () => {
+    let confirm!: (result: string) => void;
+    stub().askReply = vi.fn(() => new Promise((r) => (confirm = r)));
+    await send(restoredTool("Old?"));
+    await click("ask-option-0");
+    await send({ ...ask("New?"), ts: 300 });
+    await act(async () => confirm("sent"));
+    expect(shown("New?")).toBe(true);
+  });
+
+  it("sends a restored plain-text answer without an Enter", async () => {
+    await send(restoredText("Which?"));
+    await click("ask-option-0");
+    expect(stub().askReply.mock.calls).toEqual([["ws-self", "1. Fast"]]);
+    expect(ptyInput()).not.toHaveBeenCalled();
+    expect(shown("Which?")).toBe(false);
+  });
+
+  it.each([
+    ["tool", restoredTool("Closed?")],
+    ["text", restoredText("Closed?")],
+  ])("the X ends a restored %s question", async (_kind, prompt) => {
+    await send(prompt);
+    await click("panel-close-ask");
+    expect(stub().askSkip.mock.calls).toEqual([["ws-self"]]);
+    expect(shown("Closed?")).toBe(false);
+  });
+
+  it("reports ready for questions only once it listens for them", () => {
+    expect(listeningWhenReady).toEqual([true]);
+  });
+
+  it("a text clear closes a restored tool question", async () => {
+    await send(restoredTool("Ended?"));
+    await send({ ...clear(), source: "text" });
+    expect(shown("Ended?")).toBe(false);
+  });
+
+  it("the X on a live question does not end it", async () => {
+    await send(ask("Live?"));
+    await click("panel-close-ask");
+    expect(shown("Live?")).toBe(false);
+    expect(stub().askSkip).not.toHaveBeenCalled();
+    expect(ptyInput()).not.toHaveBeenCalled();
+  });
+
+  it("the X on a one-option confirm types that option's keys", async () => {
+    await send(confirmAsk([{ label: "Resume as-is", keys: "\x1b" }]));
+    await click("panel-close-ask");
+    expect(ptyInput().mock.calls).toEqual([["ws-self", "\x1b"]]);
+    expect(shown("Resume this session?")).toBe(false);
+  });
+
+  it("the X on a two-option confirm types nothing", async () => {
+    await send(
+      confirmAsk([
+        { label: "Yes", keys: "1" },
+        { label: "No", keys: "2" },
+      ]),
+    );
+    await click("panel-close-ask");
+    expect(ptyInput()).not.toHaveBeenCalled();
+    expect(shown("Resume this session?")).toBe(false);
+  });
+
+  it("shows the older of two questions restored together first", async () => {
+    await act(async () => {
+      askListener!(restoredTool("Newer?", "ws-self#1", 200));
+      askListener!(restoredTool("Older?", "ws-self#2", 100));
+    });
+    expect(shown("Older?")).toBe(true);
+    expect(shown("Newer?")).toBe(false);
+    await click("panel-close-ask");
+    expect(shown("Older?")).toBe(false);
+    expect(shown("Newer?")).toBe(true);
+  });
+});
+
 describe("App: Skip on an aside text question", () => {
   it("drops the panel, calls askSkip once and types nothing", async () => {
     const askSkip = vi.fn();
@@ -524,6 +710,26 @@ describe("App: the release note gate", () => {
       ).click();
     });
     expect(previewed()).toBe(NOTE);
+  });
+
+  it("each click opens a fresh pinned preview", async () => {
+    await send(gate(`Note at ${NOTE}. Approve?`));
+    const open = async () => {
+      await act(async () => {
+        (
+          container.querySelector('[data-testid="ask-doc"]') as HTMLElement
+        ).click();
+      });
+      const el = container.querySelector(
+        '[data-testid="preview"]',
+      ) as HTMLElement;
+      return { ...el.dataset };
+    };
+    const first = await open();
+    const second = await open();
+    expect(first.pinned).toBe("true");
+    expect(second.pinned).toBe("true");
+    expect(second.mount).not.toBe(first.mount);
   });
 
   it("closes the preview when the gate is cleared with Approve", async () => {
@@ -615,6 +821,55 @@ describe("App: the release note gate", () => {
     await advance(400);
     const saved = (setSettings.mock.calls.at(-1) as any[])[0];
     expect(saved.panels.home.preview.z).toBeLessThan(SETTINGS_Z);
+  });
+});
+
+describe("App: a review finding's preview", () => {
+  const SPEC = "docs/superpowers/specs/x-design";
+  const review = () => ({
+    ...ask("Findings?"),
+    namedDocs: { spec: SPEC },
+    questions: [
+      {
+        question: "Findings?",
+        header: "Review findings",
+        multiSelect: true,
+        options: [{ label: "F1", description: "Now: x. See spec line 5." }],
+      },
+    ],
+  });
+  const click = (testId: string) =>
+    act(async () => {
+      (
+        container.querySelector(`[data-testid="${testId}"]`) as HTMLElement
+      ).click();
+    });
+  const preview = () => ({
+    ...(container.querySelector('[data-testid="preview"]') as HTMLElement)
+      .dataset,
+  });
+
+  it("passes the finding's line to a fresh pinned preview", async () => {
+    await send(review());
+    await click("ask-line-0");
+    const first = preview();
+    await click("ask-line-0");
+    const second = preview();
+    for (const opened of [first, second]) {
+      expect(opened).toMatchObject({ node: SPEC, line: "5", pinned: "true" });
+    }
+    expect(second.mount).not.toBe(first.mount);
+  });
+
+  it("following a link keeps the preview and drops the line", async () => {
+    await send(review());
+    await click("ask-line-0");
+    const before = preview();
+    await click("follow");
+    const after = preview();
+    expect(after).toMatchObject({ node: "other", pinned: "true" });
+    expect(after.line).toBeUndefined();
+    expect(after.mount).toBe(before.mount);
   });
 });
 

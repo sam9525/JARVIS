@@ -86,6 +86,25 @@ export function chooseModel(
   return PEER_MODEL_DEFAULTS[company];
 }
 
+export interface PeerModelEntry {
+  list: ModelOption[];
+  chosen: string;
+  gone?: string;
+}
+
+/** `gone` names a saved choice that the list no longer offers. */
+export function peerModelEntry(
+  company: PeerCompany,
+  choice: string | undefined,
+  list: ModelOption[],
+): PeerModelEntry {
+  const chosen = chooseModel(company, choice, list);
+  // An empty list is an unknown one, so it cannot say a model is gone.
+  return choice && list.length > 0 && !list.some((m) => m.id === choice)
+    ? { list, chosen, gone: choice }
+    : { list, chosen };
+}
+
 export async function reviewModelFor(
   company: PeerCompany,
   saved: string | undefined,

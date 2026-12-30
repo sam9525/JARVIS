@@ -28,6 +28,8 @@ describe("errorLabel", () => {
     ["max_output_tokens", "Output too long"],
     [undefined, "API error"],
     ["whatever", "API error"],
+    ["usage_limit", "Usage limit reached"],
+    ["usage_limit: 4:32 PM", "Usage limit reached · resets 4:32 PM"],
   ])("maps %s to %s", (error, label) => {
     expect(errorLabel(error)).toBe(label);
   });

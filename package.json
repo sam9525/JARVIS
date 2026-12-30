@@ -1,8 +1,8 @@
 {
   "name": "jarvis",
   "productName": "jarvis",
-  "version": "0.7.0",
-  "description": "My Electron application description",
+  "version": "0.7.1",
+  "description": "See and check what your coding agents did.",
   "main": ".vite/build/index.js",
   "private": true,
   "scripts": {

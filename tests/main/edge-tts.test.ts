@@ -271,9 +271,8 @@ describe("edge.speak", () => {
     const pending = createEdgeTts({ Client }).speak("hi");
     await vi.advanceTimersByTimeAsync(16_000);
     expect(await pending).toBe(null);
-    expect(made).toHaveLength(2);
-    expect(made[0].close).toHaveBeenCalledTimes(1);
-    expect(made[1].close).toHaveBeenCalledTimes(1);
+    expect(made).toHaveLength(3);
+    for (const c of made) expect(c.close).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a slow sentence that is still sending past 8 s", async () => {
@@ -346,18 +345,19 @@ describe("edge.speak retry", () => {
     );
   });
 
-  it("drops the line when the retry fails too", async () => {
+  it("drops the line when all three tries fail", async () => {
     const log = vi.fn();
     const { Client, made } = fakeClient({ stream: () => Readable.from([]) });
     expect(await createEdgeTts({ Client, log }).speak("hi")).toBe(null);
-    expect(made).toHaveLength(2);
+    expect(made).toHaveLength(3);
     expect(log.mock.calls.map((c) => c[0])).toEqual([
       expect.stringMatching(/try 1 empty stream after \d+ ms → retrying$/),
-      expect.stringMatching(/try 2 empty stream after \d+ ms → line dropped$/),
+      expect.stringMatching(/try 2 empty stream after \d+ ms → retrying$/),
+      expect.stringMatching(/try 3 empty stream after \d+ ms → line dropped$/),
     ]);
   });
 
-  it("retries a part that stays silent past 8 s", async () => {
+  it("retries a part whose first try stays silent", async () => {
     vi.useFakeTimers();
     let calls = 0;
     const { Client } = fakeClient({
@@ -389,5 +389,159 @@ describe("edge.speak retry", () => {
     });
     await createEdgeTts({ Client, log }).speak("One. Two.");
     expect(log).not.toHaveBeenCalled();
+  });
+});
+
+describe("edge.speak races", () => {
+  const silent = () => new PassThrough();
+  const scripted = (streams: (() => NodeJS.ReadableStream)[]) => {
+    let i = 0;
+    return fakeClient({
+      stream: () => (streams[i++] ?? silent)(),
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it("starts a second try after 3 s of silence and takes it when it wins", async () => {
+    const log = vi.fn();
+    const { Client, made } = scripted([
+      silent,
+      () => Readable.from([Buffer.from([5])]),
+    ]);
+    const pending = createEdgeTts({ Client, log }).speak("hi");
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(made).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toEqual(new Uint8Array([5]));
+    for (const c of made) expect(c.close).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(warn).not.toHaveBeenCalled(); // the loser is silent
+    expect(log.mock.calls.map((c) => c[0])).toEqual([
+      expect.stringMatching(/try 2 ok after \d+ ms$/),
+    ]);
+  });
+
+  it("takes the first try when it answers after the second started", async () => {
+    const { Client, made } = scripted([
+      () => {
+        const s = new PassThrough();
+        setTimeout(() => {
+          s.write(Buffer.from([1]));
+          s.end();
+        }, 4000);
+        return s;
+      },
+      silent,
+    ]);
+    const pending = createEdgeTts({ Client }).speak("hi");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(await pending).toEqual(new Uint8Array([1]));
+    expect(made).toHaveLength(2);
+    for (const c of made) expect(c.close).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("starts no further try once audio flows", async () => {
+    const { Client, made } = scripted([
+      () => {
+        const s = new PassThrough();
+        setTimeout(() => s.write(Buffer.from([1])), 1000);
+        setTimeout(() => s.end(), 7000);
+        return s;
+      },
+    ]);
+    const pending = createEdgeTts({ Client }).speak("hi");
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(await pending).toEqual(new Uint8Array([1]));
+    expect(made).toHaveLength(1);
+    expect(made[0].close).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts the third try at once when an earlier try fails after its audio began", async () => {
+    const { Client, made } = scripted([
+      () => {
+        const s = new PassThrough();
+        setTimeout(() => s.write(Buffer.from([1])), 4000);
+        setTimeout(() => s.destroy(new Error("reset")), 5000);
+        return s;
+      },
+      silent,
+      () => Readable.from([Buffer.from([3])]),
+    ]);
+    const pending = createEdgeTts({ Client }).speak("hi");
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(made).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(made).toHaveLength(3);
+    expect(await pending).toEqual(new Uint8Array([3]));
+    for (const c of made) expect(c.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens no stream on a try cancelled while it connects", async () => {
+    let calls = 0;
+    const stream = vi.fn(() => Readable.from([Buffer.from([2])]));
+    const { Client, made } = fakeClient({
+      setMetadata: () =>
+        ++calls === 1
+          ? new Promise<void>((r) => setTimeout(r, 5000))
+          : Promise.resolve(),
+      stream,
+    });
+    const pending = createEdgeTts({ Client }).speak("hi");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await pending).toEqual(new Uint8Array([2]));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(stream).toHaveBeenCalledTimes(1);
+    for (const c of made) expect(c.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts the next try at once when a flowing try fails", async () => {
+    const { Client, made } = scripted([
+      () => {
+        const s = new PassThrough();
+        setTimeout(() => s.write(Buffer.from([1])), 1000);
+        setTimeout(() => s.destroy(new Error("reset")), 2000);
+        return s;
+      },
+      () => Readable.from([Buffer.from([2])]),
+    ]);
+    const pending = createEdgeTts({ Client }).speak("hi");
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(made).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toEqual(new Uint8Array([2]));
+    expect(made).toHaveLength(2);
+    for (const c of made) expect(c.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("says which failed try still leaves another one running", async () => {
+    const log = vi.fn();
+    const { Client } = fakeClient({ stream: silent });
+    const pending = createEdgeTts({ Client, log }).speak("hi");
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(await pending).toBe(null);
+    expect(log.mock.calls.map((c) => c[0])).toEqual([
+      expect.stringMatching(/try 1 .* → waiting for another try$/),
+      expect.stringMatching(/try 2 .* → waiting for another try$/),
+      expect.stringMatching(/try 3 .* → line dropped$/),
+    ]);
+  });
+
+  it("gives up on a dead network in 14 s with every client closed", async () => {
+    const { Client, made } = fakeClient({ stream: silent });
+    let settled = false;
+    const pending = createEdgeTts({ Client })
+      .speak("One. Two. Three. Four.")
+      .finally(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(13_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toBe(null);
+    expect(made).toHaveLength(12);
+    for (const c of made) expect(c.close).toHaveBeenCalledTimes(1);
   });
 });

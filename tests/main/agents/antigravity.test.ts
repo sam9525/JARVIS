@@ -264,6 +264,33 @@ describe("antigravity normalize", () => {
     ]);
   });
 
+  it("sends a quota error as a usage limit", () => {
+    const error =
+      "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 1h32m27s.";
+    expect(normalizeBody(stopWith({ error }))).toEqual([
+      expect.objectContaining({
+        hook_event_name: "StopFailure",
+        error: expect.stringMatching(/^usage_limit: /),
+      }),
+    ]);
+  });
+
+  it("keeps a usage_limit error as it is", () => {
+    expect(
+      normalizeBody(
+        stopWith({
+          error: "usage_limit: 4:32 PM",
+          terminationReason: "NO_TOOL_CALL",
+        }),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        hook_event_name: "StopFailure",
+        error: "usage_limit: 4:32 PM",
+      }),
+    ]);
+  });
+
   it("gives StopFailure a string error when the reason is not a string", () => {
     expect(
       normalizeBody(stopWith({ error: "", terminationReason: 7 })),
@@ -374,6 +401,12 @@ describe("antigravity adapter", () => {
       expect(cmd?.args).not.toContain("--dangerously-skip-permissions");
       expect(cmd?.args.slice(0, 2)).toEqual(["--mode", "plan"]);
     }
+  });
+
+  it("hands the log file to agy", async () => {
+    const cmd = await adapter.command({ ...opts, logFile: "L" });
+    const at = cmd?.args.indexOf("--log-file") ?? -1;
+    expect(cmd?.args.slice(at, at + 2)).toEqual(["--log-file", "L"]);
   });
 
   it("gives null when agy is not found", async () => {

@@ -5,6 +5,7 @@ import { mkdtempSync } from "node:fs";
 import {
   RESUME_WINDOW_MS,
   SESSIONS_VERSION,
+  closedRecently,
   isFailedResume,
   readSavedSessions,
   savedSessionOf,
@@ -12,6 +13,7 @@ import {
   writeSavedSessions,
 } from "../../src/main/session-restore";
 import { LAUNCH_SETTLE_DEADLINE_MS } from "../../src/main/main-agent";
+import type { Pipeline } from "../../src/shared/types";
 
 const SID = "0b5e6c1a-7f3d-4e2b-9a8c-1d2e3f4a5b6c";
 const NOW = 1_800_000_000_000;
@@ -29,7 +31,6 @@ describe("savedSessionOf", () => {
     label: "spec",
     cwd: "D:/p",
     worktree: true,
-    delegated: true,
     agent: "codex" as const,
   };
 
@@ -66,6 +67,20 @@ describe("savedSessionOf", () => {
     expect(savedSessionOf(undefined, SID)).toBeNull();
     expect(savedSessionOf(info, undefined)).toBeNull();
     expect(savedSessionOf(info, "")).toBeNull();
+  });
+});
+
+describe("closedRecently", () => {
+  it("is true from the close up to the window itself", () => {
+    expect(closedRecently(saved(NOW), NOW)).toBe(true);
+    expect(closedRecently(saved(NOW - RESUME_WINDOW_MS), NOW)).toBe(true);
+  });
+
+  it("is false past the window, in the future or with no close time", () => {
+    expect(closedRecently(saved(NOW - RESUME_WINDOW_MS - 1), NOW)).toBe(false);
+    expect(closedRecently(saved(NOW + 1), NOW)).toBe(false);
+    expect(closedRecently(null, NOW)).toBe(false);
+    expect(closedRecently({ closedAt: "x" }, NOW)).toBe(false);
   });
 });
 
@@ -222,5 +237,124 @@ describe("a saved session's model", () => {
   it("reads an old entry without a model with no model field", () => {
     const out = sessionsToResume(saved(NOW), NOW, rootOf);
     expect("model" in out.repo).toBe(false);
+  });
+});
+
+describe("a saved session's pipeline row", () => {
+  const info = {
+    key: "k",
+    workspaceId: "w",
+    label: "2",
+    cwd: ROOT,
+    worktree: false,
+  };
+  const pipeline = {
+    step: "build" as const,
+    from: "spec" as const,
+    ts: NOW,
+    buildStartedAt: NOW - 1000,
+    plan: "docs/superpowers/plans/a.md",
+    planLocked: true,
+  };
+  const row: Pipeline = {
+    ...pipeline,
+    sessionKey: "k",
+    workspaceId: "w",
+    sessionId: SID,
+    build: { done: 1, total: 2 },
+  };
+  const resume = (saved: unknown) =>
+    sessionsToResume(
+      {
+        closedAt: NOW,
+        sessions: {
+          k: { sessionId: SID, label: "2", cwd: ROOT, pipeline: saved },
+        },
+      },
+      NOW,
+      rootOf,
+    ).k;
+
+  it("saves the pipeline row of the same session", () => {
+    expect(savedSessionOf(info, SID, row)?.pipeline).toStrictEqual(pipeline);
+  });
+
+  it("leaves out the row of another session", () => {
+    const out = savedSessionOf(info, SID, { ...row, sessionId: "other" });
+    expect(out).not.toHaveProperty("pipeline");
+  });
+
+  it("round-trips a pipeline row", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "jarvis-sessions-"));
+    const entry = savedSessionOf(info, SID, row);
+    writeSavedSessions(dir, entry ? { k: entry } : {}, NOW);
+    const out = sessionsToResume(await readSavedSessions(dir), NOW, rootOf);
+    expect(out.k.pipeline).toStrictEqual(pipeline);
+  });
+
+  it("copies only the known fields", () => {
+    const out = resume({ ...pipeline, build: { done: 1, total: 2 } });
+    expect(out.pipeline).toStrictEqual(pipeline);
+  });
+
+  const build = { step: "build", from: "build", ts: 1 };
+  it.each([
+    "x",
+    null,
+    { step: "nope", from: "spec", ts: 1 },
+    { ...build, from: "nope" },
+    { ...build, ts: "1" },
+    { ...build, plan: 5 },
+    { ...build, buildStartedAt: "1" },
+    { ...build, planLocked: "yes" },
+  ])("drops a malformed pipeline and keeps the session: %j", (bad) => {
+    const out = resume(bad);
+    expect(out.sessionId).toBe(SID);
+    expect(out).not.toHaveProperty("pipeline");
+  });
+});
+
+describe("a saved session's review", () => {
+  const info = {
+    key: "k",
+    workspaceId: "w",
+    label: "2",
+    cwd: ROOT,
+    worktree: false,
+  };
+  const review = { reads: ["src/a.ts"], checks: "Try it" };
+
+  it("saves a tab's reads", () => {
+    expect(savedSessionOf(info, SID, undefined, review)?.review).toStrictEqual(
+      review,
+    );
+  });
+
+  it("brings the reads back", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "jarvis-sessions-"));
+    const entry = savedSessionOf(info, SID, undefined, review);
+    writeSavedSessions(dir, entry ? { k: entry } : {}, NOW);
+    const out = sessionsToResume(await readSavedSessions(dir), NOW, rootOf);
+    expect(out.k.review).toStrictEqual(review);
+  });
+
+  it.each([
+    { reads: "x", checks: "" },
+    { reads: [1], checks: "" },
+    { reads: [] },
+    null,
+  ])("drops a malformed review and keeps the session: %j", (bad) => {
+    const out = sessionsToResume(
+      {
+        closedAt: NOW,
+        sessions: {
+          k: { sessionId: SID, label: "2", cwd: ROOT, review: bad },
+        },
+      },
+      NOW,
+      rootOf,
+    ).k;
+    expect(out.sessionId).toBe(SID);
+    expect(out).not.toHaveProperty("review");
   });
 });

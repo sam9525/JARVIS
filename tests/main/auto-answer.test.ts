@@ -157,15 +157,52 @@ describe("autoAnswerOutput", () => {
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 
-  it("never answers the Manual check gate", () => {
-    const raw = ask([
-      q("Manual check", ["Checked, merge (Recommended)", "Merge, check later"]),
+  it.each([
+    ["Checked, merge", "Merge, check later"],
+    ["Checked, merge (Recommended)", "Merge, check later"],
+    ["Checked, merge", "Merge, check later (Recommended)"],
+  ])("merges and leaves the checks for later: %s / %s", (checked, later) => {
+    const raw = ask([q("Manual check", [checked, later])]);
+    expect(answersOf(raw)).toEqual({ "Manual check?": later });
+  });
+
+  it("leaves a Manual check question it cannot answer safely", () => {
+    const noOption = ask([q("Manual check", ["Checked, merge", "Stop"])]);
+    const multi = ask([
+      q("Manual check", ["Checked, merge", "Merge, check later"], {
+        multiSelect: true,
+      }),
     ]);
+    const mixed = ask([
+      q("Manual check", ["Checked, merge", "Merge, check later"]),
+      q("Pick", ["A", "B"]),
+    ]);
+    for (const raw of [noOption, multi, mixed])
+      expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it.each([
+    ["Merge", ["Stop here", "Fix and retry (Recommended)"]],
+    ["Handoff", ["Retry (Recommended)", "Stop here"]],
+  ])("never answers the %s question", (header, labels) => {
+    const raw = ask([q(header, labels)]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it("never answers the Start order question", () => {
+    const raw = ask([q("Start order", ["Start (Recommended)", "Not now"])]);
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 
   it("never answers a Trust question even with a recommended option", () => {
     const raw = ask([q("Trust", ["Trust (Recommended)", "Don't trust"])]);
+    expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
+  });
+
+  it("never answers a Usage limit question even with a recommended option", () => {
+    const raw = ask([
+      q("Usage limit", ["Continue with Claude (Recommended)", "Stop here"]),
+    ]);
     expect(autoAnswerOutput(raw, workspaces, NOW)).toBeNull();
   });
 

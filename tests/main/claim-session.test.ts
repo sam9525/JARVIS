@@ -11,7 +11,6 @@ function registryWithLive(workspaceId: string, labels: string[]) {
       label,
       cwd: "D:\\repo",
       worktree: true,
-      delegated: false,
     });
   return reg;
 }

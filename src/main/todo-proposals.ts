@@ -2,19 +2,20 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { todayLocal } from "./briefing";
-import { cleanText, normalizeTaskText } from "./todos";
+import { checkTitle, isLinkKind, isRecord, isTaskSize } from "./chart-fields";
+import { checkTaskText } from "./task-text-check";
 import {
   projectKey,
+  type ProposalChart,
+  type ProposalLink,
   type Todo,
   type TodoOpResult,
   type TodoProposal,
 } from "../shared/types";
+import { normalizeTaskText } from "../shared/task-text";
 
 const MAX_PROPOSALS = 20;
-const MAX_TEXT_LENGTH = 300;
 const REJECT_TTL_MS = 14 * 86_400_000;
-const TRAILING_PROJECT = /\s@\S+$/;
-const TRAILING_DATE = /\s\d{4}-\d{2}-\d{2}$/;
 
 export const proposalsPath = (userData: string): string =>
   path.join(userData, "jarvis-todo-proposals.json");
@@ -24,6 +25,9 @@ export interface ProposeInput {
   workspace: string;
   tab: string;
   text: unknown;
+  /** already checked against the title rule */
+  title: string;
+  chart?: ProposalChart;
 }
 
 export type ProposeResult =
@@ -63,6 +67,43 @@ function isProposal(raw: unknown): raw is TodoProposal {
     typeof r.proposedAt === "number" &&
     Number.isFinite(r.proposedAt)
   );
+}
+
+function isProposalLink(raw: unknown): raw is ProposalLink {
+  return (
+    isRecord(raw) &&
+    typeof raw.text === "string" &&
+    isLinkKind(raw.kind) &&
+    (raw.direction === null ||
+      raw.direction === "after" ||
+      raw.direction === "before") &&
+    typeof raw.why === "string"
+  );
+}
+
+function isProposalChart(raw: unknown): raw is ProposalChart {
+  return (
+    isRecord(raw) &&
+    typeof raw.title === "string" &&
+    isTaskSize(raw.size) &&
+    Array.isArray(raw.links) &&
+    raw.links.every(isProposalLink)
+  );
+}
+
+// the chart only decorates the task, so a damaged one never costs the proposal
+function dropBadChart(proposal: TodoProposal): TodoProposal {
+  const { chart, ...rest } = proposal;
+  return isProposalChart(chart) ? proposal : rest;
+}
+
+// Proposals saved without a title, or with a broken one, take the chart's, so
+// the card and the saved TODO.md line always agree.
+function setTitle(proposal: TodoProposal): TodoProposal {
+  const { title, ...rest } = proposal;
+  const own = checkTitle(title);
+  const checked = own.ok ? own : checkTitle(rest.chart?.title);
+  return checked.ok ? { ...rest, title: checked.value } : rest;
 }
 
 function isRejected(raw: unknown): raw is RejectedEntry {
@@ -140,7 +181,10 @@ export function createProposalStore(
       moveAside();
       return;
     }
-    proposals = root.proposals.filter(isProposal);
+    proposals = root.proposals
+      .filter(isProposal)
+      .map(dropBadChart)
+      .map(setTitle);
     rejected = root.rejected.filter(isRejected);
   }
 
@@ -190,23 +234,9 @@ export function createProposalStore(
           error: "the proposal file cannot be read; restart JARVIS",
         };
       }
-      if (typeof input.text !== "string") {
-        return { ok: false, error: "text must be a string" };
-      }
-      const clean = cleanText(input.text);
-      if (!clean) {
-        return { ok: false, error: "empty task" };
-      }
-      if (clean.length > MAX_TEXT_LENGTH) {
-        return { ok: false, error: "task text is over 300 characters" };
-      }
-      const padded = " " + clean;
-      if (TRAILING_PROJECT.test(padded) || TRAILING_DATE.test(padded)) {
-        return {
-          ok: false,
-          error: "leave out the @project and the date; the app adds them",
-        };
-      }
+      const checked = checkTaskText(input.text);
+      if (!checked.ok) return checked;
+      const clean = checked.value;
 
       const proj = projectKey(input.workspace).toLowerCase();
       const norm = normalizeTaskText(clean);
@@ -255,7 +285,9 @@ export function createProposalStore(
         workspace: input.workspace,
         tab: input.tab,
         text: clean,
+        title: input.title,
         proposedAt: currentNow,
+        ...(input.chart && { chart: input.chart }),
       };
       const err = persist([...proposals, proposal], rejected, currentNow);
       if (err) {

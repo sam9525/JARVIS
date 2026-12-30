@@ -93,8 +93,8 @@ let generation = 0;
 /** Longest one line may hold the queue. A cloud `onended` that never fires
  * would otherwise silence every line behind it for the rest of the session. */
 // Sits above the worst fetch: the ElevenLabs 8 s timeout, then a worker
-// holding 2 edge-tts parts that both fail and retry, 2 x (8.8 + 8.8) s, about
-// 43 s, then a SUMMARY_MAX line (about 35 s), about 78 s in all. Raise it with
+// holding 2 edge-tts parts whose three tries all stay silent, 2 x 22 s at
+// most, then a SUMMARY_MAX line (about 35 s), about 87 s in all. Raise it with
 // those timeouts.
 export const TURN_CAP_MS = 100_000;
 

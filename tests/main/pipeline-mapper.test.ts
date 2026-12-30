@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  gateQuestion,
   nextPipeline,
   peerOpened,
   pipelineSignal,
@@ -38,7 +39,7 @@ const skill = (name: string) =>
     tool_input: { skill: name },
   });
 
-const gateQuestion = (header: string, labels: string[]) =>
+const gateAsk = (header: string, labels: string[]) =>
   sig({
     hook_event_name: "PreToolUse",
     tool_name: "AskUserQuestion",
@@ -111,7 +112,7 @@ describe("nextPipeline", () => {
   it("ignores a skill or gate header named like an Object prototype key", () => {
     expect(nextPipeline(undefined, skill("constructor"), 1)).toBeUndefined();
     expect(
-      nextPipeline(undefined, gateQuestion("toString", ["a", "b"]), 1),
+      nextPipeline(undefined, gateAsk("toString", ["a", "b"]), 1),
     ).toBeUndefined();
   });
 
@@ -240,7 +241,7 @@ describe("nextPipeline", () => {
       step(
         nextPipeline(
           pipe("spec"),
-          gateQuestion("Spec", ["Approve", "Review in browser"]),
+          gateAsk("Spec", ["Approve", "Review in browser"]),
           1,
         ),
       ),
@@ -249,7 +250,7 @@ describe("nextPipeline", () => {
       step(
         nextPipeline(
           pipe("plan"),
-          gateQuestion("Plan", ["Approve", "Review in browser"]),
+          gateAsk("Plan", ["Approve", "Review in browser"]),
           1,
         ),
       ),
@@ -258,10 +259,7 @@ describe("nextPipeline", () => {
       step(
         nextPipeline(
           pipe("build"),
-          gateQuestion("Manual check", [
-            "Checked, merge",
-            "Merge, check later",
-          ]),
+          gateAsk("Manual check", ["Checked, merge", "Merge, check later"]),
           1,
         ),
       ),
@@ -271,7 +269,7 @@ describe("nextPipeline", () => {
   it("first seen at the Plan gate", () => {
     const r = nextPipeline(
       undefined,
-      gateQuestion("Plan", ["Approve", "Review in browser"]),
+      gateAsk("Plan", ["Approve", "Review in browser"]),
       1,
     );
     expect(r).toMatchObject({ step: "plan-gate", from: "plan-gate" });
@@ -279,7 +277,7 @@ describe("nextPipeline", () => {
 
   it("a Spec header with other options is not the gate", () => {
     expect(
-      nextPipeline(pipe("spec"), gateQuestion("Spec", ["Yes", "No"]), 1),
+      nextPipeline(pipe("spec"), gateAsk("Spec", ["Yes", "No"]), 1),
     ).toBeUndefined();
   });
 
@@ -443,5 +441,13 @@ describe("planKey", () => {
       "docs/superpowers/plans/a.md",
     );
     expect(planKey("D:/R/src/a.ts")).toBeUndefined();
+  });
+});
+
+describe("gateQuestion", () => {
+  it("returns undefined when the header matches and the options differ", () => {
+    expect(
+      gateQuestion(gateAsk("Manual check", ["Yes", "No"]).raw),
+    ).toBeUndefined();
   });
 });

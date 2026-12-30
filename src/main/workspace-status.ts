@@ -30,6 +30,8 @@ interface Entry {
   step: string;
   peerOf: string;
   stage: PipelineStage | "";
+  // the open question's text, "" when none
+  question: string;
   message: string;
   messageAt: number;
   delegatedBy: string;
@@ -73,6 +75,10 @@ export interface StatusStore {
   promptKeyed(key: string, data: string, now: number): boolean;
   /** The user dismissed a plain-text question: its ending reads finished. */
   skipQuestion(key: string): boolean;
+  /** An idle session waits on a question asked before the app restarted. */
+  restoreQuestion(key: string): boolean;
+  /** The user closed a workspace's inbox row. True when newly closed. */
+  dismiss(workspaceId: string): boolean;
   markDelegated(key: string, by: string, now: number): boolean;
   /** `startedAt` is a resumed conversation's own start; absent means now. */
   ptyLaunched(key: string, now: number, startedAt?: number): boolean;
@@ -117,6 +123,8 @@ export function createStatusStore(
   workspaceIds: () => Iterable<string> = () => [],
 ): StatusStore {
   const entries = new Map<string, Entry>();
+  // workspaces whose inbox row the user closed
+  const dismissed = new Set<string>();
 
   // An entry records its own workspace id and label: from the caller's owner
   // when it has one (an event names its workspace), else parsed from the key
@@ -140,6 +148,7 @@ export function createStatusStore(
         step: "",
         peerOf: "",
         stage: "",
+        question: "",
         message: "",
         messageAt: 0,
         delegatedBy: "",
@@ -182,13 +191,16 @@ export function createStatusStore(
   };
 
   return {
-    // Closing the app must not lose the last thing Claude said. Only the
-    // message is worth keeping: a restored workspace has no live terminal, so
-    // it reads idle with no counts until a session actually starts.
+    // Closing the app must not lose the last thing Claude said, or bring back a
+    // row the user closed. Only the message and the closed mark are kept: a
+    // restored workspace has no live terminal, so it reads idle with no counts
+    // until a session actually starts.
     restore(saved) {
       if (!Array.isArray(saved)) return;
       for (const raw of saved as Partial<WorkspaceStatus>[]) {
         if (typeof raw?.workspaceId !== "string") continue;
+        // read first: a closed row may have no message
+        if (raw.dismissed === true) dismissed.add(raw.workspaceId);
         if (typeof raw.message !== "string" || !raw.message) continue;
         const since = typeof raw.since === "number" ? raw.since : Date.now();
         const e = entry(raw.workspaceId, since, {
@@ -207,6 +219,9 @@ export function createStatusStore(
       // crashed tab; applying it would mark a dead session live for good
       if (ev.fromApp && !entries.get(ev.sessionKey)?.ptyOwned) return false;
       const e = entry(ev.sessionKey, ev.ts, ownerOf(ev));
+      // the idle_prompt timer (idle with no ending) is not news
+      const reopened =
+        (ev.kind !== "idle" || !!ev.ended) && dismissed.delete(ev.workspaceId);
       // A new session's inbox starts empty — but only work takes a workspace
       // over. Claude's ~60s idle Notification, and every event from a second
       // `claude` in the same folder (a CLI window resolves to the same
@@ -227,12 +242,21 @@ export function createStatusStore(
         if (e.delegatedAt < e.lastEventAt) e.delegatedBy = "";
       }
       // a permission prompt carries no call of its own; the pending PreToolUse
-      // call is exactly what the user needs to see, so keep it
-      const call = ev.call || e.call;
+      // call is exactly what the user needs to see, so keep it. A turn left
+      // waiting on background work runs no call, and its row shows the message;
+      // a peer's waiting turn is not reported, so its call stays
+      const call = ev.awaitingBackground && !e.peerOf ? "" : ev.call || e.call;
       // only Stop carries a message; keep the prior one otherwise so a running
       // turn still remembers the last thing Claude said
       const step = sessionChanged ? (ev.step ?? "") : (ev.step ?? e.step);
       const stage = sessionChanged ? (ev.stage ?? "") : (ev.stage ?? e.stage);
+      // a permission prompt leaves the question open behind it
+      const question =
+        ev.kind === "blocked"
+          ? e.question
+          : ev.kind === "asking"
+            ? (ev.question ?? "")
+            : "";
       const message = ev.message ?? e.message;
       const messageAt = ev.message === undefined ? e.messageAt : ev.ts;
       // a turn end from another session id (a hand-run CLI in the same folder,
@@ -252,6 +276,7 @@ export function createStatusStore(
         e.call !== call ||
         e.step !== step ||
         e.stage !== stage ||
+        e.question !== question ||
         e.message !== message ||
         e.messageAt !== messageAt ||
         e.awaitingBackground !== awaitingBackground;
@@ -262,12 +287,13 @@ export function createStatusStore(
       e.call = call;
       e.step = step;
       e.stage = stage;
+      e.question = question;
       e.message = message;
       e.messageAt = messageAt;
       e.awaitingBackground = awaitingBackground;
       e.lastEventAt = ev.ts;
       e.ptyAlive = true; // events only arrive from a live session
-      return changed;
+      return changed || reopened;
     },
 
     countTool(ev) {
@@ -301,12 +327,34 @@ export function createStatusStore(
       return true;
     },
 
+    restoreQuestion(key) {
+      const e = entries.get(key);
+      if (!e || e.kind !== "idle" || e.ended === "question") return false;
+      e.ended = "question";
+      return true;
+    },
+
+    dismiss(workspaceId) {
+      if (dismissed.has(workspaceId)) return false;
+      dismissed.add(workspaceId);
+      return true;
+    },
+
     promptKeyed(key, data, now) {
       const e = entries.get(key);
-      if (!e || (e.kind !== "blocked" && e.kind !== "asking")) return false;
+      if (!e) return false;
+      // an Enter at a permission prompt reads as working while the question's
+      // next page is still open, and no hook reports its Esc
+      const prompted =
+        e.kind === "blocked" ||
+        e.kind === "asking" ||
+        (data === ESC && e.question !== "");
+      if (!prompted) return false;
       if (data === ESC) {
         e.kind = "idle";
         e.call = "";
+        // only Esc: an Enter can be a step to the question's next page
+        e.question = "";
       } else if (
         e.kind === "blocked" &&
         (data.includes("\r") || /^\d$/.test(data))
@@ -332,6 +380,7 @@ export function createStatusStore(
       return changed;
     },
 
+    // a closed row stays closed here: JARVIS relaunches live tabs at start
     ptyLaunched(id, now, startedAt = now) {
       const e = entry(id, now);
       const wasOwned = e.ptyOwned;
@@ -391,9 +440,13 @@ export function createStatusStore(
       if (!e) return false;
       const wasOwned = e.ptyOwned;
       const hadStart = e.startedAt !== 0;
+      const wasWaiting = e.awaitingBackground;
       e.ptyOwned = false;
       e.startedAt = 0;
-      if (e.kind === "none") return wasOwned || hadStart;
+      e.awaitingBackground = false;
+      e.question = "";
+      if (e.kind === "none") return wasOwned || hadStart || wasWaiting;
+      if (exitCode !== 0) dismissed.delete(e.workspaceId);
       e.ptyAlive = false;
       e.kind = exitCode === 0 ? "none" : "crashed";
       e.ended = "";
@@ -454,9 +507,25 @@ export function createStatusStore(
         const urgent = all.reduce((best, e) =>
           URGENCY[displayKind(e)] < URGENCY[displayKind(best)] ? e : best,
         );
-        const latest = all.reduce((best, e) =>
-          e.messageAt > best.messageAt ? e : best,
-        );
+        // a helper reports to the tab that opened it, not to the user
+        const latest = all
+          .filter((e) => !e.peerOf)
+          .sort((x, y) => y.messageAt - x.messageAt)[0] ?? {
+          message: "",
+          messageAt: 0,
+        };
+        // a waiting tab sets the row, so its own message goes with it, but only
+        // while it reads working: the flag outlives the sweep's demotion, and an
+        // idle tab must not hide a sibling's newer reply
+        const said =
+          urgent.kind === "working" &&
+          urgent.awaitingBackground &&
+          urgent.message &&
+          !urgent.peerOf
+            ? urgent
+            : latest;
+        const question =
+          urgent.question || all.find((e) => e.question)?.question;
         const sessions: SessionStatus[] = group.map(([key, e]) => ({
           key,
           label: e.label,
@@ -489,8 +558,9 @@ export function createStatusStore(
           call: urgent.call,
           ...(urgent.step ? { step: urgent.step } : {}),
           ...(urgent.stage ? { stage: urgent.stage } : {}),
-          message: latest.message,
-          messageAt: latest.messageAt,
+          ...(question ? { question } : {}),
+          message: said.message,
+          messageAt: said.messageAt,
           delegatedBy: urgent.delegatedBy,
           live: all.some((e) => e.ptyOwned),
           ...(workspaceEnded ? { ended: workspaceEnded } : {}),
@@ -498,6 +568,7 @@ export function createStatusStore(
             ? { error: urgent.error }
             : {}),
           since: urgent.since,
+          ...(dismissed.has(workspaceId) ? { dismissed: true } : {}),
           reads: all.reduce((n, e) => n + e.reads.size, 0),
           edits: all.reduce((n, e) => n + e.edits.size, 0),
           sessions,

@@ -1,6 +1,7 @@
 import http from "node:http";
 import { mapHookEvent, type RawHookEvent } from "./event-mapper";
 import { mapStatusEvent } from "./status-mapper";
+import { teammatesIdle } from "./teammates-idle";
 import { mapAskEvent, type AskPrompt } from "./ask-mapper";
 import { mapTextQuestion } from "./text-question-mapper";
 import { mapSessionStart, type SessionStart } from "./session-start";
@@ -38,6 +39,7 @@ const ORCHESTRATE = [
   "/orchestrate/say",
   "/orchestrate/preview",
   "/orchestrate/todos",
+  "/orchestrate/todo-details",
 ];
 
 const PEER = ["/peer/open", "/peer/wait", "/peer/close", "/peer/trust"];
@@ -107,8 +109,11 @@ export function runMappers(
   }
   // the reply is an offer Claude Code may not take, so every event still maps
   try {
-    const s = mapStatusEvent(raw, ws);
-    if (s) sinks.onStatus(s);
+    const s = mapStatusEvent(raw, ws, teammatesIdle);
+    if (s)
+      sinks.onStatus(
+        opts.offered && s.kind === "asking" ? { ...s, offered: true } : s,
+      );
   } catch {
     /* status mapping failed — highlights already went out */
   }
@@ -184,6 +189,8 @@ export interface OrchestratorLike {
   close(target: string, session: string): Promise<CloseResult>;
   /** Opens the to-do panel and answers the list file for the agent to edit. */
   todos(): Promise<unknown>;
+  /** Starts writing a task's details and answers at once. */
+  todoDetails(workspace: string, task: unknown): Promise<unknown>;
 }
 
 /** The `/peer/*` routes' handlers, keyed by the calling session. */
@@ -329,9 +336,15 @@ export function startListener(
   onPipeline?: (s: PipelineSignal) => void,
   onTodoPropose?: (
     callerKey: string,
-    text: unknown,
+    input: Record<string, unknown>,
   ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>,
   keyOfToken?: (token: string) => string | undefined,
+  onTodoChart?: (
+    callerKey: string,
+    input: Record<string, unknown>,
+  ) => Promise<{ ok: true; text: string } | { ok: false; error: string }>,
+  // the usage limit a session's log shows for the turn that just ended
+  limitAtStop?: (sessionKey: string) => Promise<string | null>,
 ): http.Server {
   const sinks: MapperSinks = {
     onEvent,
@@ -430,6 +443,19 @@ export function startListener(
             body = await enrich(raw);
           } catch {
             /* a failing enrich maps the body as it arrived */
+          }
+          if (
+            agent.id === "antigravity" &&
+            body.hookEventName === "Stop" &&
+            body.terminationReason !== "USER_CANCELED" &&
+            typeof body.jarvis_session === "string"
+          ) {
+            try {
+              const error = await limitAtStop?.(body.jarvis_session);
+              if (typeof error === "string") body = { ...body, error };
+            } catch {
+              /* a failing check maps the Stop as it came */
+            }
           }
           try {
             mapBody(body);
@@ -650,6 +676,24 @@ export function startListener(
           }
           return;
         }
+        if (route === "/orchestrate/todo-details") {
+          let target: string;
+          let task: unknown;
+          try {
+            const p = parse();
+            target = String(p.workspace ?? "");
+            task = p.task;
+          } catch (err) {
+            const out = {
+              ok: false,
+              error: `malformed request: ${String(err)}`,
+            };
+            res.writeHead(200).end(JSON.stringify(out));
+            return;
+          }
+          answer(res, orchestrator.todoDetails(target, task));
+          return;
+        }
         if (route === "/orchestrate/send") {
           let target: string;
           let prompt: string;
@@ -730,7 +774,8 @@ export function startListener(
       });
       return;
     }
-    if (req.url === "/todo/propose") {
+    if (req.url === "/todo/propose" || req.url === "/todo/chart") {
+      const isChart = req.url === "/todo/chart";
       if (req.headers["x-jarvis"] !== "1") {
         res.writeHead(403).end();
         return;
@@ -763,14 +808,24 @@ export function startListener(
           reply({ ok: false, error: "not a JARVIS session" });
           return;
         }
-        if (!onTodoPropose) {
-          reply({ ok: false, error: "to-do proposals are not available" });
+        // the two answer shapes differ and reply takes either
+        const handler:
+          | ((
+              callerKey: string,
+              input: Record<string, unknown>,
+            ) => Promise<unknown>)
+          | undefined = isChart ? onTodoChart : onTodoPropose;
+        if (!handler) {
+          reply({
+            ok: false,
+            error: isChart
+              ? "the task chart is not available"
+              : "to-do proposals are not available",
+          });
           return;
         }
         Promise.resolve()
-          .then(() =>
-            onTodoPropose(key, (parsed as Record<string, unknown>).text),
-          )
+          .then(() => handler(key, parsed as Record<string, unknown>))
           .then(reply, (err: unknown) =>
             reply({
               ok: false,

@@ -79,6 +79,11 @@ export function useWorkspaceGraphs({
 
   const fileCache = useRef(new Map<string, VaultGraph>());
   const symbolCache = useRef(new Map<string, VaultGraph>());
+  // a push for the open workspace bumps this, which re-runs the effect that
+  // picks its graph
+  const [pushedRev, setPushedRev] = useState(0);
+  // pushes per workspace id: a load that began before a push read the old index
+  const pushCounts = useRef(new Map<string, number>());
   // card fetches in flight, shared by the card pass and requestGraph so the
   // two never fetch one graph twice
   const cardFetches = useRef(new Map<string, Promise<VaultGraph>>());
@@ -132,19 +137,20 @@ export function useWorkspaceGraphs({
     }
     setGraph(EMPTY);
     setGraphLoading(true);
+    const pushes = pushCounts.current.get(ws.id);
     const load = symbol
       ? window.jarvis.getSymbolGraph(ws.id).then(capped)
       : window.jarvis.getGraph(ws.id);
     load
       .then((g) => {
-        remember(cache, ws.id, g);
+        if (pushCounts.current.get(ws.id) === pushes) remember(cache, ws.id, g);
         if (!cancelled) show(ws.id, g);
       })
       .catch(() => setGraphLoading(false));
     return () => {
       cancelled = true;
     };
-  }, [active, codeGraphLevel, show]);
+  }, [active, codeGraphLevel, pushedRev, show]);
 
   // Each home visit pulls the stored card layouts main still holds valid. An
   // unreadable list reads as empty, so every card loads its graph instead.
@@ -209,7 +215,9 @@ export function useWorkspaceGraphs({
     [fetchCardGraph, putCard],
   );
 
-  // the vault watcher pushes a rebuilt graph; cache it and show it if it's up.
+  // Main pushes vault rebuilds and changed code indexes. The file graph is
+  // cached, the symbol graph of the old index is dropped, and for the open
+  // workspace the active-graph effect picks the file or symbol graph to show.
   // Main deletes the stored layout on that rebuild, so the map entry goes too,
   // and a card that holds the old graph gets the new one in the same step, or
   // it would go live on the old graph and requestGraph would never fetch again.
@@ -218,7 +226,9 @@ export function useWorkspaceGraphs({
       dropSnapshot(id);
       if (cardHeld.current.has(id)) putCard(id, g);
       fileCache.current.set(id, g);
-      if (activeIdRef.current === id) setGraph(g);
+      symbolCache.current.delete(id);
+      pushCounts.current.set(id, (pushCounts.current.get(id) ?? 0) + 1);
+      if (activeIdRef.current === id) setPushedRev((n) => n + 1);
     },
     [activeIdRef, putCard],
   );
@@ -293,10 +303,16 @@ export function useWorkspaceGraphs({
           // before pulling the graph the rail and cards will render
           onWorkspacesChanged(await window.jarvis.getWorkspaces());
           const g = await window.jarvis.rescan(id);
-          dropSnapshot(id);
-          remember(fileCache.current, id, g);
+          if (g.failed) {
+            dropSnapshot(id);
+            remember(fileCache.current, id, g);
+            show(id, g);
+          } else {
+            // drops the symbol graph read before the index existed, and shows
+            // the graph of the view that is open
+            applyWatchedGraph(id, g);
+          }
           putCard(id, g);
-          show(id, g);
           setIndexing((prev) => {
             const next = { ...prev };
             delete next[id]; // back to idle; an empty graph means analyze found nothing
@@ -310,7 +326,7 @@ export function useWorkspaceGraphs({
           }));
         });
     },
-    [onWorkspacesChanged, show, putCard],
+    [onWorkspacesChanged, show, putCard, applyWatchedGraph],
   );
 
   return {

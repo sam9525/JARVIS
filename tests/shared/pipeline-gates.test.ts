@@ -5,7 +5,7 @@ import {
   MANUAL_CHECK_GATE,
   PLAN_GATE,
   SPEC_GATE,
-} from "../../src/main/pipeline-gates";
+} from "../../src/shared/pipeline-gates";
 import { PIPELINE_STEPS } from "../../src/shared/types";
 
 const WINDOW = 300;

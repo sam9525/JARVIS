@@ -306,8 +306,8 @@ describe("AskPanel Back", () => {
                 chosen: [a, 1 - d, e],
               });
             }
-    // 216 mounts
-  }, 30_000);
+    // 216 mounts, which pass 30 s when the whole suite shares the CPU
+  }, 90_000);
 
   it("two Backs then answering Q1 and Q2 again pick the intended options", async () => {
     // Q1 and Q3 have three options, Q2 has two; each also has its typed row
@@ -332,7 +332,8 @@ describe("AskPanel Back", () => {
               chosen: [c, d],
             });
           }
-  });
+    // 36 mounts, which pass 5 s when the whole suite shares the CPU
+  }, 30_000);
 
   it("no Back on page 1", async () => {
     await mount(prompt([fruit(), color()]));

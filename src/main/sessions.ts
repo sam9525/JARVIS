@@ -6,15 +6,13 @@ export interface SessionInfo {
   label: string;
   cwd: string;
   worktree: boolean;
-  /** Opened by the orchestrator's jarvis_launch; only these idle-close. */
-  delegated: boolean;
   /** The agent running in the tab; absent means Claude. */
   agent?: AgentId;
   /** The Claude model alias the session was launched with; absent for another agent. */
   model?: string;
   /** A read-only review peer: the label of the session that opened it. */
   peerOf?: string;
-  /** Launched with Claude's permission bypass; Codex and Antigravity get theirs whenever they are not read-only. */
+  /** Launched with Claude's permission bypass; Antigravity gets its bypass unless read-only, and Codex gets it unless read-only or limited by the Codex sandbox setting. */
   dangerous?: boolean;
   /** Launched in the agent's read-only mode. */
   readOnly?: boolean;

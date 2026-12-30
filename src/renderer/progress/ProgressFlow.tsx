@@ -3,6 +3,7 @@ import type { PipelineStep } from "../../shared/types";
 import { LBL, LBL_DIM } from "../ui/hud";
 import { isGate } from "./progress-rows";
 import NowLine from "./NowLine";
+import ReviewButton from "./ReviewButton";
 import type { ProgressRow, StepState } from "./progress-rows";
 import { outlineClass } from "./progress-style";
 
@@ -95,7 +96,13 @@ function Box({
   );
 }
 
-export default function ProgressFlow({ rows }: { rows: ProgressRow[] }) {
+export default function ProgressFlow({
+  rows,
+  onReview,
+}: {
+  rows: ProgressRow[];
+  onReview(key: string, label: string): void;
+}) {
   return (
     <div className="flex flex-col">
       {rows.map((row) => (
@@ -104,7 +111,12 @@ export default function ProgressFlow({ rows }: { rows: ProgressRow[] }) {
           data-testid="progress-row"
           className="flex flex-col gap-2 border-b border-edge/60 px-3.5 py-3.5 last:border-b-0"
         >
-          <span className="text-[12px] text-ink">{row.label}</span>
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 truncate text-[12px] text-ink">
+              {row.label}
+            </span>
+            <ReviewButton row={row} onReview={onReview} />
+          </div>
           {row.steps ? (
             <div className="flex items-center overflow-x-auto px-1 py-1.5">
               {row.steps.map(({ step, state }, i, all) => (

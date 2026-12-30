@@ -1,20 +1,23 @@
 import type { ToolEvent, VaultGraph, Workspace } from "../../shared/types";
 import { isEditOf } from "./preview-opener";
 
-// `pinned` marks a preview opened from a question: it draws above every panel.
-// `line` opens it at a line; `seq` tells a repeat click on the same line apart.
+// `pinned` marks a preview opened from a question: it draws above every panel
+// and opens rendered. `openSeq` tells each such open apart, so a repeat click
+// starts clean. `line` opens it at a source line.
 export type NodeTarget = {
   workspaceId: string;
   nodeId: string;
   pinned?: true;
-  line?: { n: number; seq: number };
+  openSeq?: number;
+  line?: number;
 };
 // a file shown by absolute path, outside any workspace
-export type PreviewTarget = NodeTarget | { path: string; pinned?: true };
+export type PathTarget = { path: string; pinned?: true; openSeq?: number };
+export type PreviewTarget = NodeTarget | PathTarget;
 
 export function isPathTarget(
   target: PreviewTarget | null,
-): target is { path: string; pinned?: true } {
+): target is PathTarget {
   return target !== null && "path" in target;
 }
 

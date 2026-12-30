@@ -7,6 +7,7 @@ import {
   CLOSE_QUIET_MS,
   MAX_SAY,
   MODEL_CONFIRM_MS,
+  OUTPUT_REFUSAL,
   QUEUE_MAX,
   QUIET_MS,
   sendPayload,
@@ -79,7 +80,6 @@ interface Sess {
   label: string;
   cwd: string;
   worktree: boolean;
-  delegated: boolean;
   agent?: AgentId;
   peerOf?: string;
   model?: string;
@@ -97,7 +97,6 @@ const mainOf = (id: string): Sess => {
     label: "main",
     cwd: ws.rootPath,
     worktree: false,
-    delegated: false,
   };
 };
 
@@ -111,7 +110,6 @@ const worktreeOf = (id: string, label: string): Sess => {
     label,
     cwd: `${ws.rootPath}\\.worktrees\\${label}`,
     worktree: true,
-    delegated: false,
   };
 };
 
@@ -296,7 +294,6 @@ function setup(
                 label: name,
                 cwd: ws.rootPath,
                 worktree: false,
-                delegated: true,
               };
       registered.push(s);
       live.add(s.key);
@@ -1384,6 +1381,26 @@ describe("orchestrate finish queue persistence", () => {
   });
 });
 
+describe("orchestrate.queueFinish", () => {
+  it("queues a finish past a parked watcher and never nudges", async () => {
+    const { orch, saves, nudges } = setup();
+    const parked = orch.watch(30);
+
+    orch.queueFinish("d:/aero", "Task details failed: x", "failed");
+
+    expect(saves.at(-1)).toEqual([
+      expect.objectContaining({
+        workspace: "AeroGraph",
+        message: "Task details failed: x",
+        ended: "failed",
+      }),
+    ]);
+    expect(nudges).toEqual([]);
+    orch.publishFinish("d:/aero", "real");
+    expect(await parked).toMatchObject({ message: "real" });
+  });
+});
+
 describe("orchestrate re-nudges until the queue is read", () => {
   const first: Finish = {
     workspace: "AeroGraph",
@@ -1444,6 +1461,19 @@ describe("orchestrate re-nudges until the queue is read", () => {
 });
 
 describe("orchestrate.publishFinish nudges the main agent", () => {
+  it("delivers every background finish and then the real one", async () => {
+    const { orch } = setup();
+    orch.publishFinish("d:/aero", "one", "background");
+    orch.publishFinish("d:/aero", "two", "background");
+    orch.publishFinish("d:/aero", "done");
+    const got = [await orch.watch(1), await orch.watch(1), await orch.watch(1)];
+    expect(got.map((f) => (f as Finish).message)).toEqual([
+      "one",
+      "two",
+      "done",
+    ]);
+  });
+
   it("keeps two tabs of one workspace apart, first finish first", async () => {
     const { orch } = setup();
     orch.publishFinish("d:/aero", "built the panel");
@@ -1854,6 +1884,38 @@ describe("orchestrate.publishQuestion tells the main agent a question is open", 
       ended: "finished",
     });
   });
+
+  it("says what each option does, and titles only for review findings", async () => {
+    const { orch } = setup();
+    const options = [
+      { label: "Approve", description: "Goes on to the plan. Then stops." },
+      { label: "Not now", description: "" },
+    ];
+    orch.publishQuestion(
+      ask("d:/aero", {
+        questions: [
+          { question: "Approve?", header: "Spec", multiSelect: false, options },
+          {
+            question: "Which to fix?",
+            header: "Review findings",
+            multiSelect: true,
+            options,
+          },
+          {
+            question: "What next?",
+            header: "",
+            multiSelect: false,
+            options: [],
+          },
+        ],
+      }),
+    );
+    await expect(orch.watch(1)).resolves.toMatchObject({
+      message:
+        "Approve?\nOptions: Approve: Goes on to the plan. Not now.\n\n" +
+        "Which to fix?\nOptions: Approve, Not now.\n\nWhat next?",
+    });
+  });
 });
 
 describe("orchestrate.say", () => {
@@ -2185,6 +2247,16 @@ describe("launch with prompt", () => {
     await vi.advanceTimersByTimeAsync(80);
     expect(typed(writes)).toEqual([sendPayload("do x"), "\r"]);
   });
+
+  it.each(["\x1b[I", "\x1b[O", "\x1b[<0;1;1M"])(
+    "keeps the prompt held on the terminal report %j",
+    async (report) => {
+      const { orch, writes } = await held();
+      orch.resumeMenuKeyed("d:/fin", report);
+      await vi.runAllTimersAsync();
+      expect(typed(writes)).toEqual([]);
+    },
+  );
 
   it("drops a held prompt when the session ends", async () => {
     // the PTY stays live here, so only the dropped prompt keeps the key silent
@@ -2654,6 +2726,133 @@ describe("orchestrate.closeIfIdle", () => {
     expect(await orch.closeIfIdle("d:/aero#9")).toBe(false);
     expect(closed).toEqual([]);
   });
+
+  describe("a tab with work outside its own turn", () => {
+    const rows = (...sessions: ReturnType<typeof sessionRow>[]) =>
+      withWorktree({
+        outputAgoMs: CLOSE_QUIET_MS + 1,
+        sessions: [
+          mainOf("d:/aero"),
+          worktreeOf("d:/aero", "1"),
+          worktreeOf("d:/aero", "1-spec"),
+        ],
+        statuses: [status({ sessions })],
+      });
+    const own = { key: "d:/aero#1", label: "1", kind: "idle" as const };
+    const peer = {
+      key: "d:/aero#1-spec",
+      label: "1-spec",
+      peerOf: "d:/aero#1",
+    };
+
+    it("stays open while it waits on background work", async () => {
+      const { orch, closed } = rows(
+        sessionRow({ ...own, awaitingBackground: true }),
+      );
+      expect(orch.idleCloseRefusal("d:/aero#1")).toBe(
+        "waiting on background work",
+      );
+      expect(await orch.closeIfIdle("d:/aero#1", true)).toBe(false);
+      expect(closed).toEqual([]);
+    });
+
+    it.each([
+      { kind: "working" as const },
+      { kind: "asking" as const },
+      { kind: "blocked" as const },
+      { kind: "idle" as const, awaitingBackground: true },
+      { kind: "idle" as const, ended: "question" as const },
+    ])("stays open while its peer must stay: %o", async (busy) => {
+      const { orch, closed } = rows(
+        sessionRow(own),
+        sessionRow({ ...peer, ...busy }),
+      );
+      expect(orch.idleCloseRefusal("d:/aero#1")).toContain(
+        'its helper tab "1-spec" is ',
+      );
+      expect(await orch.closeIfIdle("d:/aero#1", true)).toBe(false);
+      expect(closed).toEqual([]);
+    });
+
+    it("stays open while its peer holds a draft", () => {
+      const { orch } = withWorktree({
+        outputAgoMs: CLOSE_QUIET_MS + 1,
+        sessions: [
+          mainOf("d:/aero"),
+          worktreeOf("d:/aero", "1"),
+          worktreeOf("d:/aero", "1-spec"),
+        ],
+        statuses: [
+          status({
+            sessions: [sessionRow(own), sessionRow({ ...peer, kind: "idle" })],
+          }),
+        ],
+        drafts: ["d:/aero#1-spec"],
+      });
+      expect(orch.idleCloseRefusal("d:/aero#1")).toBe(
+        'its helper tab "1-spec" is holding unsent text',
+      );
+    });
+
+    it("a peer's recent output neither holds the parent nor hides its draft", async () => {
+      const withPeer = (drafts: string[]) =>
+        withWorktree({
+          outputAgoMs: 500,
+          sessions: [
+            mainOf("d:/aero"),
+            worktreeOf("d:/aero", "1"),
+            worktreeOf("d:/aero", "1-spec"),
+          ],
+          statuses: [
+            status({
+              sessions: [
+                sessionRow(own),
+                sessionRow({ ...peer, kind: "idle" }),
+              ],
+            }),
+          ],
+          drafts,
+        }).orch;
+      expect(
+        await withPeer(["d:/aero#1-spec"]).closeIfIdle("d:/aero#1", true),
+      ).toBe(false);
+      expect(await withPeer([]).closeIfIdle("d:/aero#1", true)).toBe(true);
+    });
+
+    it("ignores the row of a peer that has already closed", () => {
+      const { orch } = withWorktree({
+        outputAgoMs: CLOSE_QUIET_MS + 1,
+        statuses: [
+          status({
+            sessions: [sessionRow(own), sessionRow({ ...peer, kind: "none" })],
+          }),
+        ],
+      });
+      expect(orch.idleCloseRefusal("d:/aero#1")).toBeNull();
+    });
+
+    it("closes once its peer is idle", async () => {
+      const { orch } = rows(
+        sessionRow(own),
+        sessionRow({ ...peer, kind: "idle" }),
+      );
+      expect(orch.idleCloseRefusal("d:/aero#1")).toBeNull();
+      expect(await orch.closeIfIdle("d:/aero#1")).toBe(true);
+    });
+  });
+
+  it("reports a close that did not work as false", async () => {
+    const { orch } = withWorktree({
+      outputAgoMs: CLOSE_QUIET_MS + 1,
+      closeFails: true,
+    });
+    expect(await orch.closeIfIdle("d:/aero#1")).toBe(false);
+  });
+
+  it("names recent output with OUTPUT_REFUSAL", () => {
+    const { orch } = withWorktree({ outputAgoMs: 500 });
+    expect(orch.idleCloseRefusal("d:/aero#1")).toBe(OUTPUT_REFUSAL);
+  });
 });
 
 describe("orchestrate.trust", () => {
@@ -2841,7 +3040,6 @@ describe("closed sessions", () => {
     label: "auto",
     cwd: "D:\\fin",
     worktree: false,
-    delegated: true,
   });
   const closedAuto: ClosedSession = { ...closedMain, label: "Auto" };
 
@@ -2879,6 +3077,30 @@ describe("closed sessions", () => {
     });
   });
 
+  it("a refused resume names background work", async () => {
+    const { orch, closed } = setup({
+      sessions: [autoHolder()],
+      closedSessions: [closedAuto],
+      statuses: [
+        status({
+          workspaceId: "d:/fin",
+          kind: "idle",
+          sessions: [
+            sessionRow({
+              key: "d:/fin#auto",
+              label: "auto",
+              awaitingBackground: true,
+            }),
+          ],
+        }),
+      ],
+    });
+    const out = await orch.launch("FinPulse", "Auto", true);
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.error).toContain("waiting on background work");
+    expect(closed).toEqual([]);
+  });
+
   it("closeIfIdle leaves a key no workspace owns", async () => {
     const { orch, closed } = setup({ sessions: [] });
     expect(await orch.closeIfIdle("d:/nowhere#9")).toBe(false);
@@ -2894,6 +3116,64 @@ describe("closed sessions", () => {
     expect(await orch.launch("FinPulse", "Auto", true)).toEqual({
       ok: false,
       error: `FinPulse's live session "auto" is holding unsent text — it was not replaced`,
+    });
+  });
+
+  describe("askResumeMenu", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    const raised = () => {
+      const t = setup({ sessions: [] });
+      const done = vi.fn();
+      void t.orch.askResumeMenu("d:/fin", "d:/fin").then(done);
+      return { ...t, done };
+    };
+    const settle = () => vi.advanceTimersByTimeAsync(0);
+
+    it("raises the confirm and stays pending past an arrow key", async () => {
+      const { orch, asked, done } = raised();
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatchObject({
+        sessionKey: "d:/fin",
+        source: "confirm",
+      });
+      orch.resumeMenuKeyed("d:/fin", "\x1b[B");
+      await settle();
+      expect(done).not.toHaveBeenCalled();
+      expect(orch.resumeMenuOpen("d:/fin")).toBe(true);
+      orch.resumeMenuKeyed("d:/fin", "\x1b");
+      await settle();
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(orch.resumeMenuOpen("d:/fin")).toBe(false);
+    });
+
+    it.each(["\x1b[I", "\x1b[O", "\x1b[<0;1;1M"])(
+      "ignores the terminal report %j",
+      async (report) => {
+        const { orch, done } = raised();
+        orch.resumeMenuKeyed("d:/fin", report);
+        await settle();
+        expect(done).not.toHaveBeenCalled();
+        expect(orch.resumeMenuOpen("d:/fin")).toBe(true);
+      },
+    );
+
+    it("resolves when the session ends", async () => {
+      const { orch, done } = raised();
+      orch.resumeMenuEnded("d:/fin");
+      await settle();
+      expect(done).toHaveBeenCalledTimes(1);
+    });
+
+    it("resolves every caller of a key already open", async () => {
+      const { orch, done } = raised();
+      const second = vi.fn();
+      void orch.askResumeMenu("d:/fin", "d:/fin").then(second);
+      orch.resumeMenuKeyed("d:/fin", "\x1b");
+      await settle();
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -3519,6 +3799,19 @@ describe("orchestrate.checkQuiet", () => {
     orch.checkQuiet(T0 + QUIET_MS * 2);
     expect(nudges).toEqual([]);
   });
+
+  it("a background finish keeps the quiet watch", async () => {
+    const { orch } = setup({ statuses: rows("idle") });
+    await orch.send("AeroGraph", "run the fix", { followUp: true });
+    orch.publishFinish("d:/aero", "tests run", "background");
+    await expect(orch.watch(1)).resolves.toMatchObject({
+      ended: "background",
+      message: "tests run",
+    });
+    orch.checkQuiet(T0);
+    orch.checkQuiet(T0 + QUIET_MS);
+    await expect(orch.watch(1)).resolves.toMatchObject({ ended: "quiet" });
+  });
 });
 
 describe("orchestrate auto-approved gates", () => {
@@ -3588,6 +3881,51 @@ describe("openPeer", () => {
     expect(writes).toEqual([["d:/aero#first-review-claude", "<wait>"]]);
     expect(delegated).toEqual([]);
     expect(startWaits).toEqual(["d:/aero#first-review-claude"]);
+  });
+
+  describe("a tab without a branch of its own", () => {
+    const detailsTab: TabOptions = {
+      readOnly: true,
+      dangerous: false,
+      peerOf: "main",
+      model: "sonnet",
+    };
+
+    it("takes the next free label when it must be unique", async () => {
+      const { orch, launchedUnique, launchedTabs } = setup({
+        sessions: [worktreeOf("d:/aero", "details")],
+      });
+      const out = await orch.openPeer(
+        aero,
+        "details",
+        "claude",
+        detailsTab,
+        true,
+      );
+      expect(out).toEqual({ ok: true, key: "d:/aero#details-2" });
+      expect(launchedUnique).toEqual([true]);
+      expect(launchedTabs).toEqual([detailsTab]);
+    });
+
+    it("keeps the label as given when unique is not asked for", async () => {
+      const { orch, launchedUnique } = setup();
+      await orch.openPeer(aero, "details", "claude", detailsTab);
+      expect(launchedUnique).toEqual([false]);
+    });
+
+    it("closes an unsettled tab against the usual start point", async () => {
+      const { orch, closed, closedAgainst } = setup({ settles: false });
+      const out = await orch.openPeer(
+        aero,
+        "details",
+        "claude",
+        detailsTab,
+        true,
+      );
+      expect(out.ok).toBe(false);
+      expect(closed).toEqual(["d:/aero#details"]);
+      expect(closedAgainst).toEqual([undefined]);
+    });
   });
 
   it("closes a tab that did not settle against its start point and refuses", async () => {
@@ -3784,6 +4122,15 @@ describe("openPeer", () => {
   });
 });
 
+describe("workspaceFor", () => {
+  it("answers the named workspace, and refuses an unknown one and the orchestrator", () => {
+    const { orch } = setup();
+    expect(orch.workspaceFor("aerograph")).toMatchObject({ id: "d:/aero" });
+    expect(orch.workspaceFor("nope")).toMatchObject({ ok: false });
+    expect(orch.workspaceFor("JARVIS")).toMatchObject({ ok: false });
+  });
+});
+
 describe("submitPrompt", () => {
   it("writes the prompt, then Enter as its own write", async () => {
     vi.useFakeTimers();
@@ -3808,7 +4155,6 @@ describe("review peers in the fleet", () => {
   const peer: Sess = {
     ...worktreeOf("d:/aero", "first-review-claude"),
     worktree: false,
-    delegated: true,
     peerOf: "first",
   };
 
@@ -3822,6 +4168,35 @@ describe("review peers in the fleet", () => {
       ok: false,
       error:
         "first-review-claude is a review peer of first; it answers only its opener",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it("a send with no session named skips the peer beside main", async () => {
+    const { orch, writes } = setup({
+      sessions: [mainOf("d:/aero"), peer],
+    });
+    const out = await orch.send("AeroGraph", "hi", { followUp: true });
+    expect(out.ok).toBe(true);
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.every(([key]) => key === "d:/aero")).toBe(true);
+  });
+
+  it("names only the sessions a send can reach when several are live", async () => {
+    const { orch } = setup({
+      sessions: [mainOf("d:/aero"), worktreeOf("d:/aero", "1"), peer],
+    });
+    expect(await orch.send("AeroGraph", "hi")).toEqual({
+      ok: false,
+      error: "AeroGraph has several sessions — pass session: main, 1",
+    });
+  });
+
+  it("refuses a send with none named when only peers are live", async () => {
+    const { orch, writes } = setup({ sessions: [peer] });
+    expect(await orch.send("AeroGraph", "hi")).toEqual({
+      ok: false,
+      error: "AeroGraph has only helper tabs open — launch a session first",
     });
     expect(writes).toEqual([]);
   });
@@ -4184,7 +4559,7 @@ describe("tab limit", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  const two = () => [mainOf("d:/aero"), worktreeOf("d:/aero", "a")];
+  const two = () => [worktreeOf("d:/aero", "a"), worktreeOf("d:/aero", "b")];
 
   it("fresh send at the limit is refused", async () => {
     const { orch, launched } = setup({ sessions: two(), maxTabs: 2 });
@@ -4196,7 +4571,7 @@ describe("tab limit", () => {
       ok: false,
       atLimit: true,
       limit: 2,
-      labels: ["main", "a"],
+      labels: ["a", "b"],
     });
     expect((out as { error: string }).error).toMatch(/^at the tab limit/);
     expect(launched).toEqual([]);
@@ -4205,7 +4580,7 @@ describe("tab limit", () => {
   it("fresh send under the limit opens", async () => {
     const { orch, launched } = setup({
       sessions: [mainOf("d:/aero")],
-      maxTabs: 2,
+      maxTabs: 1,
     });
     const out = orch.send("AeroGraph", "x", { fresh: true, label: "c" });
     await vi.runAllTimersAsync();
@@ -4228,10 +4603,16 @@ describe("tab limit", () => {
       ok: false,
       atLimit: true,
       limit: 2,
-      labels: ["main", "a"],
+      labels: ["a", "b"],
     });
     expect((out as { error: string }).error).toMatch(/^at the tab limit/);
     expect(launched).toEqual([]);
+  });
+
+  it("launches main at the limit", async () => {
+    const { orch, launched } = setup({ sessions: two(), maxTabs: 2 });
+    expect(await orch.launch("AeroGraph", "main")).toMatchObject({ ok: true });
+    expect(launched).toEqual([["d:/aero", "main"]]);
   });
 
   it("resume is never refused", async () => {
@@ -4241,14 +4622,14 @@ describe("tab limit", () => {
       closedSessions: [
         {
           workspaceId: "d:/aero",
-          label: "b",
+          label: "z",
           sessionId: "abc",
         } as ClosedSession,
       ],
     });
-    const out = await orch.launch("AeroGraph", "b", true);
+    const out = await orch.launch("AeroGraph", "z", true);
     expect(out).toMatchObject({ ok: true });
-    expect(launched).toEqual([["d:/aero", "b"]]);
+    expect(launched).toEqual([["d:/aero", "z"]]);
   });
 
   it("never counts or refuses peers", async () => {

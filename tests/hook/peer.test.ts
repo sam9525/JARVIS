@@ -100,7 +100,7 @@ const call = (name: string, args: unknown) => ({
 });
 
 describe("peer.mjs", () => {
-  it("lists peer_open, peer_wait, peer_close, peer_trust and jarvis_todo_add with schemas", async () => {
+  it("lists peer_open, peer_wait, peer_close, peer_trust and the to-do tools with schemas", async () => {
     const request = startPeer(1, "s1");
     const res = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     const tools = res.result.tools;
@@ -110,6 +110,7 @@ describe("peer.mjs", () => {
       "peer_close",
       "peer_trust",
       "jarvis_todo_add",
+      "jarvis_todo_chart",
     ]);
     expect(tools[0].inputSchema.required).toEqual(["agent", "label", "prompt"]);
     expect(tools[0].inputSchema.properties.agent.enum).toEqual([
@@ -129,12 +130,51 @@ describe("peer.mjs", () => {
     );
     expect(tools[1].inputSchema.required).toEqual(["peer"]);
     expect(tools[2].inputSchema.required).toEqual(["peer"]);
-    expect(tools[4].inputSchema.required).toEqual(["text"]);
+    expect(tools[4].inputSchema.required).toEqual(["text", "title"]);
     expect(tools[4].inputSchema.properties.text.type).toBe("string");
+    const chart = tools[5].inputSchema;
+    expect(chart.required).toEqual(["groups"]);
+    const group = chart.properties.groups.items;
+    expect(group.required).toEqual(["label", "reason", "tasks"]);
+    expect(group.properties.tasks.items.required).toEqual([
+      "task",
+      "title",
+      "size",
+    ]);
+    expect(group.properties.tasks.items.properties.size.enum).toEqual([
+      "low",
+      "mid",
+      "hard",
+    ]);
+    const link = chart.properties.links.items;
+    expect(link.required).toEqual(["from", "to", "kind", "why"]);
+    expect(link.properties.kind.enum).toEqual(["same-code", "waits"]);
+    expect(tools[5].description).toMatch(/Start order/);
     expect(tools[0].description).toMatch(/read-only/);
     expect(tools[1].description).toMatch(/timeout/);
     expect(tools[2].description).toMatch(/peer_close/);
     expect(tools[4].description).toMatch(/follow-up/);
+    // a title is shown apart from the text, so a copy of it matches no line
+    for (const task of [
+      tools[4].inputSchema.properties.links.items.properties.task,
+      group.properties.tasks.items.properties.task,
+    ]) {
+      expect(task.description).toContain("after its **title**");
+      expect(task.description).toContain("leave the title out");
+    }
+  });
+
+  it("asks for the same labels in a proposed task", async () => {
+    const request = startPeer(1, "s1");
+    const res = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tool = res.result.tools.find(
+      (t: any) => t.name === "jarvis_todo_add",
+    );
+    const description = tool.inputSchema.properties.text.description;
+    expect(description).toContain("Today:");
+    expect(description).toContain("Change:");
+    expect(description).toContain("Decided:");
+    expect(description).toContain("Open choice:");
   });
 
   it("posts each tool to its route with the session headers", async () => {
@@ -167,6 +207,27 @@ describe("peer.mjs", () => {
       expect(s.headers["x-jarvis"]).toBe("1");
       expect(s.headers["x-jarvis-session"]).toBe("sess-7");
     }
+  });
+
+  it("peer_wait returns a failed finish whole", async () => {
+    const finish = {
+      message: "m",
+      ended: "failed",
+      error: "usage_limit",
+      branch: "peer/x",
+      head: "abc",
+    };
+    const { port } = await startStub(finish);
+    const res = await startPeer(port, "s1")(call("peer_wait", { peer: "p1" }));
+    expect(res.result.isError).toBeFalsy();
+    expect(JSON.parse(res.result.content[0].text)).toEqual(finish);
+  });
+
+  it("peer_wait keeps an unknown peer an error", async () => {
+    const { port } = await startStub({ error: "No such peer." });
+    const res = await startPeer(port, "s1")(call("peer_wait", { peer: "p1" }));
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toBe("No such peer.");
   });
 
   it("peer_wait that outlasts its bound returns a timeout, not 'not reachable'", async () => {
@@ -250,6 +311,19 @@ describe("peer.mjs", () => {
     );
   });
 
+  it("jarvis_todo_add passes title, size and links to the app", async () => {
+    const { seen, port } = await startStub({ ok: true, id: "p-1" });
+    const request = startPeer(port, "sess-7", "tok-secret");
+    const args = {
+      text: "Clean up old flag",
+      title: "Flag",
+      size: "low",
+      links: [{ task: "Fix ring", kind: "same-code", why: "same file" }],
+    };
+    await request(call("jarvis_todo_add", args));
+    expect(seen[0].body).toEqual(args);
+  });
+
   it("jarvis_todo_add turns an app refusal into an error result", async () => {
     const { port } = await startStub({ ok: false, error: "already proposed" });
     const request = startPeer(port, "sess-7", "tok-secret");
@@ -258,5 +332,40 @@ describe("peer.mjs", () => {
     );
     expect(res.result.isError).toBe(true);
     expect(res.result.content[0].text).toBe("already proposed");
+  });
+
+  const chartArgs = {
+    groups: [
+      {
+        label: "a",
+        reason: "one change",
+        tasks: [{ task: "Clean up", title: "Flag", size: "low" }],
+      },
+    ],
+    links: [],
+  };
+
+  it("jarvis_todo_chart posts groups and links to /todo/chart and returns the answer", async () => {
+    const { seen, port } = await startStub({
+      ok: true,
+      text: "1 a: starts now",
+    });
+    const request = startPeer(port, "sess-7", "tok-secret");
+    const res = await request(call("jarvis_todo_chart", chartArgs));
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe("/todo/chart");
+    expect(seen[0].headers["x-jarvis"]).toBe("1");
+    expect(seen[0].headers["x-jarvis-token"]).toBe("tok-secret");
+    expect(seen[0].body).toEqual(chartArgs);
+    expect(res.result.isError).toBeFalsy();
+    expect(res.result.content[0].text).toBe("1 a: starts now");
+  });
+
+  it("jarvis_todo_chart turns an app refusal into an error result", async () => {
+    const { port } = await startStub({ ok: false, error: "x" });
+    const request = startPeer(port, "sess-7", "tok-secret");
+    const res = await request(call("jarvis_todo_chart", chartArgs));
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0].text).toBe("x");
   });
 });

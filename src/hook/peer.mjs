@@ -130,16 +130,142 @@ const TOOLS = [
       "Propose a follow-up task you found that is outside your current job, " +
       "written from what you know of the code. Never propose your current " +
       "task. Leave out the @project and the date — the app adds them. The " +
-      "user approves it in the app, so do not ask them about it.",
+      "user approves it in the app, so do not ask them about it. Always give " +
+      "a title. When you have read the code, give size too, and links to " +
+      "open tasks that change the same code or must come first or later.",
     inputSchema: {
       type: "object",
       properties: {
         text: {
           type: "string",
-          description: "Short task description without @project or date.",
+          description:
+            "State the problem and the fix, up to 1000 characters, without " +
+            "@project or date. Start each part with its label, in this " +
+            "order: Today: what happens now. Change: the fix. Decided: what " +
+            "is settled. Open choice: what the user must decide, one label " +
+            "per choice, each in one sentence. End every sentence with a full " +
+            "stop. Leave out Decided and Open choice when there is none.",
+        },
+        title: {
+          type: "string",
+          description:
+            "A short title that names the result, up to 60 characters, " +
+            "without *.",
+        },
+        size: { type: "string", enum: ["low", "mid", "hard"] },
+        links: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              task: {
+                type: "string",
+                description:
+                  "The start of an open task's text from TODO.md, enough to " +
+                  "match one task, without the - [ ], the @project or the " +
+                  "date. When the line has a **title**, the text comes " +
+                  "after its **title**: leave the title out.",
+              },
+              kind: { type: "string", enum: ["same-code", "waits"] },
+              direction: {
+                type: "string",
+                enum: ["after", "before"],
+                description:
+                  'Needed for "waits": whether the new task comes after or ' +
+                  "before that task.",
+              },
+              why: {
+                type: "string",
+                description: "One short reason, up to 160 characters.",
+              },
+            },
+            required: ["task", "kind", "why"],
+          },
         },
       },
-      required: ["text"],
+      required: ["text", "title"],
+    },
+  },
+  {
+    name: "jarvis_todo_chart",
+    description:
+      "Save the start order for this project's open tasks: groups in order, " +
+      "each task's size, and links only where two tasks change the same code " +
+      "or one must wait for another. Call it only after you read the code. " +
+      "It starts nothing. The answer says which groups start now and which " +
+      "wait; copy that into the Start order question.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        groups: {
+          type: "array",
+          description: "The groups, in the order they start.",
+          items: {
+            type: "object",
+            properties: {
+              label: {
+                type: "string",
+                description:
+                  "One word naming the group: up to 20 letters, digits or " +
+                  "hyphens.",
+              },
+              reason: {
+                type: "string",
+                description:
+                  "Why these tasks go together, up to 160 characters.",
+              },
+              tasks: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    task: {
+                      type: "string",
+                      description:
+                        "The start of the task's text from TODO.md, enough " +
+                        "to match one task, without the - [ ], the " +
+                        "@project or the date. When the line has a " +
+                        "**title**, the text comes after its **title**: " +
+                        "leave the title out.",
+                    },
+                    title: {
+                      type: "string",
+                      description:
+                        "A short title, up to 60 characters, without *, " +
+                        "unique in this call.",
+                    },
+                    size: { type: "string", enum: ["low", "mid", "hard"] },
+                  },
+                  required: ["task", "title", "size"],
+                },
+              },
+            },
+            required: ["label", "reason", "tasks"],
+          },
+        },
+        links: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              from: { type: "string", description: "A task's title." },
+              to: {
+                type: "string",
+                description:
+                  'A task\'s title; for "waits", the one that waits for from. ' +
+                  "It must come later in the order than from.",
+              },
+              kind: { type: "string", enum: ["same-code", "waits"] },
+              why: {
+                type: "string",
+                description: "One short reason, up to 160 characters.",
+              },
+            },
+            required: ["from", "to", "kind", "why"],
+          },
+        },
+      },
+      required: ["groups"],
     },
   },
 ];
@@ -163,7 +289,8 @@ const post = (route, body, timeoutMs, extraHeaders) =>
 
 async function call(route, body, timeoutMs, failure, { headers, format } = {}) {
   const out = await post(route, body, timeoutMs, headers);
-  if (out?.ok === false || out?.error)
+  // a finish carries `ended`, and its `error` says why the peer failed
+  if (typeof out?.ended !== "string" && (out?.ok === false || out?.error))
     return textResult(String(out?.error ?? failure), true);
   return textResult(format ? format(out) : JSON.stringify(out, null, 2));
 }
@@ -219,12 +346,28 @@ async function callTool(name, args) {
     if (name === "jarvis_todo_add")
       return await call(
         "/todo/propose",
-        { text: args?.text },
+        {
+          text: args?.text,
+          title: args?.title,
+          size: args?.size,
+          links: args?.links,
+        },
         15000,
         "jarvis_todo_add failed",
         {
           headers: { "x-jarvis-token": process.env.JARVIS_TOKEN },
           format: () => "Proposed; the user approves it in the to-do panel.",
+        },
+      );
+    if (name === "jarvis_todo_chart")
+      return await call(
+        "/todo/chart",
+        { groups: args?.groups, links: args?.links },
+        15000,
+        "jarvis_todo_chart failed",
+        {
+          headers: { "x-jarvis-token": process.env.JARVIS_TOKEN },
+          format: (out) => out.text,
         },
       );
     return textResult(`unknown tool: ${name}`, true);

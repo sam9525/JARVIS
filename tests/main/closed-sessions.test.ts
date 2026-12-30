@@ -110,7 +110,6 @@ describe("isResumable", () => {
     label: "1",
     cwd: "d:/aero",
     worktree: false,
-    delegated: true,
   };
 
   it("offers a Claude tab", () => {

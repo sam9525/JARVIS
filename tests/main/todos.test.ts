@@ -1,17 +1,17 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import {
   applyOp,
-  cleanText,
+  type ApplyResult,
   createTodoStore,
   fileTodoIO,
   formatLine,
-  normalizeTaskText,
   parseLine,
   parseTodos,
 } from "../../src/main/todos";
+import { TITLE_IN_TEXT } from "../../src/shared/task-text";
 
 const TODAY = "2026-09-27";
 
@@ -24,6 +24,7 @@ describe("parseLine", () => {
       working: false,
       text: "Fix the ring snap",
       project: "JARVIS",
+      title: null,
       created: "2026-09-27",
       checks: [],
     });
@@ -33,6 +34,7 @@ describe("parseLine", () => {
     expect(parseLine("- [x] Call the bank", 0)).toMatchObject({
       done: true,
       project: null,
+      title: null,
       created: null,
     });
     expect(parseLine("- [X] Call the bank", 0)?.done).toBe(true);
@@ -41,6 +43,7 @@ describe("parseLine", () => {
   it("keeps a date the user typed inside the text", () => {
     expect(parseLine("- [ ] Pay rent 2026-10-01 2026-09-27", 0)).toMatchObject({
       text: "Pay rent 2026-10-01",
+      title: null,
       created: "2026-09-27",
     });
   });
@@ -123,6 +126,7 @@ describe("formatLine", () => {
         done: false,
         text: "Ship",
         project: "my app",
+        title: null,
         created: TODAY,
       }),
     ).toBe("- [ ] Ship @my-app 2026-09-27");
@@ -399,6 +403,89 @@ describe("fileTodoIO", () => {
     ).rejects.toThrow();
     await fs.rm(dir, { recursive: true });
   });
+
+  async function withList(
+    run: (dir: string, todosPath: string) => Promise<void>,
+  ): Promise<void> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "todos-"));
+    const todosPath = path.join(dir, "TODO.md");
+    try {
+      await run(dir, todosPath);
+    } finally {
+      await fs.rm(dir, { recursive: true });
+    }
+  }
+
+  const refusal = (code: string) => Object.assign(new Error("busy"), { code });
+
+  it("leaves no temp file after a write", () =>
+    withList(async (dir, todosPath) => {
+      const io = fileTodoIO(todosPath);
+      await io.write("- [ ] a\n");
+      await io.write("- [ ] b\n");
+      expect(await fs.readdir(dir)).toEqual(["TODO.md"]);
+      expect(await io.read()).toBe("- [ ] b\n");
+    }));
+
+  it("writes beside the list and renames over it", () =>
+    withList(async (dir, todosPath) => {
+      await fs.writeFile(todosPath, "old\n");
+      let atRename = "";
+      const rename = vi.fn(async (from: string, to: string) => {
+        atRename = await fs.readFile(to, "utf8");
+        await fs.rename(from, to);
+      });
+      await fileTodoIO(todosPath, rename).write("new\n");
+      expect(rename).toHaveBeenCalledTimes(1);
+      const [from, to] = rename.mock.calls[0];
+      expect(from).toMatch(/TODO\.md\..+\.tmp$/);
+      expect(path.dirname(from)).toBe(dir);
+      expect(to).toBe(todosPath);
+      expect(atRename).toBe("old\n");
+    }));
+
+  it.each(["EPERM", "EBUSY", "EACCES"])(
+    "tries again when Windows refuses the rename with %s",
+    (code) =>
+      withList(async (_dir, todosPath) => {
+        const rename = vi.fn(fs.rename).mockRejectedValueOnce(refusal(code));
+        await fileTodoIO(todosPath, rename).write("new\n");
+        expect(rename).toHaveBeenCalledTimes(2);
+        expect(await fs.readFile(todosPath, "utf8")).toBe("new\n");
+      }),
+  );
+
+  it("keeps the old list when the rename keeps failing", () =>
+    withList(async (dir, todosPath) => {
+      await fs.writeFile(todosPath, "old\n");
+      const rename = vi.fn().mockRejectedValue(refusal("EPERM"));
+      await expect(
+        fileTodoIO(todosPath, rename).write("new\n"),
+      ).rejects.toThrow("busy");
+      expect(rename).toHaveBeenCalledTimes(5);
+      expect(await fs.readFile(todosPath, "utf8")).toBe("old\n");
+      expect(await fs.readdir(dir)).toEqual(["TODO.md"]);
+    }));
+
+  it("does not retry another error", () =>
+    withList(async (dir, todosPath) => {
+      const rename = vi.fn().mockRejectedValue(refusal("ENOSPC"));
+      await expect(
+        fileTodoIO(todosPath, rename).write("new\n"),
+      ).rejects.toThrow("busy");
+      expect(rename).toHaveBeenCalledTimes(1);
+      expect(await fs.readdir(dir)).toEqual([]);
+    }));
+
+  it("keeps the write error when the temp file cannot be removed", () =>
+    withList(async (_dir, todosPath) => {
+      const rename = vi.fn().mockRejectedValue(refusal("ENOSPC"));
+      const rm = vi.spyOn(fs, "rm").mockRejectedValueOnce(new Error("rm"));
+      await expect(
+        fileTodoIO(todosPath, rename).write("new\n"),
+      ).rejects.toThrow("busy");
+      rm.mockRestore();
+    }));
 });
 
 describe("working mark", () => {
@@ -429,6 +516,7 @@ describe("working mark", () => {
         working: true,
         text: "a",
         project: "JARVIS",
+        title: null,
         created: "2026-10-24",
       }),
     ).toBe("- [/] a @JARVIS 2026-10-24");
@@ -579,11 +667,6 @@ describe("unique add", () => {
   const file =
     "- [ ] Fix  the Drag @JARVIS 2026-12-01\n- [x] Old thing @JARVIS 2026-11-01\n";
 
-  it("exports cleanText and normalizeTaskText", () => {
-    expect(cleanText("  Fix \n the\tDrag  ")).toBe("Fix the Drag");
-    expect(normalizeTaskText("  Fix \n the\tDrag  ")).toBe("fix the drag");
-  });
-
   it("refuses a same-project open duplicate", () => {
     const r = applyOp(
       file,
@@ -665,6 +748,7 @@ describe("unique add", () => {
     expect(parseTodos(r.file).todos.at(-1)).toMatchObject({
       text: "New task",
       project: "JARVIS",
+      title: null,
       created: "2026-12-07",
     });
   });
@@ -718,5 +802,323 @@ describe("store.read", () => {
       await store.apply({ kind: "add", text: "After error", project: null }),
     ).toEqual({ ok: true });
     expect(await store.read((list) => list.todos.length)).toBe(1);
+  });
+});
+
+describe("titles", () => {
+  const LINE = "- [ ] **Fix ring** The ring snaps @JARVIS 2026-12-24";
+  const FILE = LINE + "\n- [ ] other @JARVIS 2026-12-24\n";
+  const line0 = (r: ApplyResult) => (r.ok ? r.file.split("\n")[0] : r.error);
+
+  it("reads the title apart from the text", () => {
+    expect(parseLine(LINE, 0)).toMatchObject({
+      title: "Fix ring",
+      text: "The ring snaps",
+      project: "JARVIS",
+    });
+  });
+
+  it("reads a line without a title as before", () => {
+    expect(parseLine("- [ ] Plain @JARVIS", 0)).toMatchObject({
+      title: null,
+      text: "Plain",
+    });
+  });
+
+  it("toggle, work and move keep the title", () => {
+    const at = { line: 0, raw: LINE };
+    expect(line0(applyOp(FILE, { kind: "toggle", ...at }, "2026-12-24"))).toBe(
+      LINE.replace("[ ]", "[x]"),
+    );
+    expect(line0(applyOp(FILE, { kind: "work", ...at }, "2026-12-24"))).toBe(
+      LINE.replace("[ ]", "[/]"),
+    );
+    const moved = applyOp(
+      FILE,
+      {
+        kind: "move",
+        ...at,
+        toLine: 1,
+        toRaw: "- [ ] other @JARVIS 2026-12-24",
+      },
+      "2026-12-24",
+    );
+    expect(moved.ok && moved.file.split("\n")[1]).toBe(LINE);
+  });
+
+  it("add writes a title, cleaned", () => {
+    const added = applyOp(
+      "",
+      {
+        kind: "add",
+        title: " Fix  ring ",
+        text: "The ring snaps",
+        project: "JARVIS",
+      },
+      "2026-12-24",
+    );
+    expect(line0(added)).toBe(LINE);
+  });
+
+  it("edit without a title keeps it, null or blank removes it, a new one replaces it", () => {
+    const edit = (title?: string | null) =>
+      line0(
+        applyOp(
+          FILE,
+          {
+            kind: "edit",
+            line: 0,
+            raw: LINE,
+            text: "New text",
+            project: "JARVIS",
+            ...(title === undefined ? {} : { title }),
+          },
+          "2026-12-24",
+        ),
+      );
+    expect(edit()).toBe("- [ ] **Fix ring** New text @JARVIS 2026-12-24");
+    expect(edit(null)).toBe("- [ ] New text @JARVIS 2026-12-24");
+    expect(edit("  ")).toBe("- [ ] New text @JARVIS 2026-12-24");
+    expect(edit("Ring")).toBe("- [ ] **Ring** New text @JARVIS 2026-12-24");
+  });
+
+  it("an edit of the text keeps a title over 60 characters", () => {
+    const raw = `- [ ] **${"x".repeat(80)}** a @JARVIS`;
+    const edited = applyOp(
+      raw + "\n",
+      { kind: "edit", line: 0, raw, text: "b", project: "JARVIS" },
+      "2026-12-24",
+    );
+    expect(line0(edited)).toBe(`- [ ] **${"x".repeat(80)}** b @JARVIS`);
+  });
+
+  it("refuses a bad title and a title inside the text", () => {
+    const add = (title: string | null, text: string) =>
+      applyOp("", { kind: "add", title, text, project: null }, "2026-12-24");
+    expect(add("x".repeat(61), "a")).toEqual({
+      ok: false,
+      error: "a title must be 1 to 60 characters",
+    });
+    expect(add("a*b", "a")).toEqual({
+      ok: false,
+      error: "a title cannot contain *",
+    });
+    expect(add(null, "**T** a")).toEqual({ ok: false, error: TITLE_IN_TEXT });
+  });
+
+  it("a duplicate is found by text alone", () => {
+    const added = applyOp(
+      FILE,
+      {
+        kind: "add",
+        title: "Other",
+        text: "the ring snaps",
+        project: "JARVIS",
+        unique: true,
+      },
+      "2026-12-24",
+    );
+    expect(added).toEqual({ ok: false, error: "duplicate" });
+  });
+
+  it("reads a title in a CRLF file with a byte order mark", () => {
+    expect(parseTodos("\uFEFF" + LINE + "\r\n").todos[0].title).toBe(
+      "Fix ring",
+    );
+  });
+});
+
+describe("store.giveTitle", () => {
+  const memory = (file: string) => {
+    const io = {
+      file,
+      read: async () => io.file,
+      write: async (next: string) => {
+        await new Promise((r) => setTimeout(r, 5));
+        io.file = next;
+      },
+    };
+    return { io, store: createTodoStore(io, () => TODAY) };
+  };
+
+  it("titles the last untitled match and says which line changed", async () => {
+    const line = "- [/] Fix the ring @My-App 2026-09-27";
+    const { io, store } = memory(`${line}\n${line}\n- [ ] Other\n`);
+    const titled = "- [/] **Ring** Fix the ring @My-App 2026-09-27";
+    expect(
+      await store.giveTitle({
+        text: " Fix  the ring ",
+        project: "My App",
+        title: "Ring",
+      }),
+    ).toEqual({ line: 1, raw: line, titledRaw: titled });
+    expect(io.file).toBe(`${line}\n${titled}\n- [ ] Other\n`);
+  });
+
+  it("titles a Personal task and keeps Windows line endings", async () => {
+    const { io, store } = memory("- [ ] Buy milk\r\n- [ ] Other\r\n");
+    await store.giveTitle({ text: "Buy milk", project: null, title: "Milk" });
+    expect(io.file).toBe("- [ ] **Milk** Buy milk\r\n- [ ] Other\r\n");
+  });
+
+  it("writes nothing without a match or with a bad title", async () => {
+    const file = "- [ ] **Own** Fix the ring @JARVIS\n- [ ] Buy milk\n";
+    const { io, store } = memory(file);
+    const give = (text: string, project: string | null, title: string) =>
+      store.giveTitle({ text, project, title });
+    expect(await give("Fix the ring", "JARVIS", "New")).toBeNull();
+    expect(await give("Buy milk", "JARVIS", "Milk")).toBeNull();
+    expect(await give("Buy milk", null, "Mi*lk")).toBeNull();
+    expect(io.file).toBe(file);
+  });
+
+  it("keeps an op sent at the same moment", async () => {
+    const { io, store } = memory("- [ ] Buy milk\n");
+    await Promise.all([
+      store.apply({ kind: "add", text: "Second", project: null }),
+      store.giveTitle({ text: "Buy milk", project: null, title: "Milk" }),
+    ]);
+    expect(io.file).toBe(`- [ ] **Milk** Buy milk\n- [ ] Second ${TODAY}\n`);
+  });
+});
+
+describe("rewriteText", () => {
+  const memory = (file: string) => {
+    const io = {
+      file,
+      writes: 0,
+      read: async () => io.file,
+      write: async (next: string) => {
+        await new Promise((r) => setTimeout(r, 5));
+        io.writes += 1;
+        io.file = next;
+      },
+    };
+    return { io, store: createTodoStore(io, () => TODAY) };
+  };
+
+  it("keeps the title, project, date, checks and CRLF", async () => {
+    const { io, store } = memory(
+      "- [ ] **T** old @JARVIS 2026-12-01\r\n  - [ ] check\r\n",
+    );
+    const res = await store.rewriteText({
+      project: "JARVIS",
+      oldText: "old",
+      text: "new",
+    });
+    expect(res).toEqual({
+      status: "saved",
+      title: "T",
+      line: 0,
+      raw: "- [ ] **T** old @JARVIS 2026-12-01",
+      newRaw: "- [ ] **T** new @JARVIS 2026-12-01",
+    });
+    expect(io.file).toBe(
+      "- [ ] **T** new @JARVIS 2026-12-01\r\n  - [ ] check\r\n",
+    );
+  });
+
+  it("changes only the newest of two identical lines", async () => {
+    const line = "- [ ] old @JARVIS 2026-12-01";
+    const { io, store } = memory(`${line}\n${line}\n`);
+    const res = await store.rewriteText({
+      project: "JARVIS",
+      oldText: "old",
+      text: "new",
+    });
+    expect(res).toMatchObject({ status: "saved", title: null, line: 1 });
+    expect(io.file).toBe(`${line}\n- [ ] new @JARVIS 2026-12-01\n`);
+  });
+
+  it("leaves a line that is gone, edited, done or working", async () => {
+    const cases = [
+      "- [ ] other @JARVIS 2026-12-01\n",
+      "- [ ] old edited @JARVIS 2026-12-01\n",
+      "- [x] old @JARVIS 2026-12-01\n",
+      "- [/] old @JARVIS 2026-12-01\n",
+    ];
+    for (const file of cases) {
+      const { io, store } = memory(file);
+      expect(
+        await store.rewriteText({
+          project: "JARVIS",
+          oldText: "old",
+          text: "new",
+        }),
+      ).toEqual({ status: "gone" });
+      expect(io.writes).toBe(0);
+      expect(io.file).toBe(file);
+    }
+  });
+
+  it("refuses a text the line cannot hold", async () => {
+    const file = "- [ ] old @JARVIS 2026-12-01\n";
+    const { io, store } = memory(file);
+    const res = await store.rewriteText({
+      project: "JARVIS",
+      oldText: "old",
+      text: "x @me",
+    });
+    expect(res).toMatchObject({ status: "refused" });
+    expect(io.writes).toBe(0);
+    expect(io.file).toBe(file);
+  });
+
+  it("runs after in the same slot", async () => {
+    const order: string[] = [];
+    let file = "- [ ] **T** old @JARVIS 2026-12-01\n";
+    const store = createTodoStore(
+      {
+        read: async () => file,
+        write: async (next: string) => {
+          await new Promise((r) => setTimeout(r, 5));
+          order.push("write");
+          file = next;
+        },
+      },
+      () => TODAY,
+    );
+
+    const p1 = store.rewriteText(
+      { project: "JARVIS", oldText: "old", text: "new" },
+      (list, title) => {
+        order.push("after-start");
+        expect(title).toBe("T");
+        expect(list.todos[0].text).toBe("new");
+        order.push("after-end");
+      },
+    );
+    const p2 = store.read((list) => {
+      order.push("next");
+      return list.todos[0].text;
+    });
+
+    expect(await p1).toMatchObject({ status: "saved", title: "T" });
+    expect(await p2).toBe("new");
+    expect(order).toEqual(["write", "after-start", "after-end", "next"]);
+
+    const errSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const throwing = await store.rewriteText(
+      { project: "JARVIS", oldText: "new", text: "newer" },
+      () => {
+        throw new Error("boom");
+      },
+    );
+    expect(throwing).toMatchObject({ status: "saved", title: "T" });
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it("finds a project whose name has a space", async () => {
+    const { io, store } = memory("- [ ] old @My-App 2026-12-01\n");
+    const res = await store.rewriteText({
+      project: "My App",
+      oldText: "old",
+      text: "new",
+    });
+    expect(res).toMatchObject({ status: "saved", title: null });
+    expect(io.file).toBe("- [ ] new @My-App 2026-12-01\n");
   });
 });

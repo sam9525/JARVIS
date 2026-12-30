@@ -25,6 +25,7 @@ const todo = (
   working,
   text: raw,
   project,
+  title: null,
   created: null,
   checks: [],
 });

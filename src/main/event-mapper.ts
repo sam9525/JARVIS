@@ -7,6 +7,7 @@ import { parseSessionKey } from "../shared/session-key";
 
 export interface RawHookEvent {
   session_id?: string;
+  agent_id?: string; // set on a helper's (subagent's) tool events
   cwd?: string;
   jarvis_session?: string; // set by forward.mjs from the PTY's JARVIS_SESSION
   jarvis_agent?: string; // set by forward.mjs from the PTY's JARVIS_AGENT
@@ -137,7 +138,11 @@ export function mapHookEvent(
 
 // vault: node id = root-relative POSIX path without .md (non-.md → drop).
 // code: node id = root-relative POSIX path, extension kept.
-function toNode(ws: Workspace, cwd: string, filePath: unknown): string | null {
+export function toNode(
+  ws: Workspace,
+  cwd: string,
+  filePath: unknown,
+): string | null {
   if (typeof filePath !== "string") return null;
   const absPath = path.isAbsolute(filePath)
     ? filePath
@@ -148,7 +153,8 @@ function toNode(ws: Workspace, cwd: string, filePath: unknown): string | null {
   const posix = rel
     .split(path.sep)
     .join("/")
-    .replace(/^\.worktrees\/[^/]+\//, "");
+    .replace(/^\.worktrees\/[^/]+(?:\/|$)/, "");
+  if (!posix) return null;
   if (ws.kind === "vault") {
     return /\.md$/i.test(posix) ? posix.replace(/\.md$/i, "") : null;
   }

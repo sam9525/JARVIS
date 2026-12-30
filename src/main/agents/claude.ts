@@ -46,6 +46,7 @@ export function claudeCommand(
     flags.push(
       "--allowedTools",
       "mcp__peer__jarvis_todo_add",
+      "mcp__peer__jarvis_todo_chart",
       "--mcp-config",
       peerConfig,
     );

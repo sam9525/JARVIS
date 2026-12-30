@@ -2,6 +2,8 @@ import React, { useMemo, useRef } from "react";
 import Segmented from "../ui/Segmented";
 import { AGENT_MARK } from "../ui/hud";
 import { AGENT_LABELS } from "../../shared/agent-labels";
+import { errorLabel } from "../../shared/turn-end";
+import { isUsageLimit } from "../../shared/usage-limit";
 import { PILL } from "./status-colours";
 import type { SessionTab } from "./session-tabs";
 
@@ -13,7 +15,9 @@ const stateWord = (t: SessionTab): string =>
       : t.done
         ? "done"
         : t.kind === "crashed"
-          ? "failed"
+          ? isUsageLimit(t.error)
+            ? "usage limit"
+            : "failed"
           : "idle";
 
 // The peers of the shown tab, as a row of sub-tabs under the strip. While the
@@ -38,7 +42,9 @@ export default function PeerSubTabs({
   peersRef.current = peers;
   const canClose = onClose !== undefined;
   const shape = peers
-    .map((p) => [p.key, p.label, p.kind, p.agent, p.done].join("\u0000"))
+    .map((p) =>
+      [p.key, p.label, p.kind, p.agent, p.done, p.error].join("\u0000"),
+    )
     .join("\u0001");
   const options = useMemo(
     () =>
@@ -56,7 +62,7 @@ export default function PeerSubTabs({
               }
             >
               <span
-                title={state}
+                title={state === "usage limit" ? errorLabel(p.error) : state}
                 className={`inline-block h-2 w-2 flex-none rounded-full border ${PILL[p.kind]}`}
               />
               <span className="truncate">{p.label}</span>

@@ -20,11 +20,12 @@ const finish = (over: Partial<Finish> = {}): Finish => ({
 const tmp = () => mkdtempSync(path.join(os.tmpdir(), "finish-store-"));
 
 describe("finish store", () => {
-  it("round-trips two finishes", () => {
+  it("round-trips finishes", () => {
     const dir = tmp();
     const list = [
       finish(),
       finish({ session: "1", topic: "review", ended: "quiet", error: "x" }),
+      finish({ ended: "background" }),
     ];
     writeFinishes(dir, list);
     expect(readFinishes(dir)).toEqual(list);

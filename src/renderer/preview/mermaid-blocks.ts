@@ -94,7 +94,12 @@ export async function renderMermaidBlocks(
       const diagram = document.createElement("div");
       diagram.className = "mermaid-diagram";
       diagram.innerHTML = svg;
-      code.parentElement?.replaceWith(diagram);
+      const pre = code.parentElement;
+      const sourceLine = pre?.getAttribute("data-line");
+      if (sourceLine !== null && sourceLine !== undefined) {
+        diagram.setAttribute("data-line", sourceLine);
+      }
+      pre?.replaceWith(diagram);
     } catch (err) {
       // mermaid leaves its temp render node in the body when it throws
       document.getElementById("d" + id)?.remove();

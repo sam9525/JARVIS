@@ -100,6 +100,11 @@ function stubOrchestrator() {
         malformed: [],
       });
     },
+    detailsCalls: [] as Array<[string, unknown]>,
+    todoDetails(workspace: string, task: unknown): Promise<unknown> {
+      this.detailsCalls.push([workspace, task]);
+      return Promise.resolve({ ok: true, text: "Fix the ring", started: true });
+    },
   };
 }
 
@@ -574,6 +579,7 @@ describe("orchestrate routes", () => {
         say: () => ({ ok: true as const, muted: false }),
         preview: () => Promise.resolve({ ok: true as const }),
         todos: () => Promise.resolve(null),
+        todoDetails: () => Promise.resolve(null),
         launch: () => Promise.resolve({ ok: true as const, session: "1" }),
         trust: () => Promise.resolve({ ok: true as const }),
         close: () => Promise.resolve({ ok: true as const }),
@@ -753,6 +759,47 @@ describe("orchestrate routes added in v0.4.1", () => {
     });
     s.orch.todos = () => Promise.reject(new Error("EBUSY"));
     const res = await call(s.port, "/orchestrate/todos", {});
+    expect(res.status).toBe(500);
+    s.close();
+  });
+
+  it("todo-details passes the workspace and task on and answers the result", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    const res = await call(s.port, "/orchestrate/todo-details", {
+      workspace: "JARVIS",
+      task: "Fix the ring",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      text: "Fix the ring",
+      started: true,
+    });
+    expect(s.orch.detailsCalls).toEqual([["JARVIS", "Fix the ring"]]);
+    s.close();
+  });
+
+  it("todo-details refuses a request without the x-jarvis header", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    const res = await call(s.port, "/orchestrate/todo-details", {}, {});
+    expect(res.status).toBe(403);
+    expect(s.orch.detailsCalls).toEqual([]);
+    s.close();
+  });
+
+  it("todo-details answers 500 when the orchestrator rejects", async () => {
+    const s = await start(() => {
+      /* no-op */
+    });
+    s.orch.todoDetails = () => Promise.reject(new Error("EBUSY"));
+    const res = await call(s.port, "/orchestrate/todo-details", {
+      workspace: "JARVIS",
+      task: "Fix the ring",
+    });
     expect(res.status).toBe(500);
     s.close();
   });
@@ -1303,6 +1350,34 @@ describe("the auto-answer reply", () => {
     await vi.waitFor(() => expect(s.asks).toHaveLength(1));
     expect((s.asks[0] as { offered?: true }).offered).toBe(true);
     s.close();
+  });
+
+  it("marks the status of an answered AskUserQuestion as offered", async () => {
+    const s = await startWith(() => ({ a: 1 }));
+    await post(s.port, askEvent);
+    await vi.waitFor(() => expect(s.statuses).toHaveLength(1));
+    expect(s.statuses[0]).toMatchObject({ kind: "asking", offered: true });
+    s.close();
+  });
+
+  it("leaves the status of an unanswered ask and of an answered tool unmarked", async () => {
+    const open = await startWith(() => null);
+    await post(open.port, askEvent);
+    await vi.waitFor(() => expect(open.statuses).toHaveLength(1));
+    expect(open.statuses[0]).not.toHaveProperty("offered");
+    open.close();
+
+    const refused = await startWith(() => ({ a: 1 }));
+    await post(refused.port, {
+      session_id: "s1",
+      cwd: "D:\\vault",
+      hook_event_name: "PreToolUse",
+      tool_name: "Edit",
+      tool_input: { file_path: "D:\\vault\\a.md" },
+    });
+    await vi.waitFor(() => expect(refused.statuses).toHaveLength(1));
+    expect(refused.statuses[0]).not.toHaveProperty("offered");
+    refused.close();
   });
 
   it("leaves an unanswered ask and the clear unmarked", async () => {
@@ -1980,6 +2055,113 @@ describe("startListener with a real Antigravity Stop", () => {
   });
 });
 
+describe("startListener with a usage limit check at an Antigravity Stop", () => {
+  const demo = buildWorkspaces("D:\\vault", [
+    { name: "demo", path: "D:\\work\\demo" },
+  ]);
+  const key = "d:/work/demo#agy";
+  const realAgentById = agents.agentById;
+  const stop = {
+    hookEventName: "Stop",
+    terminationReason: "NO_TOOL_CALL",
+    error: "",
+    conversationId: "c1",
+    cwd: "D:\\work\\demo",
+    jarvis_session: key,
+    jarvis_agent: "antigravity",
+  };
+
+  async function firstStatusOf(
+    body: Record<string, unknown>,
+    limitAtStop: (sessionKey: string) => Promise<string | null>,
+  ): Promise<StatusEvent> {
+    const adapter = createAntigravityAdapter({
+      locate: () => Promise.resolve(null),
+      enrich: (raw) =>
+        Promise.resolve({ ...raw, lastAssistantMessage: "pong" }),
+    });
+    const spy = vi
+      .spyOn(agents, "agentById")
+      .mockImplementation((id) =>
+        id === "antigravity" ? adapter : realAgentById(id),
+      );
+    const statuses: StatusEvent[] = [];
+    const server = startListener(
+      0,
+      () => undefined,
+      (s) => statuses.push(s),
+      () => demo,
+      stubOrchestrator(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      limitAtStop,
+    );
+    try {
+      await new Promise((r) => server.once("listening", r));
+      const { port } = server.address() as AddressInfo;
+      await post(port, body);
+      await vi.waitFor(() => expect(statuses).toHaveLength(1));
+      return statuses[0];
+    } finally {
+      server.close();
+      spy.mockRestore();
+    }
+  }
+
+  it("turns an Antigravity Stop into the limit found in its log", async () => {
+    const limitAtStop = vi.fn(() => Promise.resolve("usage_limit: 4:32 PM"));
+    expect(await firstStatusOf(stop, limitAtStop)).toMatchObject({
+      sessionKey: key,
+      ended: "failed",
+      error: "usage_limit: 4:32 PM",
+    });
+    expect(limitAtStop).toHaveBeenCalledExactlyOnceWith(key);
+  });
+
+  it("leaves the Stop alone when no limit is found", async () => {
+    const limitAtStop = vi.fn(() => Promise.resolve(null));
+    const status = await firstStatusOf(stop, limitAtStop);
+    expect(limitAtStop).toHaveBeenCalledOnce();
+    expect(status).toMatchObject({ ended: "finished", message: "pong" });
+    expect(status.error).toBeUndefined();
+  });
+
+  it("does not look for a cancelled Stop or another event", async () => {
+    const limitAtStop = vi.fn(() => Promise.resolve("usage_limit"));
+    const cancelled = await firstStatusOf(
+      { ...stop, terminationReason: "USER_CANCELED" },
+      limitAtStop,
+    );
+    expect(cancelled.ended).toBeUndefined();
+    const tool = await firstStatusOf(
+      {
+        ...stop,
+        hookEventName: "PreToolUse",
+        toolCall: { name: "run_command", args: { CommandLine: "npm test" } },
+      },
+      limitAtStop,
+    );
+    expect(tool.kind).toBe("working");
+    expect(limitAtStop).not.toHaveBeenCalled();
+  });
+
+  it("maps the Stop as it came when the check rejects", async () => {
+    const limitAtStop = vi.fn(() => Promise.reject(new Error("no log")));
+    const status = await firstStatusOf(stop, limitAtStop);
+    expect(limitAtStop).toHaveBeenCalledOnce();
+    expect(status).toMatchObject({ ended: "finished", message: "pong" });
+  });
+});
+
 describe("/peer routes", () => {
   const PARENT = "d:/aero#first";
 
@@ -2326,7 +2508,7 @@ describe("the pipeline sink", () => {
 describe("/todo/propose route", () => {
   type TodoProposeHandler = (
     callerKey: string,
-    text: unknown,
+    input: Record<string, unknown>,
   ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
 
   async function startPropose(
@@ -2433,8 +2615,8 @@ describe("/todo/propose route", () => {
   it("hands the key the token maps to and forwards the handler's JSON result", async () => {
     const calls: Array<[string, unknown]> = [];
     const s = await startPropose(
-      (callerKey, text) => {
-        calls.push([callerKey, text]);
+      (callerKey, input) => {
+        calls.push([callerKey, input]);
         return Promise.resolve({ ok: true, id: "p-42" });
       },
       (t) => (t === "tok-a" ? "d:/aero#2" : undefined),
@@ -2446,15 +2628,15 @@ describe("/todo/propose route", () => {
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, id: "p-42" });
-    expect(calls).toEqual([["d:/aero#2", "add retry"]]);
+    expect(calls).toEqual([["d:/aero#2", { text: "add retry" }]]);
     s.close();
   });
 
   it("a non-string text is refused as JSON by the handler", async () => {
     const s = await startPropose(
-      (_callerKey, text) =>
+      (_callerKey, input) =>
         Promise.resolve(
-          typeof text === "string"
+          typeof input.text === "string"
             ? { ok: true, id: "1" }
             : { ok: false, error: "text must be a string" },
         ),
@@ -2502,6 +2684,110 @@ describe("/todo/propose route", () => {
       ok: false,
       error: "to-do proposals are not available",
     });
+    s.close();
+  });
+});
+
+describe("/todo/chart route", () => {
+  type TodoChartHandler = (
+    callerKey: string,
+    input: Record<string, unknown>,
+  ) => Promise<{ ok: true; text: string } | { ok: false; error: string }>;
+
+  async function startChart(onTodoChart?: TodoChartHandler) {
+    const server = startListener(
+      0,
+      () => undefined,
+      () => undefined,
+      () => workspaces,
+      stubOrchestrator(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (t) => (t === "tok-a" ? "d:/aero#2" : undefined),
+      onTodoChart,
+    );
+    await new Promise((r) => server.once("listening", r));
+    const { port } = server.address() as AddressInfo;
+    return { port, close: () => server.close() };
+  }
+
+  const postChart = (
+    port: number,
+    body: string,
+    headers: Record<string, string> = {
+      "x-jarvis": "1",
+      "x-jarvis-token": "tok-a",
+    },
+  ) =>
+    fetch(`http://127.0.0.1:${port}/todo/chart`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body,
+    });
+
+  const answered: TodoChartHandler = () =>
+    Promise.resolve({ ok: true, text: "1 a: starts now" });
+
+  it("answers 403 with an empty body without the x-jarvis header", async () => {
+    const handler = vi.fn(answered);
+    const s = await startChart(handler);
+    const res = await postChart(s.port, "{}", { "x-jarvis-token": "tok-a" });
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe("");
+    expect(handler).not.toHaveBeenCalled();
+    s.close();
+  });
+
+  it.each(["[]", "{not json"])(
+    "answers malformed request for body %s",
+    async (rawBody) => {
+      const handler = vi.fn(answered);
+      const s = await startChart(handler);
+      const res = await postChart(s.port, rawBody);
+      expect(await res.json()).toEqual({
+        ok: false,
+        error: "malformed request",
+      });
+      expect(handler).not.toHaveBeenCalled();
+      s.close();
+    },
+  );
+
+  it("answers not a JARVIS session without a known token", async () => {
+    const handler = vi.fn(answered);
+    const s = await startChart(handler);
+    const res = await postChart(s.port, "{}", { "x-jarvis": "1" });
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "not a JARVIS session",
+    });
+    expect(handler).not.toHaveBeenCalled();
+    s.close();
+  });
+
+  it("without a handler the route answers not available", async () => {
+    const s = await startChart(undefined);
+    const res = await postChart(s.port, "{}");
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "the task chart is not available",
+    });
+    s.close();
+  });
+
+  it("hands over the whole body and passes the handler's answer through", async () => {
+    const handler = vi.fn(answered);
+    const s = await startChart(handler);
+    const res = await postChart(s.port, JSON.stringify({ groups: [] }));
+    expect(await res.json()).toEqual({ ok: true, text: "1 a: starts now" });
+    expect(handler).toHaveBeenCalledWith("d:/aero#2", { groups: [] });
     s.close();
   });
 });

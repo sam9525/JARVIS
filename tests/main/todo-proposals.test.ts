@@ -8,6 +8,7 @@ import {
   proposalsPath,
   type ProposalStoreFs,
 } from "../../src/main/todo-proposals";
+import { TITLE_IN_TEXT } from "../../src/shared/task-text";
 import type { TodoOpResult, TodoProposal } from "../../src/shared/types";
 
 const DAY_MS = 86_400_000;
@@ -38,7 +39,28 @@ const baseInput = (
   workspace: overrides.workspace ?? "JARVIS",
   tab: overrides.tab ?? "main",
   text,
+  title: "Ring",
 });
+
+// one stored proposal, with `extra` over its fields
+function fileWith(extra: object): string {
+  const file = proposalsPath(makeDir());
+  const saved = {
+    id: "p-1",
+    workspaceId: "w-jarvis",
+    workspace: "JARVIS",
+    tab: "main",
+    text: "Fix drag",
+    proposedAt: BASE_TIME,
+    ...extra,
+  };
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ proposals: [saved], rejected: [] }),
+    "utf8",
+  );
+  return file;
+}
 
 describe("proposalsPath", () => {
   it("places jarvis-todo-proposals.json in userData", () => {
@@ -72,6 +94,88 @@ describe("createProposalStore", () => {
     expect(store2.list()).toEqual([r.proposal]);
   });
 
+  it("keeps a chart across a reload", () => {
+    const file = proposalsPath(makeDir());
+    const chart = {
+      title: "Drag",
+      size: "low" as const,
+      links: [
+        {
+          text: "Fix ring",
+          kind: "waits" as const,
+          direction: "after" as const,
+          why: "base",
+        },
+      ],
+    };
+    createProposalStore(file, () => BASE_TIME).propose(
+      { ...baseInput("Fix drag"), chart },
+      [],
+    );
+
+    const [proposal] = createProposalStore(file, () => BASE_TIME).list();
+    expect(proposal.chart).toEqual(chart);
+  });
+
+  it("drops a malformed chart on reload and keeps the proposal", () => {
+    const file = proposalsPath(makeDir());
+    const saved = {
+      id: "p-1",
+      workspaceId: "w-jarvis",
+      workspace: "JARVIS",
+      tab: "main",
+      text: "Fix drag",
+      proposedAt: BASE_TIME,
+    };
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        proposals: [{ ...saved, chart: { size: 3 } }],
+        rejected: [],
+      }),
+      "utf8",
+    );
+
+    expect(createProposalStore(file, () => BASE_TIME).list()).toStrictEqual([
+      saved,
+    ]);
+  });
+
+  it("keeps the title across a reload", () => {
+    const file = proposalsPath(makeDir());
+    createProposalStore(file, () => BASE_TIME).propose(
+      baseInput("Fix drag"),
+      [],
+    );
+    expect(createProposalStore(file, () => BASE_TIME).list()[0].title).toBe(
+      "Ring",
+    );
+  });
+
+  it("on load takes a valid title, else a valid chart title, else none, and keeps the proposal", () => {
+    const chart = (title: string) => ({ title, size: "low", links: [] });
+    const loaded = (p: object) =>
+      createProposalStore(fileWith(p), () => BASE_TIME).list()[0];
+    expect(loaded({ title: "New", chart: chart("Old") }).title).toBe("New");
+    expect(loaded({ chart: chart("Old") }).title).toBe("Old");
+    expect(loaded({ title: 5, chart: chart("a*b") })).toMatchObject({
+      text: "Fix drag",
+    });
+    expect(loaded({ title: 5, chart: chart("a*b") }).title).toBeUndefined();
+    expect(loaded({}).title).toBeUndefined();
+  });
+
+  it("refuses text that starts with a title", () => {
+    const store = createProposalStore(
+      proposalsPath(makeDir()),
+      () => BASE_TIME,
+    );
+    expect(store.propose(baseInput("**T** a"), [])).toEqual({
+      ok: false,
+      error: TITLE_IN_TEXT,
+    });
+  });
+
   it("refuses non-string, empty and over-long text", () => {
     const file = proposalsPath(makeDir());
     const store = createProposalStore(file, () => BASE_TIME);
@@ -84,11 +188,11 @@ describe("createProposalStore", () => {
       ok: false,
       error: "empty task",
     });
-    expect(store.propose(baseInput("x".repeat(301)), [])).toEqual({
+    expect(store.propose(baseInput("x".repeat(1001)), [])).toEqual({
       ok: false,
-      error: "task text is over 300 characters",
+      error: "task text is over 1000 characters",
     });
-    const ok = store.propose(baseInput("x".repeat(300)), []);
+    const ok = store.propose(baseInput("x".repeat(1000)), []);
     expect(ok.ok).toBe(true);
     expect(store.list()).toHaveLength(1);
   });

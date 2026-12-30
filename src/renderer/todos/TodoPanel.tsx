@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   projectKey,
   type Todo,
+  type TodoChart as TodoChartData,
   type TodoList,
   type TodoOp,
   type TodoOpResult,
@@ -10,11 +11,23 @@ import {
 import { groupTodos } from "./group-todos";
 import { useContentHeight } from "../ui/use-content-height";
 import { taskAge, type AgeTier } from "./task-age";
+import { taskTitle } from "./task-title";
+import { chartTask } from "./chart-task";
+import SizeMark from "./SizeMark";
 import ProposedSection from "./ProposedSection";
+import TodoChart from "./TodoChart";
+import TodoGroupHeader from "./TodoGroupHeader";
+import Segmented from "../ui/Segmented";
 
 const NONE = "";
 // one identity across renders: it is a useContentHeight dep
 const NO_PROPOSALS: TodoProposal[] = [];
+const NO_CHART: TodoChartData = {};
+export type TodoMode = "list" | "chart";
+const VIEWS: { value: TodoMode; label: string }[] = [
+  { value: "list", label: "List" },
+  { value: "chart", label: "Chart" },
+];
 // room under the last row for the absolutely placed "+" button (28px, 10px inset)
 const NEW_BUTTON_CLEARANCE_PX = 40;
 // display, not opacity: an idle row gives the icons' width to the text, and the
@@ -40,6 +53,9 @@ export default function TodoPanel({
   onContentHeight,
   proposals = NO_PROPOSALS,
   onAnswerProposal,
+  chart = NO_CHART,
+  mode,
+  onMode,
 }: {
   list: TodoList;
   projects: string[];
@@ -59,6 +75,11 @@ export default function TodoPanel({
   /** tasks other sessions proposed, shown above TO DO */
   proposals?: TodoProposal[];
   onAnswerProposal?(id: string, accept: boolean): Promise<TodoOpResult>;
+  /** the start order and links the chart view draws */
+  chart?: TodoChartData;
+  /** held by the owner, which gives each mode its own panel box */
+  mode: TodoMode;
+  onMode(mode: TodoMode): void;
 }) {
   const [openFolded, setOpenFolded] = useState(false);
   const [workingFolded, setWorkingFolded] = useState(false);
@@ -84,6 +105,8 @@ export default function TodoPanel({
     proposedFolded,
     proposalErrors,
     proposalBusy,
+    mode,
+    chart,
   ]);
 
   // the error sits below the rows, out of sight when the list scrolls
@@ -136,6 +159,13 @@ export default function TodoPanel({
     const age = taskAge(t.created, now);
     const lit = editing?.line === t.line && editing.raw === t.raw;
     const checksDone = t.checks.filter((c) => c.done).length;
+    const title = taskTitle(t, chart);
+    const sizable = !t.done && t.project !== null;
+    const tone = t.done
+      ? "text-ink-dim line-through"
+      : age?.tier === "stale"
+        ? "text-ink-muted"
+        : "text-ink";
     return (
       <li key={t.line}>
         <div
@@ -181,11 +211,29 @@ export default function TodoPanel({
             }
             className="cursor-pointer accent-cyan-400"
           />
-          <span
-            className={`min-w-0 flex-1 truncate ${t.done ? "text-ink-dim line-through" : age?.tier === "stale" ? "text-ink-muted" : "text-ink"}`}
-          >
-            {t.text}
-          </span>
+          {title ? (
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span
+                data-testid="todo-title"
+                className={`truncate font-semibold ${tone}`}
+              >
+                {title}
+              </span>
+              <span
+                data-testid="todo-text"
+                className={`truncate text-[11px] text-ink-dim ${t.done ? "line-through" : ""}`}
+              >
+                {t.text}
+              </span>
+            </span>
+          ) : (
+            <span
+              data-testid="todo-text"
+              className={`min-w-0 flex-1 truncate ${tone}`}
+            >
+              {t.text}
+            </span>
+          )}
           {!t.done && (
             <button
               title={t.working ? "Back to to do" : "Start working"}
@@ -218,12 +266,14 @@ export default function TodoPanel({
               {checksDone}/{t.checks.length}
             </span>
           )}
-          {age && (
+          {sizable && <SizeMark size={chartTask(t, chart)?.size ?? null} />}
+          {/* a sized row keeps the slot without a date, so the marks line up */}
+          {(age || sizable) && (
             <span
               title={t.created ?? undefined}
-              className={`w-8 shrink-0 text-right text-[10px] tabular-nums ${AGE_CLASS[age.tier]}`}
+              className={`w-8 shrink-0 text-right text-[10px] tabular-nums ${age ? AGE_CLASS[age.tier] : ""}`}
             >
-              {age.label}
+              {age?.label}
             </span>
           )}
         </div>
@@ -257,35 +307,6 @@ export default function TodoPanel({
     );
   };
 
-  const header = (label: string, count: number) => {
-    const color = colors[label];
-    return (
-      <div className="group/header flex items-center gap-1.5 px-4 pt-1 text-[11px] text-ink-muted">
-        <span
-          className={`h-3 w-[3px] shrink-0 ${color ? "" : "bg-ink-dim"}`}
-          style={
-            color
-              ? { background: color, boxShadow: `0 0 6px ${color}` }
-              : undefined
-          }
-        />
-        <span data-testid="todo-group-name">{label}</span>
-        <span className="rounded-full border border-edge px-1.5 text-[10px] tabular-nums">
-          {count}
-        </span>
-        {color && onOpenProject && (
-          <button
-            title={`Open ${label}`}
-            onClick={() => onOpenProject(label)}
-            className="ml-auto cursor-pointer pr-2 text-[10px] text-ink-dim opacity-0 transition-opacity group-hover/header:opacity-100 hover:text-accent focus:opacity-100"
-          >
-            open ↗
-          </button>
-        )}
-      </div>
-    );
-  };
-
   const section = (
     id: "open" | "working" | "done",
     title: string,
@@ -303,7 +324,12 @@ export default function TodoPanel({
       {!folded &&
         groupTodos(items, projects).map((g) => (
           <div key={g.key} data-testid="todo-group" className="pb-1">
-            {header(g.label, g.todos.length)}
+            <TodoGroupHeader
+              label={g.label}
+              count={g.todos.length}
+              color={colors[g.label]}
+              onOpenProject={onOpenProject}
+            />
             <ul className="pl-3">
               {g.todos.map((t, i) => row(t, `${id}:${g.key}`, i + 1))}
             </ul>
@@ -332,6 +358,14 @@ export default function TodoPanel({
       <div className="relative min-h-0 flex-1">
         <div className="h-full overflow-y-auto">
           <div ref={content} style={{ paddingBottom: NEW_BUTTON_CLEARANCE_PX }}>
+            {/* above the chart's lines, which are positioned and would paint over it */}
+            <div className="sticky top-0 z-10 flex justify-end bg-panel px-2 py-1">
+              <Segmented<TodoMode>
+                options={VIEWS}
+                value={mode}
+                onChange={onMode}
+              />
+            </div>
             <ProposedSection
               proposals={proposals}
               folded={proposedFolded}
@@ -340,14 +374,27 @@ export default function TodoPanel({
               busy={proposalBusy}
               onAnswer={answerProposal}
             />
-            {section("open", "TO DO", open, openFolded, () =>
-              setOpenFolded((v) => !v),
-            )}
-            {section("working", "WORKING", working, workingFolded, () =>
-              setWorkingFolded((v) => !v),
-            )}
-            {section("done", "DONE", done, doneFolded, () =>
-              setDoneFolded((v) => !v),
+            {mode === "chart" ? (
+              <TodoChart
+                todos={list.todos}
+                projects={projects}
+                colors={colors}
+                chart={chart}
+                onView={(t) => onView?.(t, projectValue(t))}
+                onOpenProject={onOpenProject}
+              />
+            ) : (
+              <>
+                {section("open", "TO DO", open, openFolded, () =>
+                  setOpenFolded((v) => !v),
+                )}
+                {section("working", "WORKING", working, workingFolded, () =>
+                  setWorkingFolded((v) => !v),
+                )}
+                {section("done", "DONE", done, doneFolded, () =>
+                  setDoneFolded((v) => !v),
+                )}
+              </>
             )}
             {error && (
               <div

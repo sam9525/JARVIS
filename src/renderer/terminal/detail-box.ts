@@ -1,5 +1,5 @@
 import { BOX_KEY_STEP_PX } from "../session-screen/composer-logic";
-import type { ResizeEdge } from "../ui/panel-layout";
+import { nextLimit, type ResizeEdge } from "../ui/panel-layout";
 import type { MessageBoxSize } from "../../shared/types";
 
 export type DetailSide = "left" | "right";
@@ -9,7 +9,6 @@ export type DragLimits = { room: number; topRoom: number };
 export const DETAIL_W = 340;
 export const DETAIL_MIN_W = 280;
 export const DETAIL_MIN_H = 200;
-export const DRAG_DEADZONE_PX = 8;
 
 export const GAP = 20;
 const MIN_ROOM_H = 340;
@@ -119,9 +118,10 @@ export function stepSize(
     return packSize(width, size.height, size.offsetX, size.offsetY);
   }
   const dh = key === "ArrowDown" ? BOX_KEY_STEP_PX : -BOX_KEY_STEP_PX;
+  const wanted = Math.max(DETAIL_MIN_H, renderedHeight + dh);
   return packSize(
     Math.max(DETAIL_MIN_W, size.width),
-    Math.max(DETAIL_MIN_H, (size.height ?? renderedHeight) + dh),
+    nextLimit(size.height, renderedHeight, wanted),
     size.offsetX,
     size.offsetY,
   );
@@ -154,17 +154,20 @@ export function dragSize(
   let height = start.height;
   let offsetY = start.offsetY ?? 0;
   if (edge.includes("n")) {
-    const baseH = start.height ?? start.renderedHeight;
-    const d = clamp(dy, -limits.topRoom, baseH - DETAIL_MIN_H);
+    const d = clamp(
+      dy,
+      -limits.topRoom,
+      Math.max(0, start.renderedHeight - DETAIL_MIN_H),
+    );
     offsetY += d;
-    height = baseH - d;
+    height = nextLimit(
+      start.height,
+      start.renderedHeight,
+      start.renderedHeight - d,
+    );
   } else if (edge.includes("s")) {
-    if (start.height !== undefined || Math.abs(dy) >= DRAG_DEADZONE_PX) {
-      height = Math.max(
-        DETAIL_MIN_H,
-        (start.height ?? start.renderedHeight) + dy,
-      );
-    }
+    const wanted = Math.max(DETAIL_MIN_H, start.renderedHeight + dy);
+    height = nextLimit(start.height, start.renderedHeight, wanted);
   }
 
   return packSize(width, height, offsetX, offsetY);

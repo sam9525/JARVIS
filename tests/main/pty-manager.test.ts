@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-empty-function */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CLAUDE_MODELS,
   claudeCommand,
   isClaudeModel,
 } from "../../src/main/agents/claude";
+import { MAIN_AGENT_ENV } from "../../src/main/main-agent";
 import {
   KILL_WAIT_MS,
   createPtyManager,
@@ -461,5 +462,64 @@ describe("isClaudeModel", () => {
     for (const m of CLAUDE_MODELS) expect(isClaudeModel(m)).toBe(true);
     expect(isClaudeModel(undefined)).toBe(false);
     expect(isClaudeModel("gpt")).toBe(false);
+  });
+});
+
+describe("extra environment", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const envOf = (extraEnv?: Record<string, string>) => {
+    const opts: SpawnOpts[] = [];
+    const spawn: SpawnFn = (_f, _a, o) => {
+      opts.push(o);
+      return fakePty();
+    };
+    const mgr = createPtyManager(spawn, { onData: vi.fn(), onExit: vi.fn() });
+    mgr.launch(
+      "a",
+      "D:\\r",
+      80,
+      24,
+      false,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      extraEnv,
+    );
+    return opts[0].env;
+  };
+  const inherit = (session: string | undefined) => {
+    vi.stubEnv("JARVIS_SESSION", session);
+    vi.stubEnv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "200000");
+    vi.stubEnv("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "70");
+  };
+
+  it("wins over inherited values", () => {
+    inherit(undefined);
+    expect(envOf(MAIN_AGENT_ENV)).toMatchObject(MAIN_AGENT_ENV);
+  });
+
+  it("cannot replace the session's own key", () => {
+    expect(envOf({ JARVIS_SESSION: "other" }).JARVIS_SESSION).toBe("a");
+  });
+
+  it("drops compaction values inherited from a JARVIS terminal", () => {
+    inherit("d:/main-agent");
+    const env = envOf();
+    expect(env).not.toHaveProperty("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
+    expect(env).not.toHaveProperty("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE");
+  });
+
+  it("keeps the user's own compaction values", () => {
+    inherit(undefined);
+    const env = envOf();
+    expect(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("200000");
+    expect(env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE).toBe("70");
+  });
+
+  it("still applies when JARVIS runs inside a JARVIS terminal", () => {
+    inherit("d:/main-agent");
+    expect(envOf(MAIN_AGENT_ENV)).toMatchObject(MAIN_AGENT_ENV);
   });
 });

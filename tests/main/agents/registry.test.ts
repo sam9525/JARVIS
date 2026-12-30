@@ -86,9 +86,10 @@ describe("peer MCP config flag", () => {
 
   it("puts it last, since --mcp-config takes every argument after it", () => {
     const args = claudeCommand(true, "opus", true, false, CFG).args;
-    expect(args.slice(-4)).toEqual([
+    expect(args.slice(-5)).toEqual([
       "--allowedTools",
       "mcp__peer__jarvis_todo_add",
+      "mcp__peer__jarvis_todo_chart",
       "--mcp-config",
       CFG,
     ]);

@@ -105,4 +105,14 @@ describe("renderMermaidBlocks", () => {
     vi.doUnmock("mermaid");
     vi.resetModules();
   });
+
+  it("keeps the source line on the diagram", async () => {
+    const root = makeRoot(
+      '<pre data-line="4" data-code-line="5"><code class="language-mermaid">flowchart TD\n A--&gt;B</code></pre>',
+    );
+    await renderMermaidBlocks(root, () => false);
+    const diagram = root.querySelector(".mermaid-diagram");
+    expect(diagram?.getAttribute("data-line")).toBe("4");
+    expect(diagram?.hasAttribute("data-code-line")).toBe(false);
+  });
 });

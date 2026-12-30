@@ -25,7 +25,10 @@ interface Followed {
   switched: boolean;
 }
 
-async function readFileFrom(path: string, offset: number): Promise<Buffer> {
+export async function readFileFrom(
+  path: string,
+  offset: number,
+): Promise<Buffer> {
   const handle = await open(path, "r");
   try {
     const { size } = await handle.stat();

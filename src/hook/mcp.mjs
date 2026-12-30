@@ -74,23 +74,32 @@ const TOOLS = [
       "routed under Routing a project task below. Pass label with every fresh send: one word that names the task, such as\n" +
       'label: "tabs". The new tab shows it at once.\n' +
       "A follow-up on what a session already did goes to that session, with its\n" +
-      "session label.\n" +
+      "session label. When that session is main and the follow-up asks for a code\n" +
+      "change, it is a build: give it its own tab, with what main found in the\n" +
+      "prompt. The new-project exception below applies here too.\n" +
       "Resuming: when that session has closed (a closed: true row in\n" +
       "jarvis_list), decide whether the request continues its work: the same\n" +
       "to-do task, or a follow-up on its last result. Only then jarvis_launch\n" +
       "with its label, resume: true and just what is new as prompt: it\n" +
       "already has the task. If the answer says the prompt is held, the\n" +
       "user is answering the resume question: do not send it again. Unrelated\n" +
-      "work never resumes.\n" +
+      "work never resumes. Never resume main for a code change: it is a build\n" +
+      "and gets its own tab, except the first task of a new project.\n" +
       "A working (- [/]) task with no live or resumed session that did it gets\n" +
       "the task prompt below, verbatim, plus the line:\n" +
-      "This task was started before; if docs/superpowers/specs has its spec, read it first.\n\n" +
-      "Routing a project task: this applies to every new project task in a code\n" +
-      "workspace, a single to-do, a batch, or the send after a note lookup, and\n" +
-      "overrides any older guide text that says every task gets a fresh session or\n" +
-      "that main belongs to the user. If the project's main tab is live and not\n" +
+      "This task was started before: look for its spec in docs/superpowers/specs of the main folder and of each folder under its .worktrees (git worktree list names the main folder), and read it first.\n\n" +
+      "Routing a project task: this applies to every project task in a code\n" +
+      "workspace, also the send after a note lookup, and overrides any older text\n" +
+      "that sends a build to the main tab. Every build gets its own tab, so the\n" +
+      "project's main tab stays free to plan, to ask and to merge.\n" +
+      "A build (To-do task:, To-do group:, or any other request to change a\n" +
+      "project's code): jarvis_send with fresh: true and a one-word label for the\n" +
+      "task, never to the main tab. The one exception is the first task of a new\n" +
+      "project, with its follow-ups until it is merged: see New project in your\n" +
+      "CLAUDE.md.\n" +
+      "Planning (Open tasks:, To-do tasks:): the main tab. If it is live and not\n" +
       'working, asking or blocked, jarvis_send with session: "main". If it is not\n' +
-      'live, jarvis_launch with label: "main" and the task as prompt (handle a\n' +
+      'live, jarvis_launch with label: "main" and the planning prompt as prompt (handle a\n' +
       "trust prompt as above: the prompt was not sent, so jarvis_send it after\n" +
       "jarvis_trust). If it is busy, or the send is refused because the user\n" +
       "has typed text there that is not sent, jarvis_send with fresh: true and a\n" +
@@ -99,26 +108,32 @@ const TOOLS = [
       "only when the task continues the same to-do task that tab is working on, or\n" +
       "follows up on that tab's last result. Anything else — including a task that\n" +
       "relates only to the tab's last step — is unrelated: leave followUp out.\n" +
-      "A question sent under Never guess in your CLAUDE.md is the exception: to\n" +
-      "an idle main tab it always carries followUp: true.\n" +
+      "A question sent under Never guess and a merge entry sent under Ready\n" +
+      "branches in your CLAUDE.md (each to an idle main tab) are the exceptions:\n" +
+      "each always carries followUp: true.\n" +
       "Never send /clear yourself. If a send says the prompt was typed but not\n" +
       "submitted, check the tab before sending more.\n\n" +
-      "To-do task: <task text, verbatim from TODO.md>\n\n" +
+      "To-do task: <task line, verbatim from TODO.md>\n\n" +
       "Working several to-do tasks: when the user asks for all open tasks of one\n" +
-      "@project, or several of them, send them in ONE jarvis_send, routed as above,\n" +
-      "with the prompt below, each task line copied in verbatim.\n" +
-      "Use the single-task prompt when only one task is chosen.\n" +
+      "@project, send all its - [ ] lines in ONE jarvis_send, routed as above,\n" +
+      "under the first line Open tasks:, so the project plans the order first.\n" +
+      "When the user names several tasks instead, send those lines under\n" +
+      "To-do tasks:, routed as planning too; its finish is a Split into message,\n" +
+      "also when there is one spec. For a spec of several lines from a Split into\n" +
+      "message, send its lines under To-do group:. Copy each task line in verbatim.\n" +
+      "Use the single-task prompt when only one task is chosen or open.\n" +
       "Tasks for different projects never share a prompt.\n\n" +
-      "To-do tasks:\n" +
+      "<one heading only: Open tasks:, To-do tasks: or To-do group:>\n" +
       "<task line 1, verbatim from TODO.md>\n" +
       "<task line 2, verbatim from TODO.md>\n\n" +
       "Add the worktree line, the started-before line and the Notes context block\n" +
       "only when they apply; the session's pipeline rules do the rest.\n\n" +
       "After a to-do send succeeds, mark each sent task line - [/] in TODO.md\n" +
-      'with Edit, then call jarvis_todos and fix anything in malformed. "All\n' +
-      'open tasks" means the - [ ] lines only; never send a - [/] line as part\n' +
-      "of them. A working task the user names on its own is sent as usual and\n" +
-      "stays - [/].\n" +
+      "with Edit, then call jarvis_todos and fix anything in malformed. A planning\n" +
+      "prompt never marks a line; mark its lines when its Split into finish\n" +
+      'arrives. "All open tasks" means the - [ ] lines only; never send a - [/] line\n' +
+      "as part of them. A working task the user names on its own is sent as usual\n" +
+      "and stays - [/].\n" +
       "End your turn with one sentence naming the workspace and the task,\n" +
       'such as "Told JARVIS to add the Working section." Say nothing about\n' +
       "gates, approval, what the session will do, or what you will check later. " +
@@ -131,14 +146,16 @@ const TOOLS = [
       "spoken answer goes to the Scratch workspace with fresh: true, one fresh\n" +
       "session per unrelated job. Scratch jobs get no note lookup.\n" +
       "A question about a project's code, config or behaviour is not Scratch:\n" +
-      "see Never guess in your CLAUDE.md.\n\n" +
+      "see Never guess in your CLAUDE.md. A new tool, app or project is not\n" +
+      "Scratch either: see New project in your CLAUDE.md.\n\n" +
       "Note lookup: before every project task, to-do or not, ask the vault\n" +
       "workspace first. A question is not a task: it follows Never guess in your\n" +
-      "CLAUDE.md and gets no lookup. Find it in jarvis_list as the workspace with kind vault,\n" +
-      "never by name. Send to its session labelled with the project name\n" +
-      "(jarvis_launch with label: <project> and the prompt below as prompt if\n" +
-      "there is none yet). One lookup covers a whole batch for one project. The\n" +
-      "prompt, with the task line(s) copied in verbatim:\n\n" +
+      "CLAUDE.md and gets no lookup. The first task of a new project gets no\n" +
+      "lookup: see New project in your CLAUDE.md. Find the vault workspace in\n" +
+      "jarvis_list as the one with kind vault, never by name. Send to its session labelled\n" +
+      "with the project name (jarvis_launch with label: <project> and the prompt\n" +
+      "below as prompt if there is none yet). One lookup covers a whole batch\n" +
+      "for one project. The prompt, with the task line(s) copied in verbatim:\n\n" +
       'Note lookup for: <task line(s)>. Using your own CLAUDE.md search rules, find the daily notes and wiki pages related to this task. Answer in at most 10 lines, each a fact plus the note path it came from. Answer "nothing relevant" if nothing is.\n\n' +
       'End that turn with one sentence, such as "Asked the vault about the\n' +
       'Working-section task." When its finish wakes you, do not summarise it\n' +
@@ -205,7 +222,7 @@ const TOOLS = [
       "worktree; if it is already live, send to it instead. A new launch " +
       "(not a resume) over the workspace's Max tabs setting fails with an " +
       "error starting at the tab limit: queue the prompt in QUEUE.md as " +
-      "your CLAUDE.md says.",
+      "your CLAUDE.md says. The label main is never refused at that limit.",
     inputSchema: {
       type: "object",
       properties: {
@@ -275,7 +292,8 @@ const TOOLS = [
   {
     name: "jarvis_close",
     description:
-      "Close one session of a workspace, only when the user named it. " +
+      "Close one session of a workspace, only when the user named it, or for " +
+      "a side tab that only planned, after its Split into finish. " +
       "Refused while that session is working, asking or blocked, or printed " +
       "output a moment ago. A worktree with uncommitted or unmerged work " +
       "stays on disk, and the answer names it.",
@@ -302,14 +320,17 @@ const TOOLS = [
       "session's full last assistant message; session is its label. ended is " +
       "finished, question (it asked the user something in plain text: relay " +
       "it, don't answer it yourself), failed (an API error, named in " +
-      "error; the work is not done) or quiet (no finish 10 minutes after a " +
+      "error; the work is not done), quiet (no finish 10 minutes after a " +
       "send, so the work may have been dropped: say so and never resend on " +
-      "your own). When you speak a " +
+      "your own) or background (the turn still waits on background work: " +
+      "say what it reports and that work is still running, and never treat " +
+      "it as done unless your CLAUDE.md calls it a real report). When you speak a " +
       "finish, name the workspace and the tab: the topic when there is one, " +
       'else the session ("main" for the main tab). A finish may carry ' +
-      "autoApproved (spec, plan, release, review): the gates auto mode approved; " +
+      "autoApproved (spec, plan, release, review, checks): the gates auto mode approved; " +
       "review means the review findings were skipped, so the spec or plan " +
-      "went on unreviewed; when present, say in a few words which. Returns { timeout: true } if " +
+      "went on unreviewed; checks means auto mode left the manual checks for later; " +
+      "when present, say in a few words which. Returns { timeout: true } if " +
       "nothing finishes in time. Call it again after you handle an event to " +
       "keep watching the fleet. When the finish is a vault note lookup that " +
       "ended finished, do not summarise it aloud: pass its answer on as " +
@@ -372,14 +393,19 @@ const TOOLS = [
       '("show me the todo list", "what should we do next", "what\'s on my ' +
       'list") and before adding or changing a task. Edit the file at the ' +
       "returned path with Read and Edit. One task per line: " +
-      "'- [ ] text @project YYYY-MM-DD'; '- [/]' while a workspace is working on it; " +
+      "'- [ ] **Short title** text @project YYYY-MM-DD'; '- [/]' while a workspace is working on it; " +
       "'- [x]' when done; no @ for a " +
       "personal task; @project is a workspace name from jarvis_list with " +
       "spaces written as hyphens. Write today's date on every task you add. " +
+      "On every task you add, write a title of up to 60 characters, without *, " +
+      "that names the result, then the user's full text. Never shorten or " +
+      "reword the text. Never change an existing task only to add a title. " +
       "A manual check sits on its own line under its task: two spaces, then " +
       "'- [ ]' or '- [x]', then text only. " +
       "Call this again after each write and fix every line listed in " +
-      "malformed. When the user asked about the list, say the next open task in one spoken sentence. " +
+      "malformed. After adding a @project task of a code workspace, call " +
+      "jarvis_todo_details for it, unless the user wants it started now. " +
+      "When the user asked about the list, say the next open task in one spoken sentence. " +
       "Check a task off (change '- [ ]' or '- [/]' to '- [x]') in the same turn the user agrees it is " +
       "done — they said so or approved the result. A workspace merge report " +
       "whose task has the line Manual checks: passed also counts: when it " +
@@ -398,6 +424,34 @@ const TOOLS = [
       "agreement. If the user's words or a merge report could match several " +
       "working tasks, or none clearly, ask which.",
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "jarvis_todo_details",
+    description:
+      "Have the app write the details of a project task you just added: it " +
+      "opens a read-only tab in that project, reads the code, replaces the " +
+      "text after the title with what the code does today, the change and " +
+      "the open choices, and sets the task's size and place in the chart. It " +
+      "returns at once and nothing wakes you when it works. Call it once per " +
+      "new @project task of a code workspace, right after jarvis_todos shows " +
+      "no malformed line. Not for a personal task, a task the user wants " +
+      "started now, or a change to an existing task. If it fails, say so in " +
+      "one sentence; the task keeps the user's words.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workspace: {
+          type: "string",
+          description: "Workspace name, as shown by jarvis_list",
+        },
+        task: {
+          type: "string",
+          description:
+            "The start of the task's text, as written in the list, without the title",
+        },
+      },
+      required: ["workspace", "task"],
+    },
   },
 ];
 
@@ -602,6 +656,19 @@ async function callTool(name, args) {
       return out?.error
         ? textResult(String(out.error), true)
         : textResult(JSON.stringify(out, null, 2));
+    }
+    if (name === "jarvis_todo_details") {
+      const out = await post(
+        "/orchestrate/todo-details",
+        { workspace: args?.workspace, task: args?.task },
+        15000,
+      );
+      if (!out?.ok) return textResult(out?.error ?? "details failed", true);
+      return textResult(
+        out.started
+          ? `details for "${out.text}" are being written in ${args?.workspace}`
+          : `details for "${out.text}" wait behind another task in ${args?.workspace}`,
+      );
     }
     return textResult(`unknown tool: ${name}`, true);
   } catch (err) {

@@ -175,10 +175,9 @@ describe("stepSize", () => {
   it("adjusts height from renderedHeight or stored height and floors at minimum", () => {
     expect(stepSize({ width: 340 }, "ArrowDown", "left", 300)).toEqual({
       width: 340,
-      height: 320,
     });
     expect(
-      stepSize({ width: 290, height: 205 }, "ArrowUp", "right", 205),
+      stepSize({ width: 290, height: 215 }, "ArrowUp", "right", 215),
     ).toEqual({
       width: 290,
       height: 200,
@@ -287,13 +286,19 @@ describe("dragSize", () => {
     });
   });
 
-  it("fixes height on any north drag", () => {
+  it("a tiny north drag moves the top only", () => {
     expect(
       dragSize({ width: 340, renderedHeight: 250 }, 0, 3, "left", "n", L),
     ).toEqual({
       width: 340,
-      height: 247,
       offsetY: 3,
+    });
+    expect(
+      dragSize({ width: 340, renderedHeight: 250 }, 0, 20, "left", "n", L),
+    ).toEqual({
+      width: 340,
+      height: 230,
+      offsetY: 20,
     });
   });
 
@@ -304,5 +309,39 @@ describe("dragSize", () => {
     expect(
       dragSize({ width: 340, renderedHeight: 250 }, -20, 5, "left", "sw", L),
     ).toEqual({ width: 360 });
+  });
+});
+
+describe("a box shorter than its maximum", () => {
+  const L = { room: 860, topRoom: 40 };
+  const s = { width: 340, height: 906, renderedHeight: 300 };
+  const line = { width: 340, height: 906, renderedHeight: 120 };
+
+  it("growing keeps the maximum, shrinking lowers it", () => {
+    expect(dragSize(s, 0, 50, "left", "s", L).height).toBe(906);
+    expect(dragSize(s, 0, -50, "left", "s", L).height).toBe(250);
+    expect(dragSize(s, 0, 50, "left", "n", L)).toMatchObject({
+      height: 250,
+      offsetY: 50,
+    });
+  });
+
+  it("a width drag keeps it, also with a small vertical slip", () => {
+    expect(dragSize(s, -50, 0, "left", "w", L).height).toBe(906);
+    expect(dragSize(s, -50, -3, "left", "sw", L)).toEqual({
+      width: 390,
+      height: 906,
+    });
+  });
+
+  it("a box under 200 px cannot lower it", () => {
+    expect(dragSize(line, 0, -30, "left", "s", L).height).toBe(906);
+    expect(dragSize(line, 0, 30, "left", "n", L)).toEqual({
+      width: 340,
+      height: 906,
+    });
+    expect(
+      stepSize({ width: 340, height: 906 }, "ArrowUp", "left", 120).height,
+    ).toBe(906);
   });
 });

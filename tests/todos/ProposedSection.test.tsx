@@ -68,6 +68,17 @@ describe("ProposedSection", () => {
     expect(container.textContent).toContain("Show closed tabs in Fleet view");
   });
 
+  it("shows the title above the full text", () => {
+    render({ proposals: [{ ...PROPOSAL, title: "Closed tabs" }] });
+    expect($('[data-testid="proposal-title"]').textContent).toBe("Closed tabs");
+    expect(container.textContent).toContain("Show closed tabs in Fleet view");
+  });
+
+  it("has no title element for a proposal without a title", () => {
+    render();
+    expect($('[data-testid="proposal-title"]')).toBeNull();
+  });
+
   it("Add answers yes", () => {
     const { onAnswer } = render();
     act(() => $('[data-testid="proposal-add"]').click());
@@ -97,5 +108,16 @@ describe("ProposedSection", () => {
     expect(container.textContent).not.toContain("Show closed tabs");
     act(() => (container.querySelector("button") as HTMLElement).click());
     expect(onFold).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a labelled proposal as points without the chart", () => {
+    render({
+      proposals: [{ ...PROPOSAL, text: "Today it waits. Change: go." }],
+    });
+    const points = [
+      ...container.querySelectorAll('[data-testid="task-point"]'),
+    ];
+    expect(points.map((el) => el.textContent)).toEqual(["it waits.", "go."]);
+    expect(container.querySelector('[data-testid="task-chart"]')).toBeNull();
   });
 });

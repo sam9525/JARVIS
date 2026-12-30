@@ -53,6 +53,7 @@ export async function loadSettings(file: string): Promise<Settings> {
       p.maxTabs <= 10
     )
       s.maxTabs = p.maxTabs;
+    if (p.codexSandbox === "workspace") s.codexSandbox = "workspace";
     if (typeof p.showTags === "boolean") s.showTags = p.showTags;
     if (typeof p.showOrphans === "boolean") s.showOrphans = p.showOrphans;
     if (typeof p.handControl === "boolean") s.handControl = p.handControl;
@@ -197,8 +198,10 @@ const PANEL_IDS: readonly PanelId[] = [
   "settings",
   "mouth",
   "todos",
+  "todo-chart",
   "git",
   "progress",
+  "review",
 ];
 
 function readPanelMap(u: unknown): PanelMap {
@@ -206,7 +209,9 @@ function readPanelMap(u: unknown): PanelMap {
   const out: PanelMap = {};
   for (const id of PANEL_IDS) {
     const p = src[id];
-    if (isPanelState(p)) out[id] = p;
+    if (!isPanelState(p)) continue;
+    const { maxH, ...panel } = p;
+    out[id] = isSize(maxH) ? { ...panel, maxH } : panel;
   }
   return out;
 }

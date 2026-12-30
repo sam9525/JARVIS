@@ -20,14 +20,18 @@ export const BEZEL_INSET = 10;
  * buttons hung at top-2 — with a margin.
  */
 export const TOP_INSET = 44;
-/** spec §3: panels occupy z 20-40, above the bezel (10) and overlay (15) */
+/**
+ * The bottom of the panel band, above the bezel (10) and overlay (15). The
+ * whole band, the tool panels included, stays below the sweep (48).
+ */
 export const Z_BASE = 20;
 /**
  * Settings is a tool window over the panels it configures, so it sits above
  * the whole `raise` band rather than taking part in it. Read at render and at
  * hit-test time, which is why a stored z can never demote it.
  */
-export const SETTINGS_Z = Z_BASE + 10;
+// one past the highest z `raise` gives when all 12 panel ids are in the map
+export const SETTINGS_Z = Z_BASE + 12;
 /**
  * A pending question outranks the settings panel, and for the same reason
  * settings outranks the raise band: read at render time, so a stored z can
@@ -52,10 +56,14 @@ export function previewZ(
 const ASK_W = 560;
 const ASK_H = 420;
 const TODOS_W = 380;
+/** the chart is a map of cards side by side, so it has a box of its own */
+const TODO_CHART_W = 1040;
 const GIT_W = 860;
 const GIT_H = 520;
 const PROGRESS_W = 640;
 const PROGRESS_H = 360;
+const REVIEW_W = 900;
+const REVIEW_H = 560;
 export const COMPOSE_W = 340;
 export const VIEW_W = 380;
 /** tall enough for the text box and a few rows of project chips */
@@ -86,6 +94,7 @@ const FIXED_W: Partial<Record<PanelId, number>> = {
   settings: 250,
   ask: ASK_W,
   todos: TODOS_W,
+  "todo-chart": TODO_CHART_W,
   compose: COMPOSE_W,
 };
 /** the picker is a fixed 520px canvas, so its panel is sized in pixels too */
@@ -111,14 +120,15 @@ export function defaultPanel(id: PanelId, vp: Viewport): PanelState {
       },
       vp,
     );
-  if (id === "todos") {
-    // half height, centred; TodoPanel fits it to the list
+  if (id === "todos" || id === "todo-chart") {
+    // half height, centred; TodoPanel fits it to its content
+    const w = id === "todos" ? TODOS_W : TODO_CHART_W;
     const h = Math.round(vp.height * 0.5);
     return clampToViewport(
       {
-        x: Math.round((vp.width - TODOS_W) / 2),
+        x: Math.round((vp.width - w) / 2),
         y: Math.round((vp.height - h) / 2),
-        w: TODOS_W,
+        w,
         h,
         collapsed: false,
         z: Z_BASE,
@@ -145,6 +155,18 @@ export function defaultPanel(id: PanelId, vp: Viewport): PanelState {
         y: Math.round((vp.height - PROGRESS_H) / 2),
         w: PROGRESS_W,
         h: PROGRESS_H,
+        collapsed: false,
+        z: Z_BASE,
+      },
+      vp,
+    );
+  if (id === "review")
+    return clampToViewport(
+      {
+        x: Math.round((vp.width - REVIEW_W) / 2),
+        y: Math.round((vp.height - REVIEW_H) / 2),
+        w: REVIEW_W,
+        h: REVIEW_H,
         collapsed: false,
         z: Z_BASE,
       },
@@ -235,6 +257,45 @@ export function fitHeight(
   return clampToViewport(p.h === h ? p : { ...p, h }, vp);
 }
 
+/** vertical movement under this counts as drag jitter, not a height choice */
+export const DRAG_DEADZONE_PX = 8;
+
+/**
+ * Update a height limit from a resize drag: small wobble leaves it alone,
+ * shrinking sets the limit to the new height, and growing raises an existing
+ * limit without imposing one on an unconstrained box.
+ */
+export function nextLimit(
+  limit: number | undefined,
+  shown: number,
+  wanted: number,
+): number | undefined {
+  if (Math.abs(wanted - shown) < DRAG_DEADZONE_PX) return limit;
+  if (wanted < shown) return wanted;
+  return limit === undefined ? undefined : Math.max(limit, wanted);
+}
+
+/**
+ * Fit a panel to its content height up to `maxH` (defaulting to its current
+ * height on the first fit) while keeping it inside the viewport.
+ */
+export function fitWithin(
+  p: PanelState,
+  contentHeight: number,
+  vp: Viewport,
+): PanelState {
+  const maxH = Math.max(MIN_H, p.maxH ?? p.h);
+  const h = Math.min(maxH, Math.max(MIN_H, contentHeight + TITLE_BAR_H));
+  const clamped = clampToViewport({ ...p, h, maxH }, vp);
+  return clamped.x === p.x &&
+    clamped.y === p.y &&
+    clamped.w === p.w &&
+    clamped.h === p.h &&
+    clamped.maxH === p.maxH
+    ? p
+    : clamped;
+}
+
 /**
  * Keep a panel wholly inside the bezel. Runs on settings load and on every
  * window resize: a panel saved on a 4K monitor is otherwise off-screen and
@@ -311,7 +372,15 @@ export function resizePanel(
 ): PanelState {
   const next = { ...p };
   if (edge.includes("e")) next.w = p.w + dx;
-  if (edge.includes("s")) next.h = p.h + dy;
+  if (edge.includes("s")) {
+    // A content-fitted panel snaps back to its shorter height after the drag,
+    // so letting clampToViewport slide y up would strand the panel higher.
+    const d =
+      p.maxH !== undefined
+        ? Math.min(dy, vp.height - BEZEL_INSET - p.y - p.h)
+        : dy;
+    next.h = p.h + d;
+  }
   if (edge.includes("w")) {
     const d = clamp(dx, BEZEL_INSET - p.x, p.w - MIN_W);
     next.x = p.x + d;
@@ -322,7 +391,9 @@ export function resizePanel(
     next.y = p.y + d;
     next.h = p.h - d;
   }
-  return clampToViewport(next, vp);
+  const clamped = clampToViewport(next, vp);
+  if (p.maxH === undefined) return clamped;
+  return { ...clamped, maxH: nextLimit(p.maxH, p.h, clamped.h) };
 }
 
 export function raise(panels: PanelMap, id: PanelId): PanelMap {
@@ -332,9 +403,8 @@ export function raise(panels: PanelMap, id: PanelId): PanelMap {
   const normalised = top === Z_BASE + Object.keys(panels).length - 1;
   if (target.z === top && normalised) return panels;
   // Renormalise rather than `top + 1`: three panels never need more than
-  // three z values, and this keeps the whole stack inside the spec's 20-40
-  // band forever instead of climbing through the bezel and overlay on every
-  // focus change.
+  // three z values, and this keeps the whole stack below SETTINGS_Z forever
+  // instead of climbing through the tool panels on every focus change.
   const rest = (Object.keys(panels) as PanelId[])
     .filter((pid) => pid !== id)
     .sort((a, b) => panels[a]!.z - panels[b]!.z);
@@ -393,11 +463,14 @@ export function clampAll(panels: PanelMap, vp: Viewport): PanelMap {
  * The ratio is taken over the *content box* — the span between the insets, not
  * the raw window — so a panel flush against an edge is still flush afterwards.
  * Scaling the raw coordinate would drift every dock by the inset's own growth.
+ *
+ * `listBox` is the to-do box in use, the one the composer sits beside.
  */
 export function rescaleAll(
   panels: PanelMap,
   from: Viewport,
   to: Viewport,
+  listBox: "todos" | "todo-chart" = "todos",
 ): PanelMap {
   if (from.width === to.width && from.height === to.height)
     return clampAll(panels, to);
@@ -423,23 +496,26 @@ export function rescaleAll(
         : leftGap <= rightGap
           ? p.x
           : to.width - BEZEL_INSET - rightGap - p.w;
-    next[id] = clampToViewport(
-      {
-        ...p,
-        x: fixed ? anchor : Math.round(BEZEL_INSET + leftGap * fx),
-        y: Math.round(TOP_INSET + (p.y - TOP_INSET) * fy),
-        w: fixed ? p.w : Math.round(p.w * fx),
-        h: Math.round(p.h * fy),
-      },
-      to,
-    );
+    const scaled: PanelState = {
+      ...p,
+      x: fixed ? anchor : Math.round(BEZEL_INSET + leftGap * fx),
+      y: Math.round(TOP_INSET + (p.y - TOP_INSET) * fy),
+      w: fixed ? p.w : Math.round(p.w * fx),
+      h: Math.round(p.h * fy),
+    };
+    if (p.maxH !== undefined) {
+      scaled.maxH = Math.max(MIN_H, Math.round(p.maxH * fy));
+    }
+    next[id] = clampToViewport(scaled, to);
   }
   // the composer belongs to the list: it keeps its offset from the list
   // rather than anchoring on its own and drifting apart from it
-  const { todos, compose } = panels;
-  if (todos && compose && next.todos && next.compose)
+  const list = panels[listBox];
+  const nextList = next[listBox];
+  const { compose } = panels;
+  if (list && compose && nextList && next.compose)
     next.compose = clampToViewport(
-      { ...next.compose, x: next.todos.x + compose.x - todos.x },
+      { ...next.compose, x: nextList.x + compose.x - list.x },
       to,
     );
   return next;

@@ -1,8 +1,8 @@
 ﻿import React, { useRef, useState } from "react";
-import { Marked } from "marked";
 import type { AskPrompt } from "../../main/ask-mapper";
 import { LBL_CY, LBL_DIM } from "./hud";
 import { docKindOf, type DocKind } from "./ask-doc";
+import { findingLine } from "../../shared/finding-line";
 import { useContentHeight } from "./use-content-height";
 import type { AskQuestion } from "../../main/ask-mapper";
 import {
@@ -10,10 +10,12 @@ import {
   isRecommendedLabel,
   isReviewHeader,
 } from "../../shared/review-header";
+import { restoredReply } from "./restored-reply";
+import { inlineHtml } from "./inline-html";
 
 /** What became of a plain-text reply: written, refused for a draft in the
- *  composer, or nowhere to write it. */
-export type ReplyResult = "sent" | "draft" | "no-terminal";
+ *  composer, nowhere to write it, or written without a confirmed Enter. */
+export type ReplyResult = "sent" | "draft" | "no-terminal" | "unsent";
 
 type AskPanelProps = {
   prompt: AskPrompt;
@@ -103,19 +105,6 @@ export function recommendedTicks(q: AskQuestion): number[] | null {
   return none >= 0 ? [none] : null;
 }
 
-const FINDING_LINE = /See (spec|plan) line (\d+)/g;
-
-/** The spec or plan line a review finding's description points at: the last
- *  `See spec line N` or `See plan line N` in it. */
-export function findingLine(
-  description: string,
-): { kind: "spec" | "plan"; line: number } | null {
-  const match = [...description.matchAll(FINDING_LINE)].at(-1);
-  if (!match) return null;
-  const line = Number(match[2]);
-  return line > 0 ? { kind: match[1] as "spec" | "plan", line } : null;
-}
-
 /** How a page was answered; only a page answered by an option can be
  *  returned to, because only then is the TUI's cursor on an option row. */
 type AnsweredBy = "option" | "typed" | "multi";
@@ -132,27 +121,6 @@ export function pickAsk(
     if (shown) return shown;
   }
   return [...asks.values()].sort((a, b) => a.ts - b.ts)[0];
-}
-
-// raw HTML in a question is shown as text, never parsed into the panel
-const inlineMarked = new Marked({
-  async: false,
-  renderer: {
-    html: ({ text }) =>
-      text
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;"),
-  },
-});
-
-// inline markdown only (bold, code, links); a newline becomes a line break
-function inlineHtml(text: string): string {
-  return text
-    .split("\n")
-    .map((line) => inlineMarked.parseInline(line) as string)
-    .join("<br>");
 }
 
 // Claude Code appends this itself, and it needs typed prose rather than a
@@ -187,9 +155,14 @@ export default function AskPanel({
   // pages a Back stepped away from; backKeys leaves each one's TUI cursor on
   // its last option, answered or not
   const leftByBack = useRef<Set<number>>(new Set());
+  // a restored tool question's answers so far, and each page's ticks for Back;
+  // no render reads either, so they are not state
+  const answers = useRef<string[]>([]);
+  const pageTicks = useRef<Set<number>[]>([]);
   const q = prompt.questions[Math.min(index, prompt.questions.length - 1)];
   const textMode = prompt.source === "text";
-  const multi = !textMode && q.multiSelect;
+  const collecting = prompt.restored === "tool";
+  const multi = (!textMode || collecting) && q.multiSelect;
   const readOnly =
     !textMode && q.options.some((o) => o.label.trim().toLowerCase() === OTHER);
   // a sent multi-select answer locks its ticks: the keys are already typed
@@ -208,21 +181,41 @@ export default function AskPanel({
   // a reply is typed into the composer, which refuses while the user has a
   // draft there; once one went through the panel stays inert until the
   // session's next prompt closes it, so a late click cannot type it again
-  const sendReply = async (text: string) => {
+  const sendReply = async (writes: string[]) => {
     if (replying.current || sent) return;
     replying.current = true;
-    const accepted = await Promise.resolve(onAnswer([text, "\r"])).finally(
-      () => {
-        replying.current = false;
-      },
-    );
+    const accepted = await Promise.resolve(onAnswer(writes)).finally(() => {
+      replying.current = false;
+    });
     if (accepted === "draft" || accepted === "no-terminal") {
       setRefused(accepted);
       return;
     }
-    setRefused(null);
+    setRefused(accepted === "unsent" ? accepted : null);
     setTyped("");
     setSent(true);
+  };
+
+  // a restored tool question has no live picker, so each page records its
+  // answer locally and only the last page writes the combined prompt
+  const collect = (pageAnswers: string[]) => {
+    // the pending reply holds the answers as they were when it was sent
+    if (replying.current) return;
+    pageTicks.current[index] = ticked;
+    const next = [...answers.current];
+    pageAnswers.forEach((a, offset) => {
+      next[index + offset] = a;
+    });
+    answers.current = next;
+    const nextIndex = index + pageAnswers.length;
+    if (nextIndex < prompt.questions.length) {
+      setIndex(nextIndex);
+      setTicked(new Set());
+      setTyped("");
+      setRefused(null);
+      return;
+    }
+    void sendReply([restoredReply(prompt.questions, next)]);
   };
 
   const record = (how: AnsweredBy) =>
@@ -259,6 +252,14 @@ export default function AskPanel({
   // of several opens the review screen that needs the extra Enter
   const sendTicked = () => {
     const text = typed.replace(/[\r\n]+/g, " ").trim() || undefined;
+    if (collecting) {
+      const picked = [...ticked]
+        .sort((a, b) => a - b)
+        .map((i) => q.options[i].label);
+      if (text) picked.push(text);
+      collect([picked.length > 0 ? picked.join("; ") : "(none)"]);
+      return;
+    }
     record("multi");
     onAnswer([
       ...multiSelectKeys([...ticked], q.options.length, text),
@@ -272,11 +273,21 @@ export default function AskPanel({
   const remaining = prompt.questions.slice(index);
   const allTicks = remaining.map(recommendedTicks);
   const canFixAll =
-    !textMode &&
+    (!textMode || collecting) &&
     !readOnly &&
     remaining.every((r) => r.multiSelect && isReviewHeader(r.header)) &&
     allTicks.every((t) => t !== null);
   const fixAll = () => {
+    if (collecting) {
+      collect(
+        remaining.map((r, i) =>
+          (allTicks[i] as number[])
+            .map((idx) => r.options[idx].label)
+            .join("; "),
+        ),
+      );
+      return;
+    }
     onAnswer([
       ...remaining.flatMap((r, i) =>
         multiSelectKeys(allTicks[i] as number[], r.options.length),
@@ -295,7 +306,9 @@ export default function AskPanel({
   const docNodeId = docKind ? prompt.docs?.[docKind] : undefined;
   const answer = (i: number) => {
     const { keys } = q.options[i];
-    if (textMode) void sendReply(q.options[i].reply ?? q.options[i].label);
+    if (collecting) collect([q.options[i].label]);
+    else if (textMode)
+      void sendReply([q.options[i].reply ?? q.options[i].label, "\r"]);
     else if (keys !== undefined) {
       onAnswer([keys]);
       setSent(true);
@@ -307,28 +320,33 @@ export default function AskPanel({
   const answerTyped = () => {
     const text = typed.replace(/[\r\n]+/g, " ").trim();
     if (!text) return;
-    if (textMode) void sendReply(text);
+    if (collecting) collect([text]);
+    else if (textMode) void sendReply([text, "\r"]);
     else {
       record("typed");
       send([answerKeys(q.options.length, rows), text]);
     }
   };
 
-  const canGoBack =
-    prompt.source === undefined &&
-    prompt.questions.length > 1 &&
-    index > 0 &&
-    !(last && sent) &&
-    !multi &&
-    !readOnly &&
-    answeredBy[index - 1] === "option";
+  const canGoBack = collecting
+    ? index > 0 && !sent
+    : prompt.source === undefined &&
+      prompt.questions.length > 1 &&
+      index > 0 &&
+      !(last && sent) &&
+      !multi &&
+      !readOnly &&
+      answeredBy[index - 1] === "option";
   const goBack = () => {
-    const prev = prompt.questions[index - 1];
-    onAnswer(backKeys(rows, prev.options.length + 1));
-    leftByBack.current.add(index);
+    if (replying.current) return;
+    if (!collecting) {
+      const prev = prompt.questions[index - 1];
+      onAnswer(backKeys(rows, prev.options.length + 1));
+      leftByBack.current.add(index);
+    }
     setIndex(index - 1);
     setSent(false);
-    setTicked(new Set());
+    setTicked((collecting && pageTicks.current[index - 1]) || new Set());
     setTyped("");
     setRefused(null);
   };
@@ -544,7 +562,9 @@ export default function AskPanel({
           {refused
             ? refused === "draft"
               ? "clear the draft first, or answer in the terminal"
-              : "no terminal is open for this session"
+              : refused === "unsent"
+                ? "not sent — press Enter in the terminal"
+                : "no terminal is open for this session"
             : readOnly
               ? "answer this one in the terminal"
               : sent

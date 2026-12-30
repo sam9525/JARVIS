@@ -14,6 +14,8 @@ import {
   besideTodos,
   fittedView,
   fitHeight,
+  fitWithin,
+  nextLimit,
   Z_BASE,
   clampAll,
   clampToViewport,
@@ -28,7 +30,7 @@ import {
   snapToEdges,
   titleBarAt,
 } from "../../src/renderer/ui/panel-layout";
-import type { PanelMap, PanelState } from "../../src/shared/types";
+import type { PanelId, PanelMap, PanelState } from "../../src/shared/types";
 
 const VP = { width: 1600, height: 900 };
 const at = (x: number, y: number, w = 300, h = 400, z = 1): PanelState => ({
@@ -71,6 +73,33 @@ describe("defaultPanel", () => {
     expect(todos.h).toBe(Math.round(VP.height * 0.5));
     expect(todos.x + todos.w / 2).toBeCloseTo(VP.width / 2, 0);
     expect(todos.y + todos.h / 2).toBeCloseTo(VP.height / 2, 0);
+  });
+
+  it("opens the chart 1040 wide, half high and centred", () => {
+    const chart = defaultPanel("todo-chart", { width: 1280, height: 800 });
+    expect(chart.w).toBe(1040);
+    expect(chart.h).toBe(400);
+    expect(chart.x + chart.w / 2).toBe(640);
+  });
+
+  it("caps the chart at a narrow window", () => {
+    expect(defaultPanel("todo-chart", { width: 900, height: 800 }).w).toBe(880);
+  });
+
+  it("opens the review 900 by 560 and centred", () => {
+    const review = defaultPanel("review", VP);
+    expect([review.w, review.h]).toEqual([900, 560]);
+    expect(review.x + review.w / 2).toBe(VP.width / 2);
+    expect(review.y + review.h / 2).toBe(VP.height / 2);
+  });
+
+  it("clamps the review to a small window", () => {
+    const vp = { width: 700, height: 400 };
+    const review = defaultPanel("review", vp);
+    expect(review.x).toBe(BEZEL_INSET);
+    expect(review.y).toBe(TOP_INSET);
+    expect(review.w).toBe(vp.width - BEZEL_INSET * 2);
+    expect(review.h).toBe(vp.height - TOP_INSET - BEZEL_INSET);
   });
 
   it("opens the terminal folded, and nothing else", () => {
@@ -211,6 +240,24 @@ describe("resizePanel", () => {
     expect(p.x).toBe(BEZEL_INSET);
     expect(p.x + p.w).toBe(400);
   });
+
+  it("moves maxH by the drag rule, and leaves a panel without one alone", () => {
+    const p = { ...at(100, 100, 300, 200), maxH: 360 };
+    expect(resizePanel(p, 0, 50, VP).maxH).toBe(360);
+    expect(resizePanel(p, 0, 250, VP).maxH).toBe(450);
+    expect(resizePanel(p, 0, -50, VP).maxH).toBe(150);
+    expect(resizePanel(p, 0, 50, VP, "n").maxH).toBe(150);
+    expect(resizePanel(p, 80, -3, VP, "se")).toMatchObject({
+      w: 380,
+      maxH: 360,
+    });
+    expect(resizePanel(p, 0, 0, VP).maxH).toBe(360);
+    // past the bottom inset the bottom edge stops; the panel must not slide up
+    expect(resizePanel({ ...p, y: 600 }, 0, 400, VP).y).toBe(600);
+    expect("maxH" in resizePanel(at(100, 100, 300, 200), 0, 50, VP)).toBe(
+      false,
+    );
+  });
 });
 
 describe("raise", () => {
@@ -331,6 +378,27 @@ describe("z-index band (I2)", () => {
       expect(z).toBeGreaterThanOrEqual(20);
       expect(z).toBeLessThanOrEqual(40);
     }
+  });
+
+  it("keeps a raised panel below settings when every panel is in the map", () => {
+    const ids: PanelId[] = [
+      "terminal",
+      "preview",
+      "settings",
+      "mouth",
+      "ask",
+      "todos",
+      "todo-chart",
+      "compose",
+      "view",
+      "git",
+      "progress",
+      "review",
+    ];
+    const panels: PanelMap = {};
+    for (const id of ids) panels[id] = at(0, 0, 300, 400, Z_BASE);
+    expect(raise(panels, "review").review!.z).toBeLessThan(SETTINGS_Z);
+    expect(SETTINGS_Z).toBe(Z_BASE + 12);
   });
 
   it("raise renormalises instead of growing without bound", () => {
@@ -464,6 +532,27 @@ describe("rescaleAll", () => {
     const panels: PanelMap = { preview: at(100, 100) };
     expect(rescaleAll(panels, from, from).preview).toBe(panels.preview);
   });
+
+  it("scales maxH with the vertical span, floors at MIN_H, and skips panels without one", () => {
+    const a = { width: 1600, height: 900 };
+    const b = { width: 1600, height: 1200 };
+    const fy =
+      (b.height - TOP_INSET - BEZEL_INSET) /
+      (a.height - TOP_INSET - BEZEL_INSET);
+    const progress: PanelState = { ...at(100, 100, 640, 200), maxH: 360 };
+    const grown = rescaleAll({ progress }, a, b).progress;
+    expect(grown?.maxH).toBe(Math.round(360 * fy));
+
+    const shrunk = rescaleAll({ progress }, a, {
+      width: 1600,
+      height: 200,
+    }).progress;
+    expect(shrunk?.maxH).toBe(MIN_H);
+
+    const plain = rescaleAll({ preview: at(100, 100, 300, 200) }, a, b).preview;
+    expect(plain).toBeDefined();
+    expect(plain && "maxH" in plain).toBe(false);
+  });
 });
 
 describe("the reserved top line", () => {
@@ -521,6 +610,31 @@ describe("the to-do list across a maximize", () => {
     // and back again
     const back = rescaleAll(out, to, from);
     expect(back.compose!.x - back.todos!.x).toBe(compose.x - todos.x);
+  });
+
+  it("keeps the chart's width across a maximize", () => {
+    const small = { width: 1280, height: 800 };
+    const chart = defaultPanel("todo-chart", small);
+    const out = rescaleAll({ "todo-chart": chart }, small, {
+      width: 1920,
+      height: 1080,
+    });
+    expect(out["todo-chart"]!.w).toBe(1040);
+  });
+
+  it("keeps the composer beside the chart when the chart is the list box in use", () => {
+    const small = { width: 1920, height: 900 };
+    const big = { width: 2560, height: 1200 };
+    const todos = at(20, 100, 380, 450);
+    const chart = at(300, 200, 1040, 400);
+    const compose = besideTodos(chart, small);
+    const out = rescaleAll(
+      { todos, "todo-chart": chart, compose },
+      small,
+      big,
+      "todo-chart",
+    );
+    expect(out.compose!.x - out["todo-chart"]!.x).toBe(compose.x - chart.x);
   });
 });
 
@@ -590,6 +704,49 @@ describe("fitHeight", () => {
   it("returns the same object when nothing changes", () => {
     const p = at(300, 200, 400, 150 + TITLE_BAR_H);
     expect(fitHeight(p, 150, VP)).toBe(p);
+  });
+});
+
+describe("nextLimit", () => {
+  it("keeps the limit when the height did not really change", () => {
+    expect(nextLimit(906, 300, 300)).toBe(906);
+    expect(nextLimit(906, 300, 293)).toBe(906);
+    expect(nextLimit(906, 300, 307)).toBe(906);
+  });
+  it("shrinking sets it, growing only raises it", () => {
+    expect(nextLimit(906, 300, 250)).toBe(250);
+    expect(nextLimit(906, 300, 350)).toBe(906);
+    expect(nextLimit(300, 300, 500)).toBe(500);
+  });
+  it("growing without a limit stays without one", () => {
+    expect(nextLimit(undefined, 300, 500)).toBeUndefined();
+    expect(nextLimit(undefined, 300, 250)).toBe(250);
+  });
+});
+
+describe("fitWithin", () => {
+  it("takes today's height as the maximum on the first fit", () => {
+    expect(fitWithin(at(100, 100, 300, 360), 162, VP)).toMatchObject({
+      h: 162 + TITLE_BAR_H,
+      maxH: 360,
+    });
+  });
+  it("stops at the maximum and floors at MIN_H", () => {
+    const p = { ...at(100, 100, 300, 200), maxH: 360 };
+    expect(fitWithin(p, 2000, VP)).toMatchObject({ h: 360, maxH: 360 });
+    expect(fitWithin(p, 10, VP).h).toBe(MIN_H);
+    expect(fitWithin({ ...p, maxH: 50 }, 2000, VP)).toMatchObject({
+      h: MIN_H,
+      maxH: MIN_H,
+    });
+  });
+  it("returns the same object when nothing changes", () => {
+    const p = fitWithin({ ...at(100, 100, 300, 360), maxH: 360 }, 162, VP);
+    expect(fitWithin(p, 162, VP)).toBe(p);
+    // the window, not maxH, is what stops this one
+    const tall = fitWithin({ ...at(100, 100, 300, 360), maxH: 5000 }, 4000, VP);
+    expect(tall.maxH).toBe(5000);
+    expect(fitWithin(tall, 4000, VP)).toBe(tall);
   });
 });
 

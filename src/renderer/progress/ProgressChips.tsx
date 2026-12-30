@@ -2,6 +2,7 @@ import React from "react";
 import type { PipelineStep } from "../../shared/types";
 import { LBL_DIM } from "../ui/hud";
 import NowLine from "./NowLine";
+import ReviewButton from "./ReviewButton";
 import type { ProgressRow } from "./progress-rows";
 import { stateClass } from "./progress-style";
 
@@ -17,7 +18,13 @@ const CHIP_LABEL: Record<PipelineStep, string> = {
   merge: "merge",
 };
 
-export default function ProgressChips({ rows }: { rows: ProgressRow[] }) {
+export default function ProgressChips({
+  rows,
+  onReview,
+}: {
+  rows: ProgressRow[];
+  onReview(key: string, label: string): void;
+}) {
   return (
     <div className="flex flex-col">
       {rows.map((row) => (
@@ -26,7 +33,12 @@ export default function ProgressChips({ rows }: { rows: ProgressRow[] }) {
           data-testid="progress-row"
           className="flex flex-col gap-1.5 border-b border-edge/60 px-3 py-2.5 last:border-b-0"
         >
-          <span className="text-[12px] text-ink">{row.label}</span>
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 truncate text-[12px] text-ink">
+              {row.label}
+            </span>
+            <ReviewButton row={row} onReview={onReview} />
+          </div>
           {row.steps ? (
             <div className="flex flex-wrap items-center gap-1">
               {row.steps.map(({ step, state }) => (

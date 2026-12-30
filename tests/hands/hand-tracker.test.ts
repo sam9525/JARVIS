@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  handAssetUrl,
   installMediaPipeTelemetryBlock,
   MEDIAPIPE_LOG_URL,
 } from "../../src/renderer/hands/hand-tracker";
@@ -55,5 +56,24 @@ describe("installMediaPipeTelemetryBlock", () => {
       undefined,
     );
     expect(globalThis.fetch).toBe(fetch);
+  });
+});
+
+describe("handAssetUrl", () => {
+  it("resolves beside the page on the dev server", () => {
+    expect(handAssetUrl("wasm", "http://localhost:5173/")).toBe(
+      "http://localhost:5173/hands/wasm",
+    );
+  });
+
+  it("resolves beside index.html in a package, also under a path with a space", () => {
+    expect(
+      handAssetUrl(
+        "hand_landmarker.task",
+        "file:///C:/Users/My%20Name/app.asar/.vite/renderer/main_window/index.html",
+      ),
+    ).toBe(
+      "file:///C:/Users/My%20Name/app.asar/.vite/renderer/main_window/hands/hand_landmarker.task",
+    );
   });
 });

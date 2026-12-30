@@ -16,7 +16,7 @@ export default function AutoAnswerToggle({
       aria-pressed={on}
       title={
         on
-          ? "Auto-answer on: picks Approve or the Recommended option"
+          ? "Auto-answer on: picks Approve or the Recommended option, and merges finished builds"
           : "Auto-answer off: questions wait for you"
       }
       onClick={onToggle}

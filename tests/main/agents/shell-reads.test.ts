@@ -144,17 +144,51 @@ describe("parseShellCommand", () => {
     );
   });
 
-  it("drops reads after a folder change", () => {
-    expect(parseShellCommand("cd src && cat a.ts")).toEqual(none);
-    expect(parseShellCommand("cat a.ts; cd src; cat b.ts")).toEqual({
-      reads: ["a.ts"],
-      searches: [],
-    });
-    expect(parseShellCommand("cd src && rg foo .")).toEqual({
-      reads: [],
-      searches: ["foo"],
-    });
-    expect(parseShellCommand('bash -lc "cd src && cat a.ts"')).toEqual(none);
+  it.each([
+    ["cd src && cat a.ts", ["src/a.ts"]],
+    ["cat a.ts; cd src; cat b.ts", ["a.ts", "src/b.ts"]],
+    ['bash -lc "cd src && cat a.ts"', ["src/a.ts"]],
+    ["cd src && cd main && cat a.ts", ["src/main/a.ts"]],
+    ["cd /d/app && cat src/a.ts", ["/d/app/src/a.ts"]],
+    ["cd src && cat /d/app/b.ts D:/app/c.ts", ["/d/app/b.ts", "D:/app/c.ts"]],
+    ["cd $X && cat a.ts /d/app/b.ts", ["/d/app/b.ts"]],
+    ["cd - && cat a.ts", []],
+    ["cd ~/app && cat a.ts", []],
+    ["cd && cat a.ts", []],
+    ["pushd src; popd; cat a.ts", []],
+    ["cat a.ts\ngit diff src/b.ts", ["a.ts"]],
+    ["cat a.ts \\\n  b.ts", ["a.ts", "b.ts"]],
+    ["cat a.ts || cat b.ts", ["a.ts", "b.ts"]],
+    ["cat a.ts > out.ts", ["a.ts"]],
+    ["cat a.ts >out.ts 2>err.txt", ["a.ts"]],
+    ["cat a.ts >> log.ts", ["a.ts"]],
+    ["cat a.ts 2> err.txt >>log.ts", ["a.ts"]],
+    ["sl src; Pop-Location; Get-Content a.ts", []],
+    ["cat src/?.ts `ls`/a.ts", []],
+    ["bash -lc \"cat <<'EOF'\ncat src/x.ts\nEOF\ncat b.ts\"", ["b.ts"]],
+    ['rg "<<EOF" src; cat a.ts', ["a.ts"]],
+    ['cat a.ts <<< "text"; cat b.ts', ["a.ts", "b.ts"]],
+    ["cat > new.ts <<'EOF'\ncat src/x.ts\nEOF\ncat b.ts", ["b.ts"]],
+    ["cat <<-END\ncat src/x.ts\n\tEND\ncat b.ts", ["b.ts"]],
+    ["cat a.ts 1> out.ts", ["a.ts"]],
+    ["cat a.ts 1>out.ts 2>&1", ["a.ts"]],
+    ["cat a.ts> out.ts", ["a.ts"]],
+    ["cat a.ts>out.ts", ["a.ts"]],
+    ["cat a.ts &> out.ts", ["a.ts"]],
+    ["Get-Content a.ts *> out.ts", ["a.ts"]],
+    ["Push-Location src; Get-Content a.ts", ["src/a.ts"]],
+    ["Get-Content `\r\n  src/a.ts", ["src/a.ts"]],
+    ["cat src/*.ts $F.ts", []],
+    ["cat a.ts # why b.ts", ["a.ts"]],
+    ["# don't stop\ncat a.ts\necho 'x'", ["a.ts"]],
+    ["cat a#b.ts", ["a#b.ts"]],
+    ['cat "src/my file.ts"', ["src/my file.ts"]],
+  ])("reads of %j", (command, reads) => {
+    expect(parseShellCommand(command).reads).toEqual(reads);
+  });
+
+  it("keeps the search after a folder change", () => {
+    expect(parseShellCommand("cd src && rg foo .").searches).toEqual(["foo"]);
   });
 
   it("reads the recorded Codex read and search commands", () => {

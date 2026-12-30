@@ -405,7 +405,7 @@ describe("mcp.mjs", () => {
     const res = await request({ jsonrpc: "2.0", id: 47, method: "tools/list" });
     const description: string = res.result.tools[1].description;
     expect(description).toContain(
-      "To-do task: <task text, verbatim from TODO.md>",
+      "To-do task: <task line, verbatim from TODO.md>",
     );
     expect(description).toContain("To-do tasks:");
     for (const gone of [
@@ -425,7 +425,7 @@ describe("mcp.mjs", () => {
     const res = await request({ jsonrpc: "2.0", id: 48, method: "tools/list" });
     const description: string = res.result.tools[1].description;
     expect(description).toContain(
-      "This task was started before; if docs/superpowers/specs has its spec, read it first.",
+      "This task was started before: look for its spec in docs/superpowers/specs of the main folder and of each folder under its .worktrees (git worktree list names the main folder), and read it first.",
     );
     expect(description).toContain(
       "You are in a git worktree of <main folder>.",
@@ -461,7 +461,21 @@ describe("mcp.mjs", () => {
     const watch: string = res.result.tools.find(
       (t: any) => t.name === "jarvis_watch",
     ).description;
-    expect(watch).toContain("autoApproved");
+    expect(watch).toContain(
+      "autoApproved (spec, plan, release, review, checks)",
+    );
+    expect(watch).toContain("checks means");
+  });
+
+  it("jarvis_watch describes a still-running background finish", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 49, method: "tools/list" });
+    const description: string = res.result.tools.find(
+      (t: any) => t.name === "jarvis_watch",
+    ).description;
+    expect(description).toContain(
+      "background (the turn still waits on background work",
+    );
   });
 
   it("jarvis_send's description carries the session, Scratch, worktree and lookup rules", async () => {
@@ -485,7 +499,7 @@ describe("mcp.mjs", () => {
     expect(send).not.toContain("refused as busy");
     for (const needle of [
       'session: "main"',
-      'jarvis_launch with label: "main" and the task as prompt',
+      'jarvis_launch with label: "main" and the planning prompt as prompt',
       "just what is new as prompt",
       "do not send it again",
       "/clear",
@@ -509,6 +523,65 @@ describe("mcp.mjs", () => {
     const watch: string = tool("jarvis_watch").description;
     expect(watch).toContain("do not summarise");
     expect(watch).toContain("session");
+  });
+
+  it("jarvis_send's description sends a new project to New project, not Scratch", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 45, method: "tools/list" });
+    const send: string = res.result.tools
+      .find((t: any) => t.name === "jarvis_send")
+      .description.replace(/\s+/g, " ");
+    expect(send).toContain(
+      "A new tool, app or project is not Scratch either: see New project in your CLAUDE.md.",
+    );
+    expect(send).toContain(
+      "The first task of a new project gets no lookup: see New project in your CLAUDE.md.",
+    );
+  });
+
+  it("jarvis_send's description names Open tasks:, To-do group:, To-do tasks: and the planning marking rule", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 46, method: "tools/list" });
+    const send: string = res.result.tools
+      .find((t: any) => t.name === "jarvis_send")
+      .description.replace(/\s+/g, " ");
+    for (const needle of [
+      "Open tasks:",
+      "To-do group:",
+      "To-do tasks:",
+      "A planning prompt never marks a line",
+      "<one heading only: Open tasks:, To-do tasks: or To-do group:>",
+    ]) {
+      expect(send).toContain(needle);
+    }
+    expect(send).not.toContain("Go on with spec 1 only");
+  });
+
+  it("the descriptions give every build its own tab, like the guide", async () => {
+    const { request } = startMcp(1);
+    const res = await request({ jsonrpc: "2.0", id: 50, method: "tools/list" });
+    const text = (name: string): string =>
+      res.result.tools
+        .find((t: any) => t.name === name)
+        .description.replace(/\s+/g, " ");
+    const send = text("jarvis_send");
+    expect(send).toContain("Every build gets its own tab");
+    expect(send).toContain("with fresh: true");
+    expect(send).toContain("each folder under its .worktrees");
+    expect(send).toContain(
+      "with its session label. When that session is main and the follow-up asks for a code change, it is a build: give it its own tab, with what main found in the prompt.",
+    );
+    expect(send).not.toContain("routed to the project's main tab first");
+    expect(send).toContain(
+      "Never resume main for a code change: it is a build and gets its own tab, except the first task of a new project.",
+    );
+    expect(send).toContain(
+      "The one exception is the first task of a new project, with its follow-ups until it is merged: see New project in your CLAUDE.md.",
+    );
+    expect(send).toContain("The new-project exception below applies here too.");
+    expect(text("jarvis_launch")).toContain("main is never refused");
+    expect(text("jarvis_close")).toContain("side tab that only planned");
+    expect(text("jarvis_todos")).toContain("jarvis_todo_details");
   });
 
   it("tools/call jarvis_send forwards fresh", async () => {
@@ -694,7 +767,7 @@ describe("mcp.mjs", () => {
       id: 7,
       method: "tools/list",
     });
-    expect(alive.result.tools).toHaveLength(9);
+    expect(alive.result.tools).toHaveLength(10);
   });
 
   it("tools/call jarvis_launch POSTs the name to /orchestrate/launch", async () => {
@@ -1352,6 +1425,10 @@ describe("mcp.mjs", () => {
     const list = await request({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     const tool = list.result.tools.find((t: any) => t.name === "jarvis_todos");
     expect(tool.description).toContain("YYYY-MM-DD");
+    expect(tool.description).toContain(
+      "'- [ ] **Short title** text @project YYYY-MM-DD'",
+    );
+    expect(tool.description).toContain("Never shorten or reword the text.");
     expect(tool.description).toContain("malformed");
     expect(tool.description).toContain("Manual checks: pending");
     expect(tool.description).toContain("  - [ ] ");
@@ -1375,6 +1452,78 @@ describe("mcp.mjs", () => {
     );
     expect(res.result.isError).toBeUndefined();
     listener.close();
+  });
+
+  describe("jarvis_todo_details", () => {
+    const callDetails = async (reply: unknown) => {
+      const listener = await fakeListener(reply);
+      const { request } = startMcp(listener.port);
+      const res = await request({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "jarvis_todo_details",
+          arguments: { workspace: "JARVIS", task: "Fix" },
+        },
+      });
+      listener.close();
+      return { hit: listener.hits[0], result: res.result };
+    };
+
+    it("is listed with workspace and task required", async () => {
+      const { request } = startMcp(1);
+      const res = await request({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+      });
+      const tool = res.result.tools.find(
+        (t: any) => t.name === "jarvis_todo_details",
+      );
+      expect(tool.inputSchema.required).toEqual(["workspace", "task"]);
+      expect(tool.inputSchema.properties.task.description).toBe(
+        "The start of the task's text, as written in the list, without the title",
+      );
+    });
+
+    it("POSTs the workspace and task and says the details are being written", async () => {
+      const { hit, result } = await callDetails({
+        ok: true,
+        text: "Fix",
+        started: true,
+      });
+      expect(hit.url).toBe("/orchestrate/todo-details");
+      expect(hit.headers["x-jarvis"]).toBe("1");
+      expect(JSON.parse(hit.body)).toEqual({
+        workspace: "JARVIS",
+        task: "Fix",
+      });
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toBe(
+        'details for "Fix" are being written in JARVIS',
+      );
+    });
+
+    it("says when the details wait behind another task", async () => {
+      const { result } = await callDetails({
+        ok: true,
+        text: "Fix",
+        started: false,
+      });
+      expect(result.content[0].text).toBe(
+        'details for "Fix" wait behind another task in JARVIS',
+      );
+    });
+
+    it("reports a refusal as a tool error with the app's reason", async () => {
+      const { result } = await callDetails({
+        ok: false,
+        error: "its details are already on the way",
+      });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe("its details are already on the way");
+    });
   });
 
   it("reports a todos failure as a tool error", async () => {

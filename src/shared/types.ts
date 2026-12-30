@@ -60,6 +60,7 @@ export interface WorkspaceStatus {
   call: string; // compact "Tool(subject)"; "" when there is nothing to show
   step?: string; // the current call's own description; absent when empty
   stage?: PipelineStage; // pipeline stage a Skill call entered; absent when none
+  question?: string; // the open AskUserQuestion's text; absent when none
   message?: string; // idle: the last thing Claude said, for the inbox
   messageAt?: number; // ms epoch of the Stop that set message — tells a repeated reply from the same reply pushed again
   delegatedBy?: string; // orchestrator that submitted the current turn; "" when the user did
@@ -67,6 +68,7 @@ export interface WorkspaceStatus {
   ended?: TurnEnd; // how the urgent session's turn ended, when it is idle because of one
   error?: string; // the API error type when ended is "failed"
   since: number; // ms epoch of the last kind change — drives "40s ago"
+  dismissed?: true; // the user closed this inbox row
   reads: number; // distinct files read this session
   edits: number; // distinct files edited this session
   sessions: SessionStatus[]; // `main` first, then by label
@@ -82,6 +84,8 @@ export interface StatusEvent {
   call: string;
   step?: string; // the call's description; "" clears it, absent keeps it
   stage?: PipelineStage; // set by a pipeline Skill call; absent keeps it
+  question?: string; // asking only: the question's text; absent when it has none
+  offered?: true; // asking only: the hook reply already answered this question
   message?: string; // Stop only: the last thing Claude said, for the inbox
   ended?: TurnEnd; // Stop and StopFailure only: a turn ended, as opposed to the idle_prompt timer
   error?: string; // StopFailure only: the API error type
@@ -184,10 +188,12 @@ export type PanelId =
   | "mouth"
   | "ask"
   | "todos"
+  | "todo-chart"
   | "compose"
   | "view"
   | "git"
-  | "progress";
+  | "progress"
+  | "review";
 export type LayoutId = "home" | "workspace";
 
 export type PipelineStep =
@@ -258,6 +264,8 @@ export interface PanelState {
   y: number;
   w: number;
   h: number;
+  /** tallest a content-fitted panel may get; absent = `h` */
+  maxH?: number;
   collapsed: boolean;
   z: number;
 }
@@ -281,6 +289,8 @@ export interface Todo {
   done: boolean;
   /** `[/]`: the agent is on it. Never true together with `done`. */
   working: boolean;
+  title: string | null;
+  /** The task without its title: what tasks are matched by. */
   text: string;
   project: string | null;
   created: string | null;
@@ -299,13 +309,21 @@ export type TodoOp =
       kind: "edit";
       line: number;
       raw: string;
+      /** Absent keeps the line's title; null or blank removes it. */
+      title?: string | null;
       text: string;
       project: string | null;
     }
   | { kind: "work"; line: number; raw: string }
   | { kind: "delete"; line: number; raw: string }
   | { kind: "check"; line: number; raw: string }
-  | { kind: "add"; text: string; project: string | null; unique?: boolean }
+  | {
+      kind: "add";
+      title?: string | null;
+      text: string;
+      project: string | null;
+      unique?: boolean;
+    }
   | { kind: "move"; line: number; raw: string; toLine: number; toRaw: string };
 
 export type TodoOpResult = { ok: true } | { ok: false; error: string };
@@ -316,7 +334,54 @@ export interface TodoProposal {
   workspace: string; // name at proposal time
   tab: string;
   text: string; // cleaned, not normalised
+  title?: string; // absent only on a proposal saved without one
   proposedAt: number;
+  chart?: ProposalChart;
+}
+
+export type TaskSize = "low" | "mid" | "hard";
+export type ChartLinkKind = "same-code" | "waits";
+
+export interface ChartTask {
+  text: string;
+  title: string;
+  size: TaskSize;
+  group: string | null;
+}
+
+export interface ChartGroup {
+  label: string;
+  reason: string;
+}
+
+/** `from` and `to` are task texts; for `waits`, `to` waits for `from`. */
+export interface ChartLink {
+  from: string;
+  to: string;
+  kind: ChartLinkKind;
+  why: string;
+}
+
+export interface ProjectChart {
+  groups: ChartGroup[];
+  tasks: ChartTask[];
+  links: ChartLink[];
+}
+
+/** Keyed by `projectKey(name).toLowerCase()`. */
+export type TodoChart = Record<string, ProjectChart>;
+
+export interface ProposalLink {
+  text: string;
+  kind: ChartLinkKind;
+  direction: "after" | "before" | null;
+  why: string;
+}
+
+export interface ProposalChart {
+  title: string;
+  size: TaskSize;
+  links: ProposalLink[];
 }
 
 /** A `@project` token cannot hold a space, and workspace names can. */
@@ -398,7 +463,7 @@ export interface Settings {
   panelViewport?: { width: number; height: number };
   /** the width the user last gave the task view; its height and place are never stored */
   viewWidth?: number;
-  /** Stored width and optional height of the inbox detail box; its side and place derive from the panel. */
+  /** Stored width and optional maximum height of the inbox detail box; its side and place derive from the panel. */
   messageBoxSize?: MessageBoxSize;
   /**
    * A workspace's main colour, keyed by workspace id: its biggest folder's hue
@@ -419,6 +484,8 @@ export interface Settings {
   terminalToggleKey?: string;
   /** The key combo that opens and closes the to-do list, as `comboFromEvent` writes it. Absent = `DEFAULT_TODO_TOGGLE`. */
   todoToggleKey?: string;
+  /** "workspace" launches Codex tabs in its workspace-write sandbox. Absent = full access. */
+  codexSandbox?: "workspace";
   /** How many spec tabs may run at once in one project, 1 to 10. */
   maxTabs: number;
 }

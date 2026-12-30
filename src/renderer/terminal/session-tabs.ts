@@ -20,6 +20,8 @@ export type SessionTab = {
   parent?: string;
   // a peer that finished its turn
   done?: true;
+  // why a peer's turn failed
+  error?: string;
   // absent means Claude
   agent?: AgentId;
 };
@@ -130,6 +132,9 @@ export function projectTabs(
         parent: parentRow.key,
         ...(s.kind === "idle" && s.ended === "finished"
           ? { done: true as const }
+          : {}),
+        ...(s.kind === "idle" && s.ended === "failed"
+          ? { error: s.error }
           : {}),
         ...agentOf(s),
       };

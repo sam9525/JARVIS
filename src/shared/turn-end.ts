@@ -1,4 +1,5 @@
 import type { StatusKind, TurnEnd } from "./types";
+import { isUsageLimit, usageLimitReset } from "./usage-limit";
 
 const ERROR_LABELS: Record<string, string> = {
   rate_limit: "Rate limited",
@@ -11,6 +12,12 @@ const ERROR_LABELS: Record<string, string> = {
 };
 
 export function errorLabel(error: string | undefined): string {
+  if (isUsageLimit(error)) {
+    const reset = usageLimitReset(error);
+    return reset
+      ? `Usage limit reached · resets ${reset}`
+      : "Usage limit reached";
+  }
   // hasOwn keeps inherited names such as "constructor" from resolving.
   return error && Object.hasOwn(ERROR_LABELS, error)
     ? ERROR_LABELS[error]
