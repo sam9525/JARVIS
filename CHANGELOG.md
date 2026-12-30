@@ -2,6 +2,62 @@
 
 All notable changes to JARVIS are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-30
+
+### Added
+
+- To-do chart draws open tasks as steps with sizes, titles and links, beside the list (`63617b9`, `97023c0`, `702239f`, `b4b0778`, `c5b7b29`, `c7a8e5d`, `5ded24c`).
+- `jarvis_todo_chart` saves a start order for a project's open tasks, and the pipeline asks before any group starts (`2cb61b5`, `58a2b5b`, `da7d52f`, `9493141`, `5ebfa6d`).
+- Tasks carry a short title, written by `claude -p --model haiku` when an added task has none (`4e6ce4e`, `0b4eab1`, `86a5124`, `549438d`, `b084d49`, `ecab27a`).
+- A read-only tab writes a new task's details, size and links (`2f2b014`, `962dfe6`, `c8c6ba6`, `a055011`, `4b2881f`).
+- Task text shows as labelled points with a today-to-change chart (`1c9c3fc`, `31fd530`, `1b0babf`).
+- Review panel lists the affected files a Claude build did not read and the checks to do by hand, and answers the manual check (`71fea0f`, `5e6b769`, `4002d43`, `4884a1d`, `ed838b1`, `73653a6`).
+- Desktop alerts when a tab finishes, fails or waits while the window is not in focus; a click opens the tab (`2231e0d`, `b56b0ae`, `2904765`).
+- A reached Codex or Antigravity usage limit shows with its reset time, and the pipeline asks before Claude takes over (`4ec4475`, `93cf549`, `843e81c`, `0551e97`, `1e18a4f`).
+- `codexSandbox` setting limits Codex tabs to their own folder and temp folders; build peers keep full access (`854ada8`, `2d50a33`).
+- Open questions survive a restart in `jarvis-open-asks.json`, and their answers are typed as one message (`013fe84`, `9ef514c`, `2a9243b`, `eef80e1`).
+- Each tab's pipeline step comes back after a restart (`3538e20`).
+- The main agent sets up a new project and hands it to that project's main tab, and the pipeline writes its rules file (`45ec01a`, `9402132`).
+- Inbox detail box shows the open question, and an inbox row can be closed until its project works again (`649513b`, `766cf5c`).
+- `idle-close.log` says why an idle or merged tab stays open (`7cb8d06`, `415af37`).
+
+### Changed
+
+- **Removed:** voice, spoken replies and the 3D head from the installed app; run from source to use them (`a2145a1`, `921c909`).
+- The Windows installer is named `JARVIS-Setup.exe` (`921c909`).
+- Every project tab closes after 60 idle minutes, measured from work and typing (`a5c2c0a`, `7cb8d06`).
+- Every build gets its own tab, and the main tab no longer counts against `maxTabs` (`b117176`, `cd46372`).
+- Auto-answer merges a finished build and leaves its manual checks for later (`32a3c9e`).
+- The main agent compacts its context at 40% (`613b9f1`).
+- The main agent says what each option does when it speaks a question (`5b1f44d`, `475fa27`, `e8b2ade`).
+- Review peers get a fixed prompt and report findings with evidence lines (`e56beb4`).
+- Gate questions name their spec or plan file, and its preview opens rendered at the finding's line (`62c4ab8`, `e486f82`, `2aacd5b`, `f4de10b`).
+- Review peer models show at once from `jarvis-peer-model-lists.json`, refresh at app start, and flag a saved model that is gone (`73d27de`, `46a710c`, `91ba3e9`, `a2cad6e`).
+- The progress panel and the inbox detail box fit their height to their content (`ba61780`, `8b47082`, `e5d8d7c`).
+- A proposed task can hold 1000 characters (`bbd3073`).
+
+### Fixed
+
+- Hand control loads its files in a packaged build (`df4a485`).
+- `npm run make` builds a production renderer even from a terminal that sets `NODE_ENV=development` (`0a0fedf`).
+- A crash while saving no longer empties `TODO.md` (`63deff9`, `c84823d`).
+- The to-do panel never shows a half-written `TODO.md` (`1024fb3`).
+- A project's graph reloads when its GitNexus index changes, and an empty index reads as empty, not missing (`c903a58`, `386bc7d`, `988576d`, `00051ee`).
+- A new project is indexed after its first commit (`6961451`).
+- A turn that waits on background work still reports its message (`269b4a7`, `cbab19d`, `eb1f30b`).
+- The main agent handles a repeated report once (`b1b670e`).
+- A tab stays open while its background work or helper tab runs (`e9daff9`, `c2a2088`, `419ac5c`).
+- An idle helper, a leftover build folder or a failed close no longer keeps finished tabs open (`12a1304`, `b77e629`, `7ff2f11`).
+- A subagent leaves the project card when its turn ends (`58f1b81`).
+- Inbox rows show the newest reply and never a peer's message (`5ccba82`, `b9e10f9`).
+- A slow Edge TTS request no longer drops the spoken line (`508ebd7`).
+- Esc clears a question on its second page (`3667228`).
+- A closing peer's waiting turn stays with the tab that opened it (`26a9524`).
+- Plain-text questions keep yes and no buttons, get one button per listed option, and include requests for details (`7c1ff26`, `81cc4bc`, `e01373e`).
+- The question panel finds the spec or plan a question is about on disk (`07fff8e`, `95caeaf`).
+- The progress panel reads a build's plan from its own log when no plan was seen (`ad0bd9a`).
+- Shell reads follow a folder change and PowerShell forms, and skip comments and redirect targets (`e5e1f53`, `3f1b429`, `8ead1c7`).
+
 ## [0.7.0] - 2026-12-17
 
 ### Added
